@@ -7,6 +7,8 @@ import { getDevTenantId } from "../../api/devTenant";
 import type { InspectionUnit } from "../../api/inspections";
 import { fakeServer, held, noContent, refuse } from "../../test/fakeServer";
 import { renderWithActor, testQueryClient, unitInspection } from "../../test/fixtures";
+import { keptWhole } from "../../test/keptWhole";
+import { said } from "../../test/said";
 
 const TENANT = getDevTenantId() ?? "default";
 
@@ -35,6 +37,7 @@ function renderDialog(client = testQueryClient()) {
       units={UNITS}
       inspectedAtText="20 Nov 2026 10:03"
       onVoided={onVoided}
+      returnTo={{ current: null }}
     />,
     { capabilities: ["ViewFleet", "VoidInspection"], client },
   );
@@ -46,16 +49,12 @@ describe("the void dialog", () => {
     renderDialog();
     const dialog = screen.getByRole("dialog", { name: "Void the inspection of HORSE?" });
 
-    expect(dialog).toHaveTextContent("20 Nov 2026 10:03");
-    expect(dialog).toHaveTextContent("Melusi");
-    const listed = within(within(dialog).getByRole("list")).getAllByRole("listitem");
-    expect(listed.map((li) => li.textContent)).toEqual(["HORSE", "LINK6", "LINK12"]);
-    expect(dialog).toHaveTextContent("stays on record, marked voided");
-    expect(dialog).toHaveTextContent(
-      "stop counting toward condition, exceptions, wear rates and values",
-    );
-    expect(dialog).toHaveTextContent("cannot be undone");
-    expect(dialog).toHaveTextContent("does not ask for a new inspection");
+    expect(keptWhole(dialog)).toEqual(["HORSE", "20 Nov 2026 10:03", "HORSE", "LINK6", "LINK12"]);
+    expect(said(dialog)).toEqual([
+      "Read on 20 Nov 2026 10:03 by Melusi: HORSE, LINK6 and LINK12.",
+      "It stays on record as voided, its readings stop counting, and no new inspection is asked for. This cannot be undone.",
+    ]);
+    expect(within(dialog).getByText("This cannot be undone.")).toHaveProperty("tagName", "STRONG");
   });
 
   it("asks for a reason and sends nothing without one", async () => {

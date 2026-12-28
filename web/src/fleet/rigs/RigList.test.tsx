@@ -6,6 +6,8 @@ import { RigList } from "./RigList";
 import type { Rig } from "../../api/combinations";
 import { fakeServer, held, ok, refuse } from "../../test/fakeServer";
 import { LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG, renderWithActor } from "../../test/fixtures";
+import { keptWhole } from "../../test/keptWhole";
+import { said } from "../../test/said";
 
 const READ = "GET /api/combinations";
 const END = "POST /api/combinations/r1/end";
@@ -125,29 +127,34 @@ describe("the rigs list", () => {
       "two trailers, in walk order",
       [0, 2, 1],
       [
-        "LINK-A and LINK-B are uncoupled from it now. Each is then inspected on its own.",
-        "If HORSE-1 is on a trip, the trip goes on without them.",
+        "LINK-A and LINK-B are uncoupled.",
+        "If HORSE-1 is on a trip, it goes on without them. This cannot be undone.",
       ],
+      ["LINK-A", "LINK-B", "HORSE-1"],
       "Keep them coupled",
     ],
     [
       "one trailer",
       [0, 1],
       [
-        "LINK-A is uncoupled from it now, and is then inspected on its own.",
-        "If HORSE-1 is on a trip, the trip goes on without it.",
+        "LINK-A is uncoupled.",
+        "If HORSE-1 is on a trip, it goes on without LINK-A. This cannot be undone.",
       ],
+      ["LINK-A", "HORSE-1", "LINK-A"],
       "Keep it coupled",
     ],
-  ])("the question says what happens to %s", async (_, order, said, keep) => {
+  ])("the question says what happens to %s", async (_, order, lines, whole, keep) => {
     const members = order.map((i) => rig({ id: "r1" }).members[i]);
     const server = fakeServer({ [READ]: ok([rig({ id: "r1", members })]), [END]: ok(ENDED) });
     renderList(["ViewFleet", "ManageAssignments"]);
 
     const question = await askToEnd();
-    for (const line of [...said, "An ended rig cannot be opened again."]) {
-      expect(within(question).getByText(line)).toBeInTheDocument();
-    }
+    expect(said(question)).toEqual(lines);
+    expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
+      "tagName",
+      "STRONG",
+    );
+    expect(keptWhole(question)).toEqual(["HORSE-1", ...whole]);
     await userEvent.click(within(question).getByRole("button", { name: keep }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("button", { name: "End rig" })).toHaveFocus();

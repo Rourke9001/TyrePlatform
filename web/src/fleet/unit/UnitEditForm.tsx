@@ -20,6 +20,7 @@ import { KeyValue } from "../../ui/KeyValue";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
 import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { Whole } from "../../ui/Whole";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import { depotsKey, operatingGroupsKey, unitKey, vehiclesKey } from "./queryKeys";
@@ -307,7 +308,11 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
       {question !== null && (
         <ConfirmDialog
           open={asking}
-          title={`Remove details from ${unit.fleetNumber}?`}
+          title={
+            <>
+              Remove details from <Whole>{unit.fleetNumber}</Whole>?
+            </>
+          }
           action="Remove and save"
           keep="Go back"
           busy={save.isPending}

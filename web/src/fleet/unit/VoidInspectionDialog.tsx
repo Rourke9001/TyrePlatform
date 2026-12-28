@@ -1,12 +1,15 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 
 import type { InspectionUnit, UnitInspection } from "../../api/inspections";
 import type { RefusalWording } from "../../api/refusal";
 import { MAX_NOTE_LENGTH } from "../../api/textLimits";
+import { AndList } from "../../ui/AndList";
+import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
 import { TextArea } from "../../ui/TextArea";
 import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { Whole } from "../../ui/Whole";
 import { RefusalAlert } from "../RefusalAlert";
 import { useVoidInspection } from "./inspections.data";
 
@@ -22,12 +25,14 @@ export function VoidInspectionDialog({
   units,
   inspectedAtText,
   onVoided,
+  returnTo,
 }: {
   onClose: () => void;
   inspection: UnitInspection;
   units: InspectionUnit[];
   inspectedAtText: string;
   onVoided: () => void;
+  returnTo: RefObject<HTMLElement | null>;
 }) {
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
@@ -47,7 +52,11 @@ export function VoidInspectionDialog({
   return (
     <ConfirmDialog
       open
-      title={`Void the inspection of ${inspection.fleetNumber}?`}
+      title={
+        <>
+          Void the inspection of <Whole>{inspection.fleetNumber}</Whole>?
+        </>
+      }
       action="Void inspection"
       keep="Keep it"
       tone="danger"
@@ -55,17 +64,20 @@ export function VoidInspectionDialog({
       refusal={<RefusalAlert error={write.error} wording={VOID_WORDING} />}
       onConfirm={confirm}
       onClose={onClose}
+      returnTo={returnTo}
     >
-      <p>{`The inspection of ${inspectedAtText} by ${inspection.driver.displayName}, which read:`}</p>
-      <ul className="void-dialog-units">
-        {units.map((u) => (
-          <li key={u.fleetNumber}>{u.fleetNumber}</li>
-        ))}
-      </ul>
       <p>
-        It stays on record, marked voided. Its readings stop counting toward condition, exceptions,
-        wear rates and values for every unit listed. This cannot be undone, and it does not ask for
-        a new inspection: schedule one from the unit&apos;s page if one is needed.
+        Read on <Whole>{inspectedAtText}</Whole> by {inspection.driver.displayName}:{" "}
+        <AndList>
+          {units.map((u) => (
+            <Whole key={u.fleetNumber}>{u.fleetNumber}</Whole>
+          ))}
+        </AndList>
+        .
+      </p>
+      <p>
+        It stays on record as voided, its readings stop counting, and no new inspection is asked
+        for. <CannotBeUndone />
       </p>
       <Field label="Reason" error={missing ? "Give a reason for the void." : undefined}>
         <TextArea

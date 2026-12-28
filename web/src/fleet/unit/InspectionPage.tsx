@@ -117,6 +117,7 @@ function InspectionBody({
   // not. So blur clears buttonFocused only if the button is still in the
   // document.
   const heading = useRef<HTMLHeadingElement>(null);
+  const voidButton = useRef<HTMLButtonElement>(null);
   const offered = useRef(false);
   const buttonFocused = useRef(false);
   useEffect(() => {
@@ -260,6 +261,7 @@ function InspectionBody({
         actions={
           canVoid && mark !== "voided" ? (
             <Button
+              ref={voidButton}
               variant="danger"
               onFocus={() => {
                 buttonFocused.current = true;
@@ -311,6 +313,7 @@ function InspectionBody({
             setVoiding(false);
             onVoided();
           }}
+          returnTo={voidButton}
         />
       )}
 

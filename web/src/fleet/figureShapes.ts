@@ -13,6 +13,10 @@ export function priceMisshapen(text: string): boolean {
   return trimmed !== "" && !PRICE_SHAPE.test(trimmed);
 }
 
+export function withoutLeadingZeros(price: string): string {
+  return price.trim().replace(/^0+(?=\d)/, "");
+}
+
 export function treadMisshapen(text: string): boolean {
   return text !== "" && !TREAD_SHAPE.test(text.trim());
 }

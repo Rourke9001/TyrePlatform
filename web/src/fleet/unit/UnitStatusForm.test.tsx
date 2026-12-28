@@ -8,6 +8,8 @@ import { ActorContext } from "../../auth/actorContext";
 import type { Unit } from "../../api/units";
 import { fakeServer, held, noContent, refuse } from "../../test/fakeServer";
 import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
+import { keptWhole } from "../../test/keptWhole";
+import { said } from "../../test/said";
 
 const SET = "POST /api/vehicles/u9/status";
 const TY016_MESSAGE = "Unit HORSE-1 still carries 6 fitted tyres and cannot be disposed of.";
@@ -84,13 +86,15 @@ describe("setting a unit's status", () => {
       renderForm({ unitKind, fleetNumber: "HORSE-1" });
 
       const question = await askToDispose();
-      for (const line of [
-        "Reason: Sold at auction",
-        "Its record ends here. No tyre can be fitted to it and it cannot go on a trip. This cannot be undone.",
+      expect(keptWhole(question)).toEqual(["HORSE-1"]);
+      expect(said(question)).toEqual([
+        "It leaves the fleet. Its history stays. This cannot be undone.",
         comesBack,
-      ]) {
-        expect(within(question).getByText(line)).toBeInTheDocument();
-      }
+      ]);
+      expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
+        "tagName",
+        "STRONG",
+      );
       expect(server.sent(SET)).toEqual([]);
 
       await userEvent.click(within(question).getByRole("button", { name: "Set to Disposed" }));
@@ -99,6 +103,23 @@ describe("setting a unit's status", () => {
       expect(server.sent(SET)).toEqual([{ status: "DISPOSED", reason: "Sold at auction" }]);
     },
   );
+
+  it("refuses a reason of only spaces at its field, and asks nothing", async () => {
+    renderForm();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "DISPOSED");
+    const reason = screen.getByRole("textbox", { name: "Reason" });
+    await userEvent.type(reason, "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Set status" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(reason).toBeInvalid();
+    expect(reason).toHaveAccessibleDescription("Give a reason for the disposal.");
+    expect(reason).toHaveFocus();
+
+    await userEvent.type(reason, "sold");
+    expect(reason).toBeValid();
+    expect(screen.queryByText("Give a reason for the disposal.")).toBeNull();
+  });
 
   it("keeps the unit, the choice and the reason on Keep it", async () => {
     const server = fakeServer({ [SET]: noContent });

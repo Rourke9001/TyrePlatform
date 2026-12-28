@@ -15,6 +15,8 @@ import {
   refuse,
 } from "../test/fakeServer";
 import { renderWithActor } from "../test/fixtures";
+import { keptWhole } from "../test/keptWhole";
+import { said } from "../test/said";
 
 function job(overrides: Partial<RetreadJob> & { id: string }): RetreadJob {
   return {
@@ -233,13 +235,16 @@ describe("the retread queue", () => {
     const server = serve([[job({ id: "j1" })], []]);
     renderScreen();
 
-    const question = await askToReject();
-    for (const line of [
-      "The retreader rejected the casing, so the tyre is scrapped.",
-      "It leaves the fleet and cannot be fitted again. This cannot be undone.",
-    ]) {
-      expect(within(question).getByText(line)).toBeInTheDocument();
-    }
+    const question = await askToReject("  RPT-2 of batch 4 ");
+    expect(keptWhole(question)).toEqual(["POS1", "20 Aug 2026", "RPT-2 of batch 4"]);
+    expect(said(question)).toEqual([
+      "Came back on 20 Aug 2026, report RPT-2 of batch 4.",
+      "It leaves the fleet. Its history stays. This cannot be undone.",
+    ]);
+    expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
+      "tagName",
+      "STRONG",
+    );
     expect(server.sent(RETURN)).toEqual([]);
 
     await answerReject(question);
@@ -249,7 +254,7 @@ describe("the retread queue", () => {
       expect(screen.queryByRole("rowheader", { name: "POS1" })).not.toBeInTheDocument(),
     );
     expect(server.sent(RETURN)).toEqual([
-      { returnedOn: "2026-08-20", casingAccepted: false, reportReference: "RPT-2" },
+      { returnedOn: "2026-08-20", casingAccepted: false, reportReference: "RPT-2 of batch 4" },
     ]);
   });
 

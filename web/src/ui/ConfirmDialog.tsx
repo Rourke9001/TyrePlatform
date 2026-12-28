@@ -8,7 +8,7 @@ import "./ConfirmDialog.css";
 
 export interface ConfirmDialogProps {
   open: boolean;
-  title: string;
+  title: ReactNode;
   children: ReactNode;
   action: string;
   keep: string;
@@ -17,7 +17,7 @@ export interface ConfirmDialogProps {
   refusal?: ReactNode;
   onConfirm: () => void;
   onClose: () => void;
-  returnTo?: RefObject<HTMLElement | null>;
+  returnTo: RefObject<HTMLElement | null>;
 }
 
 export function ConfirmDialog({

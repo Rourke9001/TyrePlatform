@@ -12,17 +12,21 @@ import {
   startTrip,
   type NewTrip,
   type Trip,
+  type TripBlocker,
   type TripUnit,
 } from "../../api/trips";
 import type { Unit } from "../../api/units";
 import type { Vehicle } from "../../api/vehicles";
 import { useCan } from "../../auth/actorContext";
 import { useTenantDate, useTenantInstant } from "../../time/tenantTime";
+import { AndList } from "../../ui/AndList";
 import { Button } from "../../ui/Button";
+import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
+import { Whole } from "../../ui/Whole";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import { DriverPicker } from "./DriverPicker";
@@ -38,7 +42,7 @@ import {
   unitTripsPrefix,
   vehiclesKey,
 } from "./queryKeys";
-import { nextTripWaitsFor, staysCoupled, tripSummary } from "./unit.view";
+import { tripSummary } from "./unit.view";
 import { isRetired } from "./vocabulary";
 
 const TRIP_WORDING: RefusalWording = {
@@ -127,7 +131,11 @@ function OnTrip({ trip }: { trip: Trip }) {
       )}
       <ConfirmDialog
         open={asking}
-        title={`End the trip of ${trip.motive.fleetNumber}?`}
+        title={
+          <>
+            End the trip of <Whole>{trip.motive.fleetNumber}</Whole>?
+          </>
+        }
         action="End trip"
         keep="Keep it going"
         busy={end.isPending}
@@ -136,28 +144,61 @@ function OnTrip({ trip }: { trip: Trip }) {
         onClose={() => setAsking(false)}
         returnTo={endButton}
       >
-        <p>
-          {trip.driver.displayName} comes off {trip.motive.fleetNumber} now. An ended trip cannot be
-          opened again.
-        </p>
-        {trip.trailers.length > 0 && <p>{staysCoupled(trip.trailers)}</p>}
+        {trip.trailers.length > 0 && (
+          <p>
+            <AndList>
+              {trip.trailers.map((t) => (
+                <Whole key={t.vehicleId}>{t.fleetNumber}</Whole>
+              ))}
+            </AndList>
+            {trip.trailers.length === 1 ? " stays" : " stay"} coupled to it.
+          </p>
+        )}
         <NextTrip motive={trip.motive} />
+        <p>
+          <CannotBeUndone />
+        </p>
       </ConfirmDialog>
     </>
   );
 }
 
+function WaitsFor({ motive, due }: { motive: TripUnit; due: TripBlocker[] }) {
+  if (due.length === 0) return null;
+  const units = [...new Map(due.map((d) => [d.vehicleId, d.fleetNumber]))];
+  const inspections = due.length === 1 ? "inspection" : "inspections";
+  const trucksOwn = units.length === 1 && units[0][0] === motive.vehicleId;
+  return (
+    <>
+      The truck cannot start another trip until{" "}
+      {trucksOwn ? (
+        `its ${inspections}`
+      ) : (
+        <>
+          the {inspections} of{" "}
+          <AndList>
+            {units.map(([vehicleId, fleetNumber]) => (
+              <Whole key={vehicleId}>{fleetNumber}</Whole>
+            ))}
+          </AndList>
+        </>
+      )}{" "}
+      {due.length === 1 ? "is" : "are"} done.
+    </>
+  );
+}
+
 function NextTrip({ motive }: { motive: TripUnit }) {
-  const asDate = useTenantDate();
   const due = useQuery({
     queryKey: tripBlockersKey(motive.vehicleId, []),
     queryFn: () => fetchTripBlockers(motive.vehicleId, []),
   });
   return (
     <p aria-live="polite">
-      {due.isPending && "Checking for due inspections…"}
+      {due.isPending &&
+        (due.fetchStatus === "paused" ? CHECK_FAILED : "Checking for due inspections…")}
       {due.isError && refusalMessage(due.error, CHECK_WORDING)}
-      {due.isSuccess && nextTripWaitsFor(motive, due.data, asDate)}
+      {due.isSuccess && <WaitsFor motive={motive} due={due.data} />}
     </p>
   );
 }
@@ -318,7 +359,12 @@ function StartTripForm({ unit }: { unit: Unit }) {
           </ul>
         </>
       )}
-      {blockers.isPending && <p className="unit-hint">Checking due inspections…</p>}
+      {blockers.isPending &&
+        (blockers.fetchStatus === "paused" ? (
+          <p role="alert">{CHECK_FAILED}</p>
+        ) : (
+          <p className="unit-hint">Checking due inspections…</p>
+        ))}
       {blockers.isError && (
         <>
           <p role="alert">{refusalMessage(blockers.error, CHECK_WORDING)}</p>

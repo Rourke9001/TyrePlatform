@@ -7,12 +7,19 @@
   text-wrap: balance;
 }
 
+@media (max-width: 480px) {
+  .tr-confirm .tr-dialog__title {
+    font-size: var(--type-title-3-size);
+    line-height: var(--type-title-3-line);
+  }
+}
+
 .tr-confirm .tr-dialog__body {
   display: grid;
   gap: var(--space-3);
 }
 
-.tr-confirm .tr-dialog__body > :is(p, ul) {
+.tr-confirm .tr-dialog__body > p {
   margin: 0;
 }
 

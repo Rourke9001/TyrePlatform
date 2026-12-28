@@ -255,11 +255,6 @@ dl.unit-panel-facts {
   padding-left: 1.25rem;
 }
 
-.void-dialog-units {
-  padding-left: 1.25rem;
-  font-family: var(--font-mono);
-}
-
 .unit-odometer-latest {
   margin: 0 0 var(--space-4);
   font-variant-numeric: tabular-nums;

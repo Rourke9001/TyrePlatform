@@ -1,15 +1,17 @@
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 
 import { formatMoney, useCurrency, type Money } from "../../api/money";
 import { DISPOSALS, disposeTyre, type Disposal, type Tyre } from "../../api/tyres";
 import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
+import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FieldError } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
 import { useFocusInvalid } from "../../ui/useFocusInvalid";
-import { priceMisshapen, priceShapeError } from "../figureShapes";
+import { Whole } from "../../ui/Whole";
+import { priceMisshapen, priceShapeError, withoutLeadingZeros } from "../figureShapes";
 import { RefusalAlert } from "../RefusalAlert";
 import { tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
@@ -28,10 +30,10 @@ interface DisposalBody {
   proceeds?: string;
 }
 
-const QUESTIONS: Record<Disposal, { title: (code: string) => string; action: string }> = {
-  SCRAPPED: { title: (code) => `Scrap ${code}?`, action: "Scrap tyre" },
-  SOLD: { title: (code) => `Record ${code} as sold?`, action: "Record as sold" },
-  LOST: { title: (code) => `Record ${code} as lost?`, action: "Record as lost" },
+const QUESTIONS: Record<Disposal, { title: (tyre: ReactNode) => ReactNode; action: string }> = {
+  SCRAPPED: { title: (tyre) => <>Scrap {tyre}?</>, action: "Scrap tyre" },
+  SOLD: { title: (tyre) => <>Record {tyre} as sold?</>, action: "Record as sold" },
+  LOST: { title: (tyre) => <>Record {tyre} as lost?</>, action: "Record as lost" },
 };
 
 export function DisposeForm({
@@ -45,11 +47,13 @@ export function DisposeForm({
 }) {
   const [disposal, setDisposal] = useState<Disposal | "">("");
   const [reason, setReason] = useState("");
+  const [reasonMissing, setReasonMissing] = useState(false);
   const [proceeds, setProceeds] = useState("");
   const [refused, setRefused] = useState("");
   const [asked, setAsked] = useState<DisposalBody | null>(null);
   const disposeButton = useRef<HTMLButtonElement>(null);
   const currency = useCurrency();
+  const reasonErrorId = useId();
   const proceedsErrorId = useId();
   const proceedsBad = priceMisshapen(proceeds);
   const focusInvalid = useFocusInvalid();
@@ -75,6 +79,11 @@ export function DisposeForm({
       return;
     }
     setRefused("");
+    if (disposal === "SCRAPPED" && reason.trim() === "") {
+      setReasonMissing(true);
+      focusInvalid(e.currentTarget);
+      return;
+    }
     if (disposal === "SOLD" && proceedsBad) {
       focusInvalid(e.currentTarget);
       return;
@@ -83,7 +92,7 @@ export function DisposeForm({
     setAsked({
       disposal,
       reason: disposal === "SCRAPPED" ? reason : undefined,
-      proceeds: disposal === "SOLD" ? proceeds.trim() : undefined,
+      proceeds: disposal === "SOLD" ? withoutLeadingZeros(proceeds) : undefined,
     });
   }
 
@@ -98,12 +107,22 @@ export function DisposeForm({
         />
 
         {disposal === "SCRAPPED" && (
-          <TextInput
-            aria-label={`Reason for ${tyre.displayCode}`}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            required
-          />
+          <>
+            <TextInput
+              aria-label={`Reason for ${tyre.displayCode}`}
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setReasonMissing(false);
+              }}
+              required
+              aria-invalid={reasonMissing}
+              aria-describedby={reasonMissing ? reasonErrorId : undefined}
+            />
+            {reasonMissing && (
+              <FieldError id={reasonErrorId}>Give a reason for scrapping it.</FieldError>
+            )}
+          </>
         )}
 
         {disposal === "SOLD" && (
@@ -133,7 +152,7 @@ export function DisposeForm({
       {asked !== null && (
         <ConfirmDialog
           open
-          title={QUESTIONS[asked.disposal].title(tyre.displayCode)}
+          title={QUESTIONS[asked.disposal].title(<Whole>{tyre.displayCode}</Whole>)}
           action={QUESTIONS[asked.disposal].action}
           keep="Keep it"
           tone="danger"
@@ -147,7 +166,9 @@ export function DisposeForm({
           {asked.proceeds !== undefined && (
             <p>Sold for {formatMoney(asked.proceeds as Money, currency)}.</p>
           )}
-          <p>It leaves the fleet and cannot be fitted again. This cannot be undone.</p>
+          <p>
+            It leaves the fleet. Its history stays. <CannotBeUndone />
+          </p>
         </ConfirmDialog>
       )}
     </>

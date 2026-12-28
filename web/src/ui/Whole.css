@@ -1,0 +1,7 @@
+.tr-whole {
+  white-space: nowrap;
+}
+
+.tr-long {
+  overflow-wrap: anywhere;
+}

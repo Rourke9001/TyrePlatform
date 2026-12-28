@@ -1,7 +1,9 @@
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
+import { AndList } from "../AndList";
 import { AppShell, type NavGroup } from "../AppShell";
 import { Button } from "../Button";
+import { CannotBeUndone } from "../CannotBeUndone";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DriverShell } from "../DriverShell";
 import { ListRow } from "../ListRow";
@@ -9,6 +11,7 @@ import { PageHeader } from "../PageHeader";
 import { Sheet } from "../Sheet";
 import { TabPanel } from "../TabPanel";
 import { Tabs } from "../Tabs";
+import { Whole } from "../Whole";
 import { Routed } from "./routed";
 
 const frame: CSSProperties = {
@@ -87,8 +90,8 @@ function OverlaySamples() {
 
 interface Question {
   opens: string;
-  title: string;
-  lines: string[];
+  title: ReactNode;
+  lines: ReactNode[];
   action: string;
   keep: string;
   tone?: "danger";
@@ -98,27 +101,63 @@ interface Question {
 const questions: Question[] = [
   {
     opens: "End trip",
-    title: "End the trip of TRK-01?",
+    title: (
+      <>
+        End the trip of <Whole>TRK-01</Whole>?
+      </>
+    ),
     lines: [
-      "Sipho Dlamini comes off TRK-01 now. An ended trip cannot be opened again.",
-      "TRL-01 and TRL-02 stay coupled to it.",
-      "TRK-01 cannot start another trip until the inspection of TRL-02, due 25 Dec 2026, is done.",
+      <>
+        <AndList>
+          <Whole>TRL-01</Whole>
+          <Whole>TRL-02</Whole>
+        </AndList>{" "}
+        stay coupled to it.
+      </>,
+      <>
+        The truck cannot start another trip until the inspection of <Whole>TRL-02</Whole> is done.
+      </>,
+      <CannotBeUndone />,
     ],
     action: "End trip",
     keep: "Keep it going",
   },
   {
     opens: "Log a rejected casing",
-    title: "Scrap T-104?",
-    lines: ["It leaves the fleet and cannot be fitted again. This cannot be undone."],
+    title: (
+      <>
+        Scrap <Whole>T-104</Whole>?
+      </>
+    ),
+    lines: [
+      <>
+        Came back on <Whole>25 Dec 2026</Whole>, report{" "}
+        <Whole>RPT-7731-CASING-4-OF-9-BLOEMFONTEIN-SHOP-2</Whole>.
+      </>,
+      <>
+        It leaves the fleet. Its history stays. <CannotBeUndone />
+      </>,
+    ],
     action: "Reject and scrap",
     keep: "Keep it at the retreader",
     tone: "danger",
   },
   {
     opens: "End rig, refused",
-    title: "End the rig of TRK-01?",
-    lines: ["TRL-01 is uncoupled from it now, and is then inspected on its own."],
+    title: (
+      <>
+        End the rig of <Whole>TRK-01</Whole>?
+      </>
+    ),
+    lines: [
+      <>
+        <Whole>TRL-01</Whole> is uncoupled.
+      </>,
+      <>
+        If <Whole>TRK-01</Whole> is on a trip, it goes on without <Whole>TRL-01</Whole>.{" "}
+        <CannotBeUndone />
+      </>,
+    ],
     action: "End rig",
     keep: "Keep it coupled",
     refused: "This rig ended on 20 Dec 2026 14:30.",
@@ -163,8 +202,8 @@ function QuestionSample({ question }: { question: Question }) {
         onClose={() => setOpen(false)}
         returnTo={opener}
       >
-        {lines.map((line) => (
-          <p key={line}>{line}</p>
+        {lines.map((line, i) => (
+          <p key={i}>{line}</p>
         ))}
       </ConfirmDialog>
     </>

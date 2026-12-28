@@ -1,10 +1,12 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { ExceptionRecord as Record } from "../api/exceptions";
 import { fakeServer, held, ok, refuse } from "../test/fakeServer";
 import { exceptionRecord, jpegResponse, renderWithActor, stubObjectUrls } from "../test/fixtures";
+import { keptWhole } from "../test/keptWhole";
+import { said } from "../test/said";
 import ExceptionRecord from "./ExceptionRecord";
 
 const MANAGE = ["ViewFleet", "ManageExceptions"];
@@ -183,24 +185,89 @@ describe("ExceptionRecord", () => {
   );
 
   it.each([
-    ["the tyre", { displayCode: "2102BAC7" }, "tyre 2102BAC7"],
-    ["the truck, where there is no tyre", { displayCode: null }, "HORSE"],
-  ])("IR-UI-009 names %s in both questions", async (_, exception, thing) => {
-    const user = userEvent.setup();
-    fakeServer({ [READ]: ok({ ...OPEN, exception: { ...OPEN.exception, ...exception } }) });
-    render(MANAGE);
+    {
+      names: "the tyre",
+      exception: { displayCode: "2102BAC7" },
+      thing: "tyre 2102BAC7",
+      problem: "HORSE position 7: Tread below removal threshold.",
+      whole: ["2102BAC7", "HORSE"],
+    },
+    {
+      names: "the truck with no tyre",
+      exception: { displayCode: null },
+      thing: "HORSE",
+      problem: "HORSE position 7: Tread below removal threshold.",
+      whole: ["HORSE", "HORSE"],
+    },
+    {
+      names: "a pair by its positions",
+      exception: {
+        subjectType: "POSITION_PAIR",
+        positionCode: "8",
+        positionCode2: "7",
+        ruleName: "Dual-mate mismatch",
+      },
+      thing: "positions 8 and 7 of HORSE",
+      problem: "Dual-mate mismatch.",
+      whole: ["HORSE"],
+    },
+    {
+      names: "a whole truck",
+      exception: {
+        subjectType: "VEHICLE",
+        positionCode: null,
+        displayCode: null,
+        ruleName: "Pressure spread across the unit",
+      },
+      thing: "HORSE",
+      problem: "Pressure spread across the unit.",
+      whole: ["HORSE"],
+    },
+  ])(
+    "IR-UI-009 names $names in both questions, says what is wrong and that it is final",
+    async ({ exception, thing, problem, whole }) => {
+      const user = userEvent.setup();
+      fakeServer({ [READ]: ok({ ...OPEN, exception: { ...OPEN.exception, ...exception } }) });
+      render(MANAGE);
 
-    await user.click(await screen.findByRole("button", { name: "Mark actioned" }));
-    expect(
-      screen.getByRole("dialog", { name: `Mark the exception on ${thing} as actioned?` }),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Go back" }));
+      for (const { opens, title, keep } of [
+        {
+          opens: "Mark actioned",
+          title: `Mark the exception on ${thing} as actioned?`,
+          keep: "Go back",
+        },
+        {
+          opens: "Close",
+          title: `Close the exception on ${thing}?`,
+          keep: "Keep it open",
+        },
+      ]) {
+        await user.click(await screen.findByRole("button", { name: opens }));
+        const question = screen.getByRole("dialog", { name: title });
+        expect(said(question)).toEqual([problem, "This cannot be undone."]);
+        expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
+          "tagName",
+          "STRONG",
+        );
+        expect(keptWhole(question)).toEqual(whole);
+        await user.click(within(question).getByRole("button", { name: keep }));
+      }
+    },
+  );
 
-    await user.click(screen.getByRole("button", { name: "Close" }));
-    expect(
-      screen.getByRole("dialog", { name: `Close the exception on ${thing}?` }),
-    ).toBeInTheDocument();
-  });
+  it.each(["Mark actioned", "Close"])(
+    "gives focus back to %s where the browser does not focus a pressed button",
+    async (name) => {
+      fakeServer({ [READ]: ok(OPEN) });
+      render(MANAGE);
+      const opener = await screen.findByRole("button", { name });
+      fireEvent.click(opener);
+      expect(screen.getByRole("dialog")).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(opener).toHaveFocus();
+    },
+  );
 
   it.each([
     { opens: "Mark actioned", action: "Mark actioned", line: ACTION },

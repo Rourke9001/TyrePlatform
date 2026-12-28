@@ -14,16 +14,39 @@ import { useTenantDate } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { PageHeader } from "../../ui/PageHeader";
 import { TableScroll } from "../../ui/DataTable";
+import { Whole } from "../../ui/Whole";
 import { receiptStateLabel } from "../../domain/vocabulary";
 import { RefusalAlert } from "../RefusalAlert";
 import { openReceiptsKey, tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 import { InvoiceForm } from "./InvoiceForm";
+import { ForEachTyre, NoneLeft, ReceiptCodes } from "./ReceiptTyres";
 import { moveMessage, RECEIPT_WORDING } from "./receiptWords";
 import "../fleet.css";
+
+function EstimateKept({ receipt, price }: { receipt: OpenReceipt; price: string | null }) {
+  if (receipt.inFleet === 0) {
+    return (
+      <>
+        <NoneLeft receipt={receipt} />.
+      </>
+    );
+  }
+  if (receipt.inFleet < receipt.quantity) {
+    return <ForEachTyre what={price ?? "The estimate stays"} receipt={receipt} />;
+  }
+  const codes = <ReceiptCodes displayCodes={receipt.displayCodes} />;
+  if (price === null) return <>The estimate stays for {codes}.</>;
+  return (
+    <>
+      <strong>{price} a tyre</strong>, {codes}.
+    </>
+  );
+}
 
 function ReceiptRow({
   receipt,
@@ -110,7 +133,11 @@ function ReceiptRow({
         <RefusalAlert error={listPrice.error} wording={RECEIPT_WORDING} />
         <ConfirmDialog
           open={keeping}
-          title={`Keep the estimate for the delivery of ${asDate(receipt.receivedDate)}?`}
+          title={
+            <>
+              Keep the estimate for the delivery of <Whole>{asDate(receipt.receivedDate)}</Whole>?
+            </>
+          }
           action="Keep the estimate"
           keep="Go back"
           busy={keep.isPending}
@@ -119,13 +146,19 @@ function ReceiptRow({
           onClose={() => setKeeping(false)}
           returnTo={keepButton}
         >
-          {moneyVisible && receipt.unitPrice !== null && (
-            <p>
-              The price stays at {formatMoney(receipt.unitPrice, currency)}
-              {receipt.quantity > 1 && " for each tyre"}.
-            </p>
-          )}
-          <p>No invoice can be recorded for it afterwards. This cannot be undone.</p>
+          <p>
+            <EstimateKept
+              receipt={receipt}
+              price={
+                moneyVisible && receipt.unitPrice !== null
+                  ? formatMoney(receipt.unitPrice, currency)
+                  : null
+              }
+            />
+          </p>
+          <p>
+            No invoice can be recorded afterwards. <CannotBeUndone />
+          </p>
         </ConfirmDialog>
       </td>
     </tr>

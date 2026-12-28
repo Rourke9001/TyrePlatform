@@ -6,7 +6,7 @@ import type {
   UnitOdometerReading,
   UnitPosition,
 } from "../../api/units";
-import type { TripBlocker, TripUnit, UnitTrip } from "../../api/trips";
+import type { UnitTrip } from "../../api/trips";
 import { diagramSide } from "../../domain/side";
 import {
   conditionLabel,
@@ -14,7 +14,6 @@ import {
   odometerSourceLabel,
   treadSourceLabel,
 } from "../../domain/vocabulary";
-import { andList } from "../../format/list";
 import { formatCount, formatMm } from "../../format/numbers";
 import { formatTreadAge } from "../../format/treadAge";
 import type { DiagramPosition, DiagramUnit } from "../../ui/AxleDiagram";
@@ -62,30 +61,6 @@ export function tripSummary(unit: Unit, state: UnitTrip): string {
       : `Pulled by ${state.pulledBy.fleetNumber}, not on a trip.`;
   }
   return state.trip !== null ? `Driver: ${state.trip.driver.displayName}` : "Not on a trip.";
-}
-
-export function staysCoupled(trailers: TripUnit[]): string {
-  const verb = trailers.length === 1 ? "stays" : "stay";
-  return `${andList(trailers.map((t) => t.fleetNumber))} ${verb} coupled to it.`;
-}
-
-export function nextTripWaitsFor(
-  motive: TripUnit,
-  due: TripBlocker[],
-  asDate: (instant: string) => string,
-): string {
-  if (due.length === 0) return "";
-  const until = `${motive.fleetNumber} cannot start another trip until`;
-  if (due.length > 1) {
-    const all = due.map((d) => `${d.fleetNumber} (due ${asDate(d.dueAt)})`);
-    return `${until} these inspections are done: ${andList(all)}.`;
-  }
-  const [only] = due;
-  const which =
-    only.vehicleId === motive.vehicleId
-      ? "its inspection"
-      : `the inspection of ${only.fleetNumber}`;
-  return `${until} ${which}, due ${asDate(only.dueAt)}, is done.`;
 }
 
 function acrossVehicle(position: UnitPosition): number {

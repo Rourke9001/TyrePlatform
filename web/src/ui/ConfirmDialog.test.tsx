@@ -17,6 +17,7 @@ function question(props: Partial<ConfirmDialogProps> = {}) {
       busy={false}
       onConfirm={onConfirm}
       onClose={onClose}
+      returnTo={{ current: null }}
       {...props}
     >
       <p>TRL-01 stays coupled to it.</p>
@@ -93,9 +94,10 @@ describe("ConfirmDialog", () => {
     const onConfirm = vi.fn();
     function Harness() {
       const [open, setOpen] = useState(false);
+      const opener = useRef<HTMLButtonElement>(null);
       return (
         <>
-          <button type="button" onClick={() => setOpen(true)}>
+          <button type="button" ref={opener} onClick={() => setOpen(true)}>
             End trip
           </button>
           <ConfirmDialog
@@ -106,6 +108,7 @@ describe("ConfirmDialog", () => {
             busy={false}
             onConfirm={onConfirm}
             onClose={() => setOpen(false)}
+            returnTo={opener}
           >
             <p>TRL-01 stays coupled to it.</p>
           </ConfirmDialog>
@@ -139,6 +142,7 @@ describe("ConfirmDialog", () => {
               setPhase("busy");
             }}
             onClose={() => undefined}
+            returnTo={{ current: null }}
           >
             <p>TRL-01 stays coupled to it.</p>
           </ConfirmDialog>

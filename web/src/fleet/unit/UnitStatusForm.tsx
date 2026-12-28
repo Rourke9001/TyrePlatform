@@ -5,10 +5,13 @@ import type { RefusalWording } from "../../api/refusal";
 import { setUnitStatus, type StatusChange, type Unit, type VehicleStatus } from "../../api/units";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
+import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
+import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { Whole } from "../../ui/Whole";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import { unitKey, vehiclesKey } from "./queryKeys";
@@ -34,6 +37,8 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
   const tenantKey = getDevTenantId() ?? "default";
   const [entry, setEntry] = useState<Entry>({ chosen: null, reason: "" });
   const { chosen, reason } = entry;
+  const [reasonMissing, setReasonMissing] = useState(false);
+  const focusInvalid = useFocusInvalid();
   const [savedSinceRead, setSavedSinceRead] = useState<VehicleStatus | null>(null);
   const [lastReadAt, setLastReadAt] = useState(readAt);
   if (readAt !== lastReadAt) {
@@ -63,10 +68,15 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
     },
   });
 
-  function submit(e: FormEvent) {
+  function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (chosen === null) return;
     if (chosen === "DISPOSED") {
+      if (reason.trim() === "") {
+        setReasonMissing(true);
+        focusInvalid(e.currentTarget);
+        return;
+      }
       save.reset();
       setAsked({ change: { status: chosen, reason }, typedReason: reason });
       return;
@@ -92,11 +102,17 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
         </Field>
 
         {status === "DISPOSED" && (
-          <Field label="Reason">
+          <Field
+            label="Reason"
+            error={reasonMissing ? "Give a reason for the disposal." : undefined}
+          >
             <TextInput
               id={`unit-status-reason-${unit.id}`}
               value={reason}
-              onChange={(e) => setEntry({ chosen, reason: e.target.value })}
+              onChange={(e) => {
+                setEntry({ chosen, reason: e.target.value });
+                setReasonMissing(false);
+              }}
               required
             />
           </Field>
@@ -118,7 +134,11 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
       {asked !== null && (
         <ConfirmDialog
           open
-          title={`Set ${unit.fleetNumber} to Disposed?`}
+          title={
+            <>
+              Set <Whole>{unit.fleetNumber}</Whole> to Disposed?
+            </>
+          }
           action="Set to Disposed"
           keep="Keep it"
           tone="danger"
@@ -128,10 +148,8 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
           onClose={() => setAsked(null)}
           returnTo={setButton}
         >
-          <p>Reason: {asked.typedReason.trim()}</p>
           <p>
-            Its record ends here. No tyre can be fitted to it and it cannot go on a trip. This
-            cannot be undone.
+            It leaves the fleet. Its history stays. <CannotBeUndone />
           </p>
           <p>
             If it comes back, it is added as a new{" "}

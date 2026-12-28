@@ -15,6 +15,8 @@ import {
   refuse,
 } from "../../test/fakeServer";
 import { registerTyre, renderWithActor } from "../../test/fixtures";
+import { keptWhole } from "../../test/keptWhole";
+import { said } from "../../test/said";
 
 const READ = "GET /api/tyres";
 const READ_DEPOTS = "GET /api/depots";
@@ -229,7 +231,7 @@ describe("the tyre register", () => {
       kind: "SCRAPPED" as const,
       typed: "casing failure",
       title: "Scrap POS1?",
-      said: ["Reason: casing failure"],
+      first: ["Reason: casing failure"],
       action: "Scrap tyre",
       body: { disposal: "SCRAPPED", reason: "casing failure" },
     },
@@ -238,7 +240,16 @@ describe("the tyre register", () => {
       kind: "SOLD" as const,
       typed: "1450.5",
       title: "Record POS1 as sold?",
-      said: ["Sold for R1,450.50."],
+      first: ["Sold for R1,450.50."],
+      action: "Record as sold",
+      body: { disposal: "SOLD", proceeds: "1450.5" },
+    },
+    {
+      name: "a sale typed with zeros in front",
+      kind: "SOLD" as const,
+      typed: "001450.5",
+      title: "Record POS1 as sold?",
+      first: ["Sold for R1,450.50."],
       action: "Record as sold",
       body: { disposal: "SOLD", proceeds: "1450.5" },
     },
@@ -246,13 +257,13 @@ describe("the tyre register", () => {
       name: "a loss",
       kind: "LOST" as const,
       title: "Record POS1 as lost?",
-      said: [],
+      first: [],
       action: "Record as lost",
       body: { disposal: "LOST" },
     },
   ])(
     "IR-UI-009 the first press on Dispose for $name sends nothing and asks about the tyre by its code",
-    async ({ kind, typed, title, said, action, body }) => {
+    async ({ kind, typed, title, first, action, body }) => {
       const tyre = registerTyre({
         id: "t1",
         displayCode: "POS1",
@@ -263,12 +274,15 @@ describe("the tyre register", () => {
 
       const question = await askToDispose(kind, typed);
       expect(question).toHaveAccessibleName(title);
-      for (const line of [
-        ...said,
-        "It leaves the fleet and cannot be fitted again. This cannot be undone.",
-      ]) {
-        expect(within(question).getByText(line)).toBeInTheDocument();
-      }
+      expect(keptWhole(question)).toEqual(["POS1"]);
+      expect(said(question)).toEqual([
+        ...first,
+        "It leaves the fleet. Its history stays. This cannot be undone.",
+      ]);
+      expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
+        "tagName",
+        "STRONG",
+      );
       expect(server.sent(DISPOSE)).toEqual([]);
 
       await answerWith(question, action);
@@ -277,6 +291,27 @@ describe("the tyre register", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     },
   );
+
+  it("refuses a reason of only spaces at its field, and asks nothing", async () => {
+    fakeServer({ [READ]: ok({ tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }) });
+    renderScreen();
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: "Disposal for POS1" }),
+      "SCRAPPED",
+    );
+    const reason = screen.getByLabelText("Reason for POS1");
+    await userEvent.type(reason, "   ");
+    await userEvent.click(screen.getByRole("button", { name: "Dispose" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(reason).toBeInvalid();
+    expect(reason).toHaveAccessibleDescription("Give a reason for scrapping it.");
+    expect(reason).toHaveFocus();
+
+    await userEvent.type(reason, "worn");
+    expect(reason).toBeValid();
+    expect(screen.queryByText("Give a reason for scrapping it.")).toBeNull();
+  });
 
   it("keeps the tyre and what was typed on Keep it", async () => {
     const server = fakeServer({

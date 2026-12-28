@@ -14,6 +14,7 @@ import { useTenantDate } from "../time/tenantTime";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
+import { CannotBeUndone } from "../ui/CannotBeUndone";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Field } from "../ui/Field";
 import { PageHeader } from "../ui/PageHeader";
@@ -21,6 +22,7 @@ import { Select } from "../ui/Select";
 import { TextInput } from "../ui/TextInput";
 import { TableScroll } from "../ui/DataTable";
 import { useFocusInvalid } from "../ui/useFocusInvalid";
+import { Whole } from "../ui/Whole";
 import { priceMisshapen, priceShapeError, treadMisshapen, TREAD_SHAPE_ERROR } from "./figureShapes";
 import { RefusalAlert } from "./RefusalAlert";
 import { retreadJobsKey, tyreCatalogueKey, tyresKey } from "./unit/queryKeys";
@@ -60,6 +62,7 @@ function RetreadReturnRow({
   onSuccess?: () => void;
   onStart?: () => void;
 }) {
+  const asDate = useTenantDate();
   const [outcome, setOutcome] = useState<Outcome | "">("");
   const [patternChoice, setPatternChoice] = useState<string | null>(null);
   const hintId = useId();
@@ -283,7 +286,11 @@ function RetreadReturnRow({
         {asked !== null && (
           <ConfirmDialog
             open
-            title={`Scrap ${job.displayCode}?`}
+            title={
+              <>
+                Scrap <Whole>{job.displayCode}</Whole>?
+              </>
+            }
             action="Reject and scrap"
             keep="Keep it at the retreader"
             tone="danger"
@@ -293,8 +300,13 @@ function RetreadReturnRow({
             onClose={() => setAsked(null)}
             returnTo={logButton}
           >
-            <p>The retreader rejected the casing, so the tyre is scrapped.</p>
-            <p>It leaves the fleet and cannot be fitted again. This cannot be undone.</p>
+            <p>
+              Came back on <Whole>{asDate(asked.returnedOn)}</Whole>, report{" "}
+              <Whole>{asked.reportReference}</Whole>.
+            </p>
+            <p>
+              It leaves the fleet. Its history stays. <CannotBeUndone />
+            </p>
           </ConfirmDialog>
         )}
       </td>

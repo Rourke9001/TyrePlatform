@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { priceMisshapen, treadMisshapen } from "./figureShapes";
+import { priceMisshapen, treadMisshapen, withoutLeadingZeros } from "./figureShapes";
 
 function refusedWhileTyping(misshapen: (text: string) => boolean, text: string): string[] {
   return [...text].map((_, i) => text.slice(0, i + 1)).filter(misshapen);
@@ -18,5 +18,18 @@ describe("the shape of a typed figure", () => {
     expect(refusedWhileTyping(priceMisshapen, "10.005")).toEqual(["10.005"]);
     expect(refusedWhileTyping(priceMisshapen, "1,2")).toEqual(["1,", "1,2"]);
     expect(refusedWhileTyping(priceMisshapen, "9..")).toEqual(["9.."]);
+  });
+
+  it.each([
+    [" 000004500 ", "4500"],
+    ["4500.00", "4500.00"],
+    ["100", "100"],
+    ["00.50", "0.50"],
+    ["0.05", "0.05"],
+    ["0", "0"],
+    ["000", "0"],
+  ])("reads %j as %j, without the zeros in front", (typed, read) => {
+    expect(withoutLeadingZeros(typed)).toBe(read);
+    expect(priceMisshapen(read)).toBe(false);
   });
 });

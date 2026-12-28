@@ -6,13 +6,15 @@ import { endRig, fetchRigs, type Rig } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
 import type { RefusalWording } from "../../api/refusal";
 import { useCan } from "../../auth/actorContext";
-import { andList } from "../../format/list";
 import { useTenantDate } from "../../time/tenantTime";
+import { AndList } from "../../ui/AndList";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
+import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { TableScroll } from "../../ui/DataTable";
+import { Whole } from "../../ui/Whole";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
 import { rigsKey, vehiclesKey } from "../unit/queryKeys";
@@ -45,20 +47,17 @@ function TrainCell({ rig }: { rig: Rig }) {
 }
 
 function WhatEnds({ rig }: { rig: Rig }) {
-  const trailers = towedBy(rig).map((m) => m.fleetNumber);
+  const trailers = towedBy(rig).map((m) => <Whole key={m.vehicleId}>{m.fleetNumber}</Whole>);
   const one = trailers.length === 1;
   return (
     <>
       <p>
-        {andList(trailers)}
-        {one
-          ? " is uncoupled from it now, and is then inspected on its own."
-          : " are uncoupled from it now. Each is then inspected on its own."}
+        <AndList>{trailers}</AndList> {one ? "is" : "are"} uncoupled.
       </p>
       <p>
-        If {rig.motiveFleetNumber} is on a trip, the trip goes on without {one ? "it" : "them"}.
+        If <Whole>{rig.motiveFleetNumber}</Whole> is on a trip, it goes on without{" "}
+        {one ? trailers : "them"}. <CannotBeUndone />
       </p>
-      <p>An ended rig cannot be opened again.</p>
     </>
   );
 }
@@ -99,7 +98,11 @@ export function RigList() {
       {asked !== null && (
         <ConfirmDialog
           open
-          title={`End the rig of ${asked.motiveFleetNumber}?`}
+          title={
+            <>
+              End the rig of <Whole>{asked.motiveFleetNumber}</Whole>?
+            </>
+          }
           action="End rig"
           keep={towedBy(asked).length === 1 ? "Keep it coupled" : "Keep them coupled"}
           busy={end.isPending}

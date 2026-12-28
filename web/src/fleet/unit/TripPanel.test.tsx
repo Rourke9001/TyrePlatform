@@ -27,6 +27,8 @@ import {
   refuse,
 } from "../../test/fakeServer";
 import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
+import { keptWhole } from "../../test/keptWhole";
+import { said } from "../../test/said";
 import { withoutSignal } from "../../test/withoutSignal";
 
 const TENANT = getDevTenantId() ?? "default";
@@ -181,8 +183,9 @@ describe("the trip panel", () => {
     const spy = vi.spyOn(client, "invalidateQueries");
 
     const question = await askToEnd();
-    expect(question).toHaveTextContent(
-      "Melusi comes off HORSE-1 now. An ended trip cannot be opened again.",
+    expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
+      "tagName",
+      "STRONG",
     );
     expect(server.sent(END)).toEqual([]);
 
@@ -194,40 +197,55 @@ describe("the trip panel", () => {
   });
 
   it.each([
-    ["two trailers stay", TRIP.trailers, "LINK-5 and LINK-6 stay coupled to it."],
-    ["one trailer stays", TRIP.trailers.slice(0, 1), "LINK-5 stays coupled to it."],
-    ["nothing of a trailer when there is none", [], null],
-  ])("the question says that %s", async (_, trailers, said) => {
+    ["that two trailers stay", TRIP.trailers, ["LINK-5 and LINK-6 stay coupled to it."]],
+    ["that one trailer stays", TRIP.trailers.slice(0, 1), ["LINK-5 stays coupled to it."]],
+    ["nothing of a trailer when there is none", [], []],
+  ])("the question says %s", async (_, trailers, stays) => {
     serve({ trip: { ...TRIP, trailers }, pulledBy: null });
     renderPanel();
     const question = await askToEnd();
-    expect(within(question).queryByText(/coupled to it/)?.textContent ?? null).toBe(said);
+    await waitFor(() => expect(said(question)).toEqual([...stays, "This cannot be undone."]));
+    expect(keptWhole(question)).toEqual(["HORSE-1", ...trailers.map((t) => t.fleetNumber)]);
   });
 
+  const [LINK_5, LINK_6] = TRIP.trailers;
   it.each([
+    ["the truck's own inspection", [TRIP.motive], "its inspection is done.", []],
+    ["a trailer's inspection", [LINK_6], "the inspection of LINK-6 is done.", ["LINK-6"]],
     [
-      "the truck's own inspection",
-      [dueInspection(TRIP.motive, "2026-09-04T22:30:00Z")],
-      "HORSE-1 cannot start another trip until its inspection, due 05 Sept 2026, is done.",
+      "every unit that is due",
+      [TRIP.motive, LINK_5, LINK_6],
+      "the inspections of HORSE-1, LINK-5 and LINK-6 are done.",
+      ["HORSE-1", "LINK-5", "LINK-6"],
     ],
     [
-      "a trailer's inspection",
-      [dueInspection(TRIP.trailers[1], "2026-09-04T22:30:00Z")],
-      "HORSE-1 cannot start another trip until the inspection of LINK-6, due 05 Sept 2026, is done.",
+      "the truck once for two inspections",
+      [TRIP.motive, TRIP.motive],
+      "its inspections are done.",
+      [],
     ],
     [
-      "every inspection when several are due",
-      [
-        dueInspection(TRIP.motive, "2026-09-04T22:30:00Z"),
-        dueInspection(TRIP.trailers[1], "2026-09-06T06:00:00Z"),
-      ],
-      "HORSE-1 cannot start another trip until these inspections are done: HORSE-1 (due 05 Sept 2026) and LINK-6 (due 06 Sept 2026).",
+      "a trailer once for two inspections",
+      [LINK_6, LINK_6],
+      "the inspections of LINK-6 are done.",
+      ["LINK-6"],
     ],
-  ])("the question names %s that holds the next trip", async (_, due, said) => {
+  ])("the question says that the next trip waits for %s", async (_, units, until, whole) => {
+    const due = units.map((u, i) => ({
+      ...dueInspection(u, "2026-09-04T22:30:00Z"),
+      taskId: `t${i}`,
+    }));
     serve(ON_TRIP, { [DUE]: ok(due) });
     renderPanel();
     const question = await askToEnd();
-    expect(await within(question).findByText(said)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(said(question)).toEqual([
+        "LINK-5 and LINK-6 stay coupled to it.",
+        `The truck cannot start another trip until ${until}`,
+        "This cannot be undone.",
+      ]),
+    );
+    expect(keptWhole(question)).toEqual(["HORSE-1", "LINK-5", "LINK-6", ...whole]);
   });
 
   it("the question says nothing of the next trip when no inspection is due", async () => {
@@ -254,6 +272,59 @@ describe("the trip panel", () => {
     expect(await within(question).findByText(said)).toBeInTheDocument();
     await answerEnd(question);
     await waitFor(() => expect(server.sent(END)).toEqual([{}]));
+  });
+
+  it("says at once that the check failed without signal, and names the unit when the signal returns", async () => {
+    serve(ON_TRIP, { [DUE]: ok([dueInspection(LINK_6, "2026-09-04T22:30:00Z")]) });
+    renderPanel();
+    await screen.findByRole("button", { name: "End trip" });
+    await withoutSignal(async () => {
+      const question = await askToEnd();
+      expect(question).toHaveTextContent("The due inspections could not be checked.");
+      expect(question).not.toHaveTextContent("Checking for due inspections…");
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("dialog")).toHaveTextContent(
+        "The truck cannot start another trip until the inspection of LINK-6 is done.",
+      ),
+    );
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("could not be checked");
+  });
+
+  it("keeps the due inspections it has read when the signal goes", async () => {
+    const due = ok([dueInspection(LINK_6, "2026-09-04T22:30:00Z")]);
+    serve(ON_TRIP, { [DUE]: due });
+    renderPanel();
+    const until = "until the inspection of LINK-6 is done.";
+    const question = await askToEnd();
+    await waitFor(() => expect(question).toHaveTextContent(until));
+    await userEvent.click(within(question).getByRole("button", { name: "Keep it going" }));
+    await withoutSignal(async () => {
+      const again = await askToEnd();
+      expect(again).toHaveTextContent(until);
+      expect(again).not.toHaveTextContent("could not be checked");
+    });
+  });
+
+  it("the start form says so too, offers no start, and offers it when the signal returns", async () => {
+    serve(OFF_TRIP, { [`${DUE}?addTrailers=u7`]: ok([]) });
+    renderPanel();
+    await screen.findByRole("option", { name: "Melusi" });
+    await screen.findByRole("option", { name: "LINK-7" });
+    await userEvent.selectOptions(screen.getByLabelText("Driver"), "d1");
+    const start = screen.getByRole("button", { name: "Start trip" });
+    await waitFor(() => expect(start).toBeEnabled());
+    await userEvent.selectOptions(screen.getByLabelText("Add a trailer"), "u7");
+    await withoutSignal(async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "The due inspections could not be checked.",
+      );
+      expect(screen.queryByText("Checking due inspections…")).toBeNull();
+      expect(start).toBeDisabled();
+    });
+    await waitFor(() => expect(start).toBeEnabled());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("sends one end for a double press, and keeps the trip on Keep it going", async () => {

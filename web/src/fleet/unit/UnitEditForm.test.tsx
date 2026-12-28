@@ -10,6 +10,7 @@ import { getDevTenantId } from "../../api/devTenant";
 import type { OperatingGroup, Unit } from "../../api/units";
 import { type FakeServer, fakeServer, held, ok, refuse } from "../../test/fakeServer";
 import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
+import { keptWhole } from "../../test/keptWhole";
 
 const DEPOTS = [
   { id: "d1", name: "Alrode", type: "WORKSHOP" },
@@ -253,6 +254,7 @@ describe("a save that empties a box", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     const dialog = await askedToRemove();
+    expect(keptWhole(dialog)).toEqual(["HORSE-1"]);
     expect(
       within(dialog)
         .getAllByRole("term")

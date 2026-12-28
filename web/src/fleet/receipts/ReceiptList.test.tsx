@@ -6,6 +6,8 @@ import type { OpenReceipt } from "../../api/receipts";
 import type { Money } from "../../api/money";
 import { type Answer, fakeServer, held, noContent, ok, refuse } from "../../test/fakeServer";
 import { renderWithActor } from "../../test/fixtures";
+import { keptWhole } from "../../test/keptWhole";
+import { said } from "../../test/said";
 import { ReceiptList } from "./ReceiptList";
 
 function receipt(overrides: Partial<OpenReceipt> & { id: string }): OpenReceipt {
@@ -22,6 +24,10 @@ function receipt(overrides: Partial<OpenReceipt> & { id: string }): OpenReceipt 
     unitPrice: null,
     ...overrides,
   };
+}
+
+function codesFrom(first: number, quantity: number): string[] {
+  return Array.from({ length: quantity }, (_, i) => `BAC-${String(first + i).padStart(5, "0")}`);
 }
 
 const OPEN: OpenReceipt[] = [
@@ -65,10 +71,24 @@ async function rowFor(code: string): Promise<HTMLElement> {
   return row;
 }
 
-async function askToSave(code: string, price: string): Promise<HTMLElement> {
+function answerWith(question: HTMLElement, name: string) {
+  return userEvent.click(within(question).getByRole("button", { name }));
+}
+
+async function askToSave(
+  code: string,
+  price: string,
+  { number = "", date = "" } = {},
+): Promise<HTMLElement> {
   const row = await rowFor(code);
   await userEvent.click(within(row).getByRole("button", { name: "Record invoice" }));
   await userEvent.type(within(row).getByLabelText("Unit price"), price);
+  if (number !== "") {
+    await userEvent.type(within(row).getByLabelText("Invoice number (optional)"), number);
+  }
+  if (date !== "") {
+    await userEvent.type(within(row).getByLabelText("Invoice date (optional)"), date);
+  }
   await userEvent.click(within(row).getByRole("button", { name: "Save invoice" }));
   return screen.getByRole("dialog", { name: SAVE_QUESTION });
 }
@@ -144,13 +164,22 @@ describe("open receipts", () => {
     await userEvent.click(within(row).getByRole("button", { name: "Save invoice" }));
 
     const question = screen.getByRole("dialog", { name: SAVE_QUESTION });
-    for (const line of [
-      "R4,500.00 for each of 2 tyres.",
-      "Check that this is the price of one tyre, not the total of the invoice.",
-      "The price is then fixed for good. This cannot be undone.",
-    ]) {
-      expect(within(question).getByText(line)).toBeInTheDocument();
-    }
+    expect(keptWhole(question)).toEqual([
+      ...["01 Oct 2026", "BAC-00010", "BAC-00011"],
+      ...["INV-7", "02 Oct 2026"],
+    ]);
+    expect(said(question)).toEqual([
+      "R4,500.00 for each of 2 tyres, BAC-00010 to BAC-00011. Check that it is not the invoice's total.",
+      "Invoice number INV-7, dated 02 Oct 2026. This cannot be undone.",
+    ]);
+    expect(within(question).getByText("R4,500.00 for each of 2 tyres")).toHaveProperty(
+      "tagName",
+      "STRONG",
+    );
+    expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
+      "tagName",
+      "STRONG",
+    );
     expect(server.sent(INVOICE)).toEqual([]);
 
     await answerSave(question);
@@ -164,42 +193,133 @@ describe("open receipts", () => {
     await waitFor(() => expect(server.sent(READ).length).toBeGreaterThan(1));
   });
 
+  it("the question shows an invoice's number without spaces around it, and says which part is missing", async () => {
+    serve();
+    renderScreen();
+    const row = await rowFor("BAC-00010");
+    const number = "Invoice number (optional)";
+    await answerWith(await askToSave("BAC-00010", "4500"), "Go back");
+    await userEvent.type(within(row).getByLabelText(number), "   ");
+    await userEvent.click(within(row).getByRole("button", { name: "Save invoice" }));
+    const question = screen.getByRole("dialog");
+    expect(said(question)[1]).toBe("No invoice number or date. This cannot be undone.");
+
+    await answerWith(question, "Go back");
+    await userEvent.type(within(row).getByLabelText(number), "INV-8 of  May ");
+    await userEvent.click(within(row).getByRole("button", { name: "Save invoice" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Invoice number INV-8 of May, no date.");
+    expect(keptWhole(screen.getByRole("dialog"))).toContain("INV-8 of  May");
+  });
+
+  const CHECK = "Check that it is not the invoice's total.";
+
   it.each([
-    { quantity: 1, inFleet: 1, said: "R4,500.00 for 1 tyre.", check: false },
+    { quantity: 1, inFleet: 1, says: "R4,500.00 for 1 tyre, BAC-00010." },
     {
-      quantity: 3,
-      inFleet: 2,
-      said: "R4,500.00 for each of the 2 tyres still in the fleet, of 3 delivered.",
-      check: true,
+      quantity: 4,
+      inFleet: 4,
+      says: `R4,500.00 for each of 4 tyres, BAC-00010 to BAC-00013. ${CHECK}`,
     },
     {
-      quantity: 3,
+      quantity: 4,
+      inFleet: 3,
+      says: `R4,500.00 for each of the 3 tyres still in the fleet, of BAC-00010 to BAC-00013. ${CHECK}`,
+    },
+    {
+      quantity: 4,
       inFleet: 1,
-      said: "R4,500.00 for the 1 tyre still in the fleet, of 3 delivered.",
-      check: true,
+      says: `R4,500.00 for the 1 tyre still in the fleet, of BAC-00010 to BAC-00013. ${CHECK}`,
+    },
+  ])(
+    "the question about an invoice says who gets the price: $quantity received, $inFleet left",
+    async ({ quantity, inFleet, says }) => {
+      serve({}, [receipt({ id: "r1", quantity, inFleet, displayCodes: codesFrom(10, quantity) })]);
+      renderScreen();
+      expect(said(await askToSave("BAC-00010", "4500"))[0]).toBe(says);
+    },
+  );
+
+  it.each([
+    {
+      quantity: 4,
+      number: "INV-7",
+      date: "2026-10-02",
+      says: [
+        "None of BAC-00010 to BAC-00013 is still in the fleet, so the price and the date are not kept.",
+        "Invoice number INV-7 is kept, and the delivery is closed. This cannot be undone.",
+      ],
     },
     {
-      quantity: 3,
-      inFleet: 0,
-      said: "None of its 3 tyres is still in the fleet, so no tyre gets the price of R4,500.00.",
-      check: false,
+      quantity: 4,
+      number: "",
+      date: "2026-10-02",
+      says: [
+        "None of BAC-00010 to BAC-00013 is still in the fleet, so the price and the date are not kept.",
+        "The delivery is closed. This cannot be undone.",
+      ],
     },
     {
       quantity: 1,
-      inFleet: 0,
-      said: "Its tyre is no longer in the fleet, so no tyre gets the price of R4,500.00.",
-      check: false,
+      number: "INV-7",
+      date: "",
+      says: [
+        "BAC-00010 is no longer in the fleet, so the price is not kept.",
+        "Invoice number INV-7 is kept, and the delivery is closed. This cannot be undone.",
+      ],
+    },
+    {
+      quantity: 1,
+      number: "",
+      date: "",
+      says: [
+        "BAC-00010 is no longer in the fleet, so the price is not kept.",
+        "The delivery is closed. This cannot be undone.",
+      ],
     },
   ])(
-    "the question about an invoice counts the tyres: $said",
-    async ({ quantity, inFleet, said, check }) => {
-      serve({}, [receipt({ id: "r1", quantity, inFleet })]);
+    "says what is kept of an invoice when no tyre is left: $quantity received, number $number, date $date",
+    async ({ quantity, number, date, says }) => {
+      const displayCodes = codesFrom(10, quantity);
+      serve({}, [receipt({ id: "r1", quantity, inFleet: 0, displayCodes })]);
       renderScreen();
-      const question = await askToSave("BAC-00010", "4500");
-      expect(within(question).getByText(said)).toBeInTheDocument();
-      expect(within(question).queryByText(/not the total of the invoice/) !== null).toBe(check);
+      expect(said(await askToSave("BAC-00010", "4500", { number, date }))).toEqual(says);
     },
   );
+
+  it("says so when an invoice has a date and no number", async () => {
+    serve();
+    renderScreen();
+    const question = await askToSave("BAC-00010", "4500", { date: "2026-10-02" });
+    expect(said(question)[1]).toBe("No invoice number, dated 02 Oct 2026. This cannot be undone.");
+  });
+
+  it("tells two like deliveries of one day apart, in both questions", async () => {
+    const like = {
+      quantity: 4,
+      inFleet: 4,
+      priceState: "ESTIMATED" as const,
+      unitPrice: "4319.91" as Money,
+    };
+    serve({}, [
+      receipt({ ...like, id: "r1", displayCodes: codesFrom(10, 4) }),
+      receipt({ ...like, id: "r2", displayCodes: codesFrom(14, 4) }),
+    ]);
+    renderScreen();
+    for (const [code, names] of [
+      ["BAC-00010", "BAC-00010 to BAC-00013"],
+      ["BAC-00014", "BAC-00014 to BAC-00017"],
+    ]) {
+      const invoice = await askToSave(code, "4500");
+      expect(invoice).toHaveTextContent(`for each of 4 tyres, ${names}.`);
+      await answerWith(invoice, "Go back");
+      const row = await rowFor(code);
+      await userEvent.click(within(row).getByRole("button", { name: "Record invoice" }));
+      await userEvent.click(within(row).getByRole("button", { name: "Keep the estimate" }));
+      const estimate = screen.getByRole("dialog", { name: KEEP_QUESTION });
+      expect(estimate).toHaveTextContent(`R4,319.91 a tyre, ${names}.`);
+      await answerWith(estimate, "Go back");
+    }
+  });
 
   it("keeps the invoice as typed on Go back, and gives the button its focus", async () => {
     const server = serve({ [INVOICE]: noContent });
@@ -244,16 +364,18 @@ describe("open receipts", () => {
   );
 
   it.each([
-    ["4319.91", "R4,319.91"],
-    ["0", "R0.00"],
-  ])("the invoice shows and sends a unit price of %s as typed", async (typed, shown) => {
+    ["4319.91", "R4,319.91", "4319.91"],
+    ["0", "R0.00", "0"],
+    ["000004500", "R4,500.00", "4500"],
+    ["00.50", "R0.50", "0.50"],
+  ])("the invoice typed as %s is shown as %s and sent as %s", async (typed, shown, sent) => {
     const server = serve({ [INVOICE]: ok({ priced: 2, leftFleet: 0 }) });
     renderScreen();
     const question = await askToSave("BAC-00010", typed);
-    expect(within(question).getByText(`${shown} for each of 2 tyres.`)).toBeInTheDocument();
+    expect(question).toHaveTextContent(`${shown} for each of 2 tyres,`);
     await answerSave(question);
 
-    await waitFor(() => expect(server.sent(INVOICE)).toEqual([{ price: typed }]));
+    await waitFor(() => expect(server.sent(INVOICE)).toEqual([{ price: sent }]));
   });
 
   it("apply list price is offered only for an unpriced receipt", async () => {
@@ -284,10 +406,12 @@ describe("open receipts", () => {
 
     await userEvent.click(within(estimated).getByRole("button", { name: "Keep the estimate" }));
     const dialog = screen.getByRole("dialog", { name: KEEP_QUESTION });
-    expect(dialog).toHaveTextContent("The price stays at R4,319.91.");
-    expect(dialog).toHaveTextContent(
-      "No invoice can be recorded for it afterwards. This cannot be undone.",
-    );
+    expect(keptWhole(dialog)).toEqual(["01 Oct 2026", "BAC-00012"]);
+    expect(said(dialog)).toEqual([
+      "R4,319.91 a tyre, BAC-00012.",
+      "No invoice can be recorded afterwards. This cannot be undone.",
+    ]);
+    expect(within(dialog).getByText("This cannot be undone.")).toHaveProperty("tagName", "STRONG");
     expect(server.sent(KEEP)).toEqual([]);
 
     await userEvent.click(within(dialog).getByRole("button", { name: "Keep the estimate" }));
@@ -298,21 +422,50 @@ describe("open receipts", () => {
     expect(server.sent(KEEP)).toEqual([{}]);
   });
 
+  const ESTIMATE = "4319.91" as Money;
+
   it.each([
-    [
-      "says the price is for each tyre of several",
-      true,
-      "The price stays at R4,319.91 for each tyre.",
-    ],
-    ["says nothing of a price that is hidden", false, null],
-  ])("the question to keep an estimate %s", async (_, moneyVisible, said) => {
-    const several = receipt({ id: "r2", priceState: "ESTIMATED", unitPrice: "4319.91" as Money });
-    serve({}, [several], moneyVisible);
+    {
+      names: "the price and every tyre",
+      inFleet: 4,
+      unitPrice: ESTIMATE,
+      says: "R4,319.91 a tyre, BAC-00010 to BAC-00013.",
+    },
+    {
+      names: "no price for a tyre that has left",
+      inFleet: 3,
+      unitPrice: ESTIMATE,
+      says: "R4,319.91 for each of the 3 tyres still in the fleet, of BAC-00010 to BAC-00013.",
+    },
+    {
+      names: "no price when every tyre has left",
+      inFleet: 0,
+      unitPrice: ESTIMATE,
+      says: "None of BAC-00010 to BAC-00013 is still in the fleet.",
+    },
+    {
+      names: "the tyres alone where the price is hidden",
+      inFleet: 4,
+      unitPrice: null,
+      says: "The estimate stays for BAC-00010 to BAC-00013.",
+    },
+    {
+      names: "the tyres that are left where the price is hidden",
+      inFleet: 3,
+      unitPrice: null,
+      says: "The estimate stays for each of the 3 tyres still in the fleet, of BAC-00010 to BAC-00013.",
+    },
+  ])("the question to keep an estimate names $names", async ({ inFleet, unitPrice, says }) => {
+    const displayCodes = codesFrom(10, 4);
+    const priceState = "ESTIMATED";
+    serve(
+      {},
+      [receipt({ id: "r2", priceState, unitPrice, quantity: 4, inFleet, displayCodes })],
+      unitPrice !== null,
+    );
     renderScreen();
     await userEvent.click(await screen.findByRole("button", { name: "Keep the estimate" }));
-
-    const price = within(screen.getByRole("dialog")).queryByText(/The price stays/);
-    expect(price?.textContent ?? null).toBe(said);
+    expect(said(screen.getByRole("dialog"))[0]).toBe(says);
   });
 
   describe("the keep dialog", () => {

@@ -24,7 +24,6 @@ import {
   recordHeading,
   recordMeasureLine,
   recordSubject,
-  recordThing,
   timelineRows,
 } from "./exceptionRecord.view";
 import { ExceptionSeverity } from "./ExceptionSeverity";
@@ -96,6 +95,8 @@ function RecordBodyView({ record }: { record: RecordBody }) {
   const moved = useRef(false);
   const sentFrom = useRef<{ state: string; assigneeId: string | null } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const actionButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const move = useExceptionMove(record.exception.id, () => {
     moved.current = true;
     setSaid(SAID[last.current]);
@@ -197,6 +198,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           ) : null}
           {can(record, "action") ? (
             <Button
+              ref={actionButton}
               onClick={() => {
                 ask("action");
               }}
@@ -206,6 +208,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           ) : null}
           {can(record, "close") ? (
             <Button
+              ref={closeButton}
               onClick={() => {
                 ask("close");
               }}
@@ -222,10 +225,8 @@ function RecordBodyView({ record }: { record: RecordBody }) {
       </Card>
       {opened === "action" && (
         <ExceptionNoteDialog
-          title={`Mark the exception on ${recordThing(record)} as actioned?`}
-          action="Mark actioned"
-          keep="Go back"
-          required={false}
+          asks="action"
+          exception={e}
           busy={move.action.isPending}
           error={move.action.error}
           wording={WORDING}
@@ -234,14 +235,13 @@ function RecordBodyView({ record }: { record: RecordBody }) {
             send("action");
             move.action.submit(note);
           }}
+          returnTo={actionButton}
         />
       )}
       {opened === "close" && (
         <ExceptionNoteDialog
-          title={`Close the exception on ${recordThing(record)}?`}
-          action="Close exception"
-          keep="Keep it open"
-          required
+          asks="close"
+          exception={e}
           busy={move.close.isPending}
           error={move.close.error}
           wording={WORDING}
@@ -250,6 +250,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
             send("close");
             move.close.submit(note ?? "");
           }}
+          returnTo={closeButton}
         />
       )}
       {(photos.length > 0 || owed.length > 0) && (

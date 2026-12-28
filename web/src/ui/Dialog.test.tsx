@@ -99,6 +99,10 @@ describe("Dialog", () => {
     expect(dialogCss).toMatch(/\.tr-dialog__body \{[^}]*overflow-y: auto;/);
   });
 
+  it("breaks a word that is wider than the panel", () => {
+    expect(dialogCss).toMatch(/\.tr-dialog \{[^}]*overflow-wrap: anywhere;/);
+  });
+
   it("traps focus, closes on Escape and returns focus to the control that opened it", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();

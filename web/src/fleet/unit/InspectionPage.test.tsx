@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -408,6 +408,17 @@ describe("the inspection page", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+
+  it("gives focus back to Void inspection where the browser does not focus a pressed button", async () => {
+    vi.mocked(fetch).mockImplementation(() => Promise.resolve(respond(200, DETAIL)));
+    renderPage(["ViewFleet", "VoidInspection"]);
+    const opener = await screen.findByRole("button", { name: "Void inspection" });
+    fireEvent.click(opener);
+    expect(screen.getByRole("dialog")).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
   });
 
   it("puts focus on the page heading when a voided read-back removes the button while it holds focus", async () => {

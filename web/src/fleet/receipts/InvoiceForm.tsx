@@ -4,20 +4,48 @@ import { formatMoney, useCurrency, type Money } from "../../api/money";
 import { recordReceiptInvoice, type MoveResult, type OpenReceipt } from "../../api/receipts";
 import { useTenantDate } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
+import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
 import { TextInput } from "../../ui/TextInput";
 import { useFocusInvalid } from "../../ui/useFocusInvalid";
-import { priceMisshapen, priceShapeError } from "../figureShapes";
+import { Whole } from "../../ui/Whole";
+import { priceMisshapen, priceShapeError, withoutLeadingZeros } from "../figureShapes";
 import { RefusalAlert } from "../RefusalAlert";
 import { openReceiptsKey, tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
-import { RECEIPT_WORDING, whatThePriceCovers } from "./receiptWords";
+import { ForEachTyre, NoneLeft } from "./ReceiptTyres";
+import { RECEIPT_WORDING } from "./receiptWords";
 
 interface InvoiceBody {
   price: string;
   invoiceNumber?: string;
   invoiceDate?: string;
+}
+
+function InvoiceTyped({ number, date }: { number?: string; date?: string }) {
+  const asDate = useTenantDate();
+  if (number === undefined && date === undefined) return "No invoice number or date.";
+  return (
+    <>
+      {number === undefined ? (
+        "No invoice number"
+      ) : (
+        <>
+          Invoice number <Whole>{number}</Whole>
+        </>
+      )}
+      ,{" "}
+      {date === undefined ? (
+        "no date"
+      ) : (
+        <>
+          dated <Whole>{asDate(date)}</Whole>
+        </>
+      )}
+      .
+    </>
+  );
 }
 
 export function InvoiceForm({
@@ -61,7 +89,7 @@ export function InvoiceForm({
       focusInvalid(e.currentTarget);
       return;
     }
-    const body: InvoiceBody = { price: price.trim() };
+    const body: InvoiceBody = { price: withoutLeadingZeros(price) };
     if (invoiceNumber.trim() !== "") body.invoiceNumber = invoiceNumber.trim();
     if (invoiceDate !== "") body.invoiceDate = invoiceDate;
     record.reset();
@@ -113,7 +141,11 @@ export function InvoiceForm({
       {asked !== null && (
         <ConfirmDialog
           open
-          title={`Save the invoice for the delivery of ${asDate(receipt.receivedDate)}?`}
+          title={
+            <>
+              Save the invoice for the delivery of <Whole>{asDate(receipt.receivedDate)}</Whole>?
+            </>
+          }
           action="Save invoice"
           keep="Go back"
           busy={record.isPending}
@@ -122,11 +154,37 @@ export function InvoiceForm({
           onClose={() => setAsked(null)}
           returnTo={saveButton}
         >
-          <p>{whatThePriceCovers(formatMoney(asked.price as Money, currency), receipt)}</p>
-          {receipt.quantity > 1 && receipt.inFleet > 0 && (
-            <p>Check that this is the price of one tyre, not the total of the invoice.</p>
+          {receipt.inFleet === 0 ? (
+            <>
+              <p>
+                <NoneLeft receipt={receipt} />, so{" "}
+                {asked.invoiceDate === undefined ? "the price is" : "the price and the date are"}{" "}
+                not kept.
+              </p>
+              <p>
+                {asked.invoiceNumber === undefined ? (
+                  "The delivery is closed."
+                ) : (
+                  <>
+                    Invoice number <Whole>{asked.invoiceNumber}</Whole> is kept, and the delivery is
+                    closed.
+                  </>
+                )}{" "}
+                <CannotBeUndone />
+              </p>
+            </>
+          ) : (
+            <>
+              <p>
+                <ForEachTyre what={formatMoney(asked.price as Money, currency)} receipt={receipt} />
+                {receipt.quantity > 1 && " Check that it is not the invoice's total."}
+              </p>
+              <p>
+                <InvoiceTyped number={asked.invoiceNumber} date={asked.invoiceDate} />{" "}
+                <CannotBeUndone />
+              </p>
+            </>
           )}
-          <p>The price is then fixed for good. This cannot be undone.</p>
         </ConfirmDialog>
       )}
     </>

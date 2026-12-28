@@ -1,7 +1,14 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { actAsSandboxUser } from "../admin";
-import { SANDBOX_CONTROLLER } from "../sandbox";
+import {
+  apiGet,
+  configFor,
+  createUnit,
+  SANDBOX_CONTROLLER,
+  uniqueRunSuffix,
+  type AxleConfiguration,
+} from "../sandbox";
 
 const WIDTHS = [390, 1280];
 const QUESTIONS = [
@@ -75,3 +82,69 @@ for (const width of WIDTHS) {
     }
   });
 }
+
+for (const [opens, marked] of [
+  ["End trip", ["TRK-01", "TRL-01", "TRL-02"]],
+  ["Log a rejected casing", ["T-104", "25 Dec 2026"]],
+] as const) {
+  test(`a code and a date each stand on one line in ${opens}, whatever the width`, async ({
+    page,
+  }) => {
+    await page.goto("/dev/design");
+    const question = await open(page, opens);
+    for (let width = 320; width <= 480; width += 8) {
+      await page.setViewportSize({ width, height: 900 });
+      const linesOf = await question.evaluate((el, words) => {
+        const found: Record<string, number> = {};
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          for (const word of words) {
+            const at = (node.textContent ?? "").indexOf(word);
+            if (at === -1) continue;
+            const range = document.createRange();
+            range.setStart(node, at);
+            range.setEnd(node, at + word.length);
+            const lines = new Set(Array.from(range.getClientRects(), (r) => r.top)).size;
+            found[word] = Math.max(found[word] ?? 0, lines);
+          }
+        }
+        return found;
+      }, marked);
+      expect(linesOf, `${width} wide`).toEqual(Object.fromEntries(marked.map((w) => [w, 1])));
+    }
+  });
+}
+
+for (const width of [320, ...WIDTHS]) {
+  test(`a long reference stays inside its question, ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/dev/design");
+    const question = await open(page, "Log a rejected casing");
+    await expect(question).toContainText("RPT-7731-CASING-4-OF-9-BLOEMFONTEIN-SHOP-2");
+    const tooWide = await question.evaluate((el) =>
+      [el, ...Array.from(el.querySelectorAll("*"))]
+        .filter((part) => part.clientWidth > 0 && part.scrollWidth > part.clientWidth)
+        .map((part) => part.className),
+    );
+    expect(tooWide).toEqual([]);
+  });
+}
+
+test("a long, wide fleet number in a title stays inside its question, 320 wide", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
+  const fleet = `MAMMOTH-WHM-${uniqueRunSuffix().slice(0, 6)}`;
+  const unitId = await createUnit(page, fleet, "HORSE", configFor(configs, "HORSE_6X4"));
+  await page.goto(`/fleet/units/${unitId}`);
+  await page.getByRole("combobox", { name: "Status", exact: true }).selectOption("DISPOSED");
+  await page.getByLabel("Reason", { exact: true }).fill("Sold");
+  const question = await open(page, "Set status");
+  await expect(question.getByRole("heading")).toHaveText(`Set ${fleet} to Disposed?`);
+  const { needs, has } = await question.evaluate(async (el) => {
+    await document.fonts.ready;
+    return { needs: el.scrollWidth, has: el.clientWidth };
+  });
+  expect(needs).toBeLessThanOrEqual(has);
+});
