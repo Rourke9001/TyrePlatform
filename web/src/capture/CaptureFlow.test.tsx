@@ -3858,7 +3858,14 @@ describe("after an inspection is submitted", () => {
 
   it("a dashboard on screen reads its figures again after a send", async () => {
     const user = newUser();
-    stubApi(201, [context], null, [k1, notYetDue]);
+    const api = stubApi(201, [context], null, [k1, notYetDue]);
+    const answer = api.getMockImplementation()!;
+    let land!: () => void;
+    const landing = new Promise<void>((resolve) => (land = resolve));
+    api.mockImplementation(async (url, init) => {
+      if (init?.method === "POST") await landing;
+      return answer(url, init);
+    });
     const client = testQueryClient();
     const read = vi.fn(() => Promise.resolve({}));
     const [queryKey] = dashboardRefreshKeys("default");
@@ -3867,6 +3874,7 @@ describe("after an inspection is submitted", () => {
     renderApp(undefined, client);
     await submitIt(user);
     expect(read).toHaveBeenCalledTimes(1);
+    land();
     await screen.findByRole("heading", { name: "Inspection sent" });
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     leave();

@@ -40,9 +40,12 @@ test("an admin receives a tyre, prices its receipt and scraps it on Sandbox", as
   const receipt = page.getByRole("row", { name: new RegExp(displayCode) });
   await receipt.getByRole("button", { name: "Record invoice" }).click();
   await receipt.getByLabel("Unit price").fill("550.00");
+  await receipt.getByRole("button", { name: "Save invoice" }).click();
+  const question = page.getByRole("dialog", { name: /^Save the invoice for the delivery of / });
+  await expect(question).toContainText(`R550.00 for 1 tyre, ${displayCode}.`);
   await Promise.all([
     postSucceeded(page, /^\/api\/tyre-receipts\/[^/]+\/invoice$/),
-    receipt.getByRole("button", { name: "Save invoice" }).click(),
+    question.getByRole("button", { name: "Save invoice" }).click(),
   ]);
   await expect(page.getByRole("status")).toHaveText("Invoice recorded. 1 tyre priced.");
 
