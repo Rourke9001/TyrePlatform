@@ -110,7 +110,9 @@ describe("Exceptions", () => {
     ).toHaveLength(4);
     expect(within(table).getAllByRole("cell", { name: "Raised" })).toHaveLength(4);
     expect(within(table).getAllByRole("cell", { name: "Nobody" })).toHaveLength(4);
-    expect(screen.getByText("4 exceptions, as inspected")).toBeInTheDocument();
+    expect(
+      screen.getByText("4 exceptions, critical first, then longest open, as inspected"),
+    ).toBeInTheDocument();
     expect(screen.getByText(/^Times are Africa\/Johannesburg\./)).toBeInTheDocument();
     expectNoLegalClaim(document.body);
   });
@@ -132,7 +134,7 @@ describe("Exceptions", () => {
   it("filters by status and by who it is assigned to", async () => {
     const user = userEvent.setup();
     renderWithActor(<Exceptions />, { capabilities: ["ViewFleet"], withRouter: true });
-    await screen.findByText("4 exceptions, as inspected");
+    await screen.findByText("4 exceptions, critical first, then longest open, as inspected");
     await user.click(screen.getByRole("checkbox", { name: "Assigned to me" }));
     await waitFor(() => {
       const calls = vi.mocked(fetch).mock.calls.map((c) => requestedUrl(c[0]));
@@ -180,7 +182,9 @@ describe("Exceptions", () => {
     await waitFor(() => expect(table).not.toHaveAttribute("aria-busy"));
     expect(within(table).getAllByRole("row")).toHaveLength(6);
     expect(within(table).getByRole("cell", { name: "Closed" })).toBeInTheDocument();
-    expect(screen.getByText("5 exceptions, open and closed, as inspected")).toBeInTheDocument();
+    expect(
+      screen.getByText("5 exceptions, open first, then closed, as inspected"),
+    ).toBeInTheDocument();
   });
 
   it("names an empty closed list", async () => {
@@ -202,7 +206,9 @@ describe("Exceptions", () => {
       withRouter: true,
       initialEntries: ["/exceptions?depot=d1"],
     });
-    await screen.findByText("4 exceptions, as inspected, at Johannesburg");
+    await screen.findByText(
+      "4 exceptions, critical first, then longest open, as inspected, at Johannesburg",
+    );
     const severity = screen.getByRole("combobox", { name: "Severity" });
     expect(severity).toHaveDisplayValue("All severities");
     await user.selectOptions(severity, "Critical");
@@ -228,7 +234,9 @@ describe("Exceptions", () => {
       initialEntries: ["/exceptions?depot=d1"],
     });
     expect(
-      await screen.findByText("4 exceptions, as inspected, at Johannesburg"),
+      await screen.findByText(
+        "4 exceptions, critical first, then longest open, as inspected, at Johannesburg",
+      ),
     ).toBeInTheDocument();
     const calls = vi.mocked(fetch).mock.calls.map((c) => requestedUrl(c[0]));
     expect(calls).toContain("/api/exceptions?depot=d1");

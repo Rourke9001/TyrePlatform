@@ -8,7 +8,6 @@ import type {
 import { diagramSide, TREAD_POSITIONS } from "../../domain/side";
 import { differenceLabel, pressureBasisLabel } from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
-import { byNaturalCode } from "../../format/naturalOrder";
 import type { TreadTextProps } from "../../ui/TreadText";
 
 export function odometerCell(row: UnitInspection, distanceUnit: string): string {
@@ -68,16 +67,11 @@ export function pressureText(r: InspectionReading, pressureUnit: string): string
 export type InspectionRow =
   { kind: "reading"; reading: InspectionReading } | { kind: "absent"; spare: AbsentSpare };
 
-function codeOf(row: InspectionRow): string {
-  return row.kind === "reading" ? row.reading.positionCode : row.spare.positionCode;
-}
-
 export function inspectionRows(detail: InspectionDetail): InspectionRow[] {
-  const rows: InspectionRow[] = [
+  return [
     ...detail.readings.map((reading) => ({ kind: "reading" as const, reading })),
     ...detail.absentSpares.map((spare) => ({ kind: "absent" as const, spare })),
   ];
-  return rows.sort((a, b) => byNaturalCode(codeOf(a), codeOf(b)));
 }
 
 const VALUE_KIND: Record<string, "mm" | "pressure" | "distance"> = {

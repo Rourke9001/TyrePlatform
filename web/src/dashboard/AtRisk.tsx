@@ -60,7 +60,11 @@ export default function AtRisk() {
     <div className="analytics-page">
       <PageHeader
         title="Value at risk"
-        description={list.data ? atRiskLede(list.data.judgedAt, depot, depotName) : undefined}
+        description={
+          list.data
+            ? atRiskLede(list.data.tyres.length, list.data.judgedAt, depot, depotName)
+            : undefined
+        }
       />
       <FilterBar onRefresh={() => void list.refetch()} refreshing={list.isFetching} />
       {running && spare && (

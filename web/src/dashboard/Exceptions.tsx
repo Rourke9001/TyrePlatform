@@ -83,9 +83,7 @@ export default function Exceptions() {
       <PageHeader
         title="Exceptions"
         description={
-          list.data
-            ? exceptionsLede(rows.length, list.data.judgedAt, params.depot, depotName, params.state)
-            : undefined
+          list.data ? exceptionsLede(rows, list.data.judgedAt, params, depotName) : undefined
         }
       />
       <FilterBar onRefresh={() => void list.refetch()} refreshing={list.isFetching}>

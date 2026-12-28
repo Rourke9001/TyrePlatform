@@ -153,23 +153,24 @@ describe("pressureText", () => {
 });
 
 describe("inspectionRows", () => {
-  it("interleaves readings and spares reported absent in natural order", () => {
+  it("keeps the readings in the server's order, with the spares reported absent after them", () => {
     const rows = inspectionRows(
       inspectionDetail({
         readings: [
           inspectionReading({ positionId: "p10", positionCode: "10" }),
-          inspectionReading({ positionId: "p1", positionCode: "1" }),
+          inspectionReading({ positionId: "p2", positionCode: "2" }),
         ],
         absentSpares: [
-          { positionId: "pS", positionCode: "S" },
-          { positionId: "p2", positionCode: "2" },
+          { positionId: "pS2", positionCode: "S2" },
+          { positionId: "p1S", positionCode: "1S" },
         ],
       }),
     );
     expect(
-      rows.map((r) => (r.kind === "reading" ? r.reading.positionCode : r.spare.positionCode)),
-    ).toEqual(["1", "2", "10", "S"]);
-    expect(rows.map((r) => r.kind)).toEqual(["reading", "absent", "reading", "absent"]);
+      rows.map((r) =>
+        r.kind === "reading" ? r.reading.positionCode : `${r.spare.positionCode} absent`,
+      ),
+    ).toEqual(["10", "2", "S2 absent", "1S absent"]);
   });
 });
 

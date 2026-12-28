@@ -25,12 +25,18 @@ test("the dashboard renders the Appendix J figures the suite pins", async ({ pag
 test("the exceptions list carries the same 19, and 11 of them critical", async ({ page }) => {
   await actAsPieter(page);
   await page.goto("/exceptions");
-  await expect(page.getByText("19 exceptions, as inspected", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("19 exceptions, critical first, then longest open, as inspected", {
+      exact: true,
+    }),
+  ).toBeVisible();
   const rows = page.getByRole("table", { name: "Exceptions" }).getByRole("row");
   await expect(rows).toHaveCount(20);
 
   await page.goto("/exceptions?severity=CRITICAL");
-  await expect(page.getByText("11 exceptions, as inspected", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("11 exceptions, longest open first, as inspected", { exact: true }),
+  ).toBeVisible();
 });
 
 test("the at-risk list carries the nine running tyres and the spare", async ({ page }) => {

@@ -149,7 +149,7 @@ describe("AtRisk", () => {
     });
     expect(
       await screen.findByText(
-        "Tyres at or below the removal threshold, judged today, at Johannesburg",
+        "Tyres at or below the removal threshold, furthest below first, judged today, at Johannesburg",
       ),
     ).toBeInTheDocument();
     expect(atRiskCalls()).toEqual(["/api/valuation/at-risk?depot=d1"]);
@@ -162,7 +162,9 @@ describe("AtRisk", () => {
       initialEntries: ["/at-risk?depot="],
     });
     expect(
-      await screen.findByText("Tyres at or below the removal threshold, judged today"),
+      await screen.findByText(
+        "Tyres at or below the removal threshold, furthest below first, judged today",
+      ),
     ).toBeInTheDocument();
     expect(atRiskCalls()).toEqual(["/api/valuation/at-risk"]);
     expect(
@@ -193,6 +195,9 @@ describe("AtRisk", () => {
     const spares = screen.getByRole("article", { name: "Spares" });
     expect(within(spares).getByText("None at risk")).toBeInTheDocument();
     expect(screen.queryByText("Not valued")).toBeNull();
+    expect(
+      screen.getByText("Tyres at or below the removal threshold, judged today"),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("heading", {
         level: 2,

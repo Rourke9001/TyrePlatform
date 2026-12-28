@@ -8,6 +8,7 @@ import {
   subjectPositionLabel,
 } from "../domain/vocabulary";
 import { formatMm, formatPct, plural } from "../format/numbers";
+import { onOneLine } from "../format/onOneLine";
 import { formatTreadAge } from "../format/treadAge";
 
 export interface Option {
@@ -39,19 +40,30 @@ export function writeExceptionsParams(params: ExceptionsParams): URLSearchParams
   return out;
 }
 
+function mixed(rows: ExceptionRow[], is: (row: ExceptionRow) => boolean): boolean {
+  return rows.some(is) && !rows.every(is);
+}
+
+function orderText(rows: ExceptionRow[]): string {
+  if (mixed(rows, (r) => r.open)) return "open first, then closed";
+  if (rows.some((r) => !r.open)) return "last closed first";
+  return mixed(rows, (r) => r.urgent) ? "critical first, then longest open" : "longest open first";
+}
+
 export function exceptionsLede(
-  count: number,
+  rows: ExceptionRow[],
   judgedAt: string,
-  depot: string | undefined,
+  params: ExceptionsParams,
   depotName: string | undefined,
-  state?: ExceptionsParams["state"],
 ): string {
-  const parts =
+  const { state, depot } = params;
+  const parts = [
     state === "closed"
-      ? [plural(count, "closed exception", "closed exceptions"), judgedAtLabel(judgedAt)]
-      : state === "all"
-        ? [plural(count, "exception", "exceptions"), "open and closed", judgedAtLabel(judgedAt)]
-        : [plural(count, "exception", "exceptions"), judgedAtLabel(judgedAt)];
+      ? plural(rows.length, "closed exception", "closed exceptions")
+      : plural(rows.length, "exception", "exceptions"),
+  ];
+  if (rows.length > 1) parts.push(orderText(rows));
+  parts.push(onOneLine(judgedAtLabel(judgedAt)));
   if (depot !== undefined) parts.push(`at ${depotName ?? absenceLabel("unnamedDepot")}`);
   return parts.join(", ");
 }

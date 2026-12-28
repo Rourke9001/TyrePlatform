@@ -3,6 +3,7 @@ import type { InspectionDetail, InspectionReading, UnitCondition } from "../../a
 import type { LastReading, OpenFitment, ReadingFinding, Unit, UnitPosition } from "../../api/units";
 import { differenceLabel, exceptionClosureLabel, severityLabel } from "../../domain/vocabulary";
 import { formatMm, formatPct } from "../../format/numbers";
+import { onOneLine } from "../../format/onOneLine";
 import type { Condition } from "../../ui/condition";
 
 export function severityCondition(severity: string | null): Condition | null {
@@ -96,7 +97,6 @@ function findingsWithoutARow(last: LastReading | null, rows: ExceptionRow[]): Re
   );
 }
 
-const onOneLine = (text: string) => text.replaceAll(" ", "\u00a0");
 const mmOnOneLine = (mm: number) => onOneLine(formatMm(mm));
 
 function statusOf(finding: ReadingFinding, rows: ExceptionRow[]): string | null {
