@@ -190,6 +190,7 @@ const uiBans = {
     "**/admin/**",
     "**/settings/**",
     "**/shell/**",
+    "**/office/**",
     "**/units/**",
     "**/time/**",
   ],
@@ -376,7 +377,7 @@ export default tseslint.config(
   },
   {
     files: [
-      "src/{capture,driver,shell,auth}/**/*.{ts,tsx}",
+      "src/{capture,driver,office,shell,auth}/**/*.{ts,tsx}",
       "src/{theme,api,time,units}/**/*.{ts,tsx}",
       "src/App.tsx",
       "src/main.tsx",
@@ -419,7 +420,7 @@ export default tseslint.config(
   },
   {
     files: ["src/**/*.view.ts"],
-    ignores: ["src/{capture,driver,shell,auth,theme,api,time,units}/**", ...testFiles],
+    ignores: ["src/{capture,driver,office,shell,auth,theme,api,time,units}/**", ...testFiles],
     rules: {
       "@typescript-eslint/no-restricted-imports": [
         "error",
@@ -428,7 +429,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/{capture,driver,shell,auth,theme,api,time,units}/**/*.view.ts"],
+    files: ["src/{capture,driver,office,shell,auth,theme,api,time,units}/**/*.view.ts"],
     ignores: testFiles,
     rules: {
       "@typescript-eslint/no-restricted-imports": [

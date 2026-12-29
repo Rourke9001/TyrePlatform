@@ -67,6 +67,7 @@ export function Dialog({
           </div>
         ) : null}
         <div className="tr-dialog__actions">{actions}</div>
+        <div className="tr-dialog__notice" />
       </div>
     </div>
   );

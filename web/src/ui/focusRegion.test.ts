@@ -18,3 +18,14 @@ it("keeps the region focusable while its window is away, and only until focus mo
   button.focus();
   expect(region).not.toHaveAttribute("tabindex");
 });
+
+it("leaves a tabindex that the page gave alone", () => {
+  const heading = document.createElement("h1");
+  heading.tabIndex = -1;
+  const button = document.createElement("button");
+  document.body.append(heading, button);
+  focusRegion(heading);
+  expect(heading).toHaveFocus();
+  button.focus();
+  expect(heading).toHaveAttribute("tabindex", "-1");
+});

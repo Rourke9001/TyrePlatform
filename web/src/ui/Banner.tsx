@@ -21,7 +21,7 @@ export type BannerProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
   tone?: Tone;
   title: ReactNode;
   children?: ReactNode;
-} & ({ action?: ReactNode; actionBelow?: never } | { action: ReactNode; actionBelow: true });
+} & ({ action?: ReactNode; actionBelow?: never } | { action: ReactNode; actionBelow: boolean });
 
 export function Banner({
   tone = "info",

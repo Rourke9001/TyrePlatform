@@ -29,6 +29,7 @@
   gap: var(--space-3);
   width: min(440px, 100%);
   max-height: 100%;
+  margin-block: auto;
   overflow-y: auto;
   overflow-wrap: anywhere;
   padding: var(--space-6);
@@ -72,4 +73,33 @@
   justify-content: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-3);
+}
+
+.tr-dialog__notice {
+  flex: none;
+}
+
+.tr-dialog__notice:empty {
+  display: none;
+}
+
+.tr-dialog[data-notice="above"] > .tr-dialog__notice {
+  flex: 0 1 auto;
+  min-height: var(--target-min);
+  overflow-y: auto;
+}
+
+.tr-dialog[data-notice="above"] > .tr-dialog__actions {
+  order: 1;
+}
+
+@media (max-height: 350px) {
+  .tr-dialog__scrim {
+    padding: var(--space-2);
+  }
+
+  .tr-dialog {
+    gap: var(--space-2);
+    padding: var(--space-4);
+  }
 }

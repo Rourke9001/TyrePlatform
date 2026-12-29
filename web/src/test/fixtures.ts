@@ -6,6 +6,7 @@ import { vi } from "vitest";
 
 import { ActorContext, type ActorState, type AuthFailure } from "../auth/actorContext";
 import type { Me } from "../auth/me";
+import { PageReads } from "../office/PageReads";
 import type {
   FitmentHistoryRow,
   LastReading,
@@ -87,7 +88,8 @@ export function renderWithActor(
     actor = {},
     client = testQueryClient(),
   } = options;
-  const content = withRouter ? createElement(MemoryRouter, { initialEntries }, ui) : ui;
+  const page = createElement(PageReads, null, ui);
+  const content = withRouter ? createElement(MemoryRouter, { initialEntries }, page) : page;
   return render(
     createElement(
       ActorContext.Provider,

@@ -17,7 +17,7 @@ interface ButtonLook {
 
 type LookKey = keyof ButtonLook;
 
-type ButtonAsButton = ButtonLook &
+export type ButtonAsButton = ButtonLook &
   Omit<ButtonHTMLAttributes<HTMLButtonElement>, LookKey> & {
     to?: undefined;
     loading?: boolean;

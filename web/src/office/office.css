@@ -1,0 +1,44 @@
+.office-heading {
+  margin: 0;
+  font: inherit;
+}
+
+.office-loading {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+.office-notice {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  padding-bottom: var(--space-2);
+}
+
+.office-notice__line {
+  max-height: 50vh;
+  overflow-y: auto;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-overlay);
+}
+
+.office-notice--in-page {
+  position: static;
+}
+
+.office-notice--in-page > .office-notice__line {
+  max-height: none;
+  box-shadow: none;
+}
+
+@media print {
+  .office-notice {
+    position: static;
+  }
+
+  .office-notice__line {
+    max-height: none;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+}
