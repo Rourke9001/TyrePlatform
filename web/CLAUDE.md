@@ -14,12 +14,12 @@ React, TypeScript and Vite. One app: drivers capture on a phone, managers work a
 
 ## Data
 
-- Server data goes through TanStack Query. A form saves through `useFormMutation`, so that
-  failure and focus behave the same everywhere. Other state is `useState` or `useReducer`.
-  The office pages are moving to one `Load` for reading and one `Save` for writing
-  (`09-target-structure.md` in the design folder). Once those exist, use nothing else.
-- **A failed read must never look like an empty one.** Say that it failed. If data is already
-  on screen, keep it and say so beside it: only a 403 or 404 replaces the page.
+- An office page reads only through `Load` (`src/office/Load.tsx`), with a read from
+  `src/office/reads.ts`: lint refuses the rest. A form saves through `useFormMutation`, so that
+  failure and focus behave the same everywhere, until one `Save` takes its place
+  (`09-target-structure.md` in the design folder). Other state is `useState` or `useReducer`.
+- **A failed read must never look like an empty one.** `Load` says that it failed, and keeps
+  what is on screen: only a 403 or 404 replaces it. An empty list is an `EmptyState`.
 - After a save, every read it could change is read again. If you are not sure, refresh more,
   not less: `Save` will refresh them all. An answer of 400 to 499 is never tried
   again by itself.

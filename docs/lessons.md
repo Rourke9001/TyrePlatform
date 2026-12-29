@@ -9,6 +9,11 @@ A rule that belongs beside the code it is about goes there. When a check comes t
 or its cause is gone, delete the entry in the same commit, and point what cites its date or its
 title (`rg --hidden`) at where the rule now lives.
 
+## 2026-12-29 - A container that starts can hang a browser test (TYRE-531)
+
+It gives this PC a new network address, and Chromium then fails its waiting requests with
+`net::ERR_NETWORK_CHANGED`. Read the failed requests in the trace before you believe a hang.
+
 ## 2026-12-28 - Reading `.claude/settings.local.json` prints the GitHub token (TYRE-518)
 
 `cat` or the Read tool on it puts `GH_TOKEN` in the session's transcript, and `env` does the

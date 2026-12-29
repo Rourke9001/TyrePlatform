@@ -33,8 +33,7 @@ come early. The owner can change the order, but not what the last column says.
 | 79 | `make pipeline T=TYRE-553` | none | database, API, web | none |
 | 86 | `make pipeline T=TYRE-551` | 552: both change the deploy workflow | process | none |
 | 85 | `make pipeline T=TYRE-549` | none | API, process | none |
-| 60 | `make pipeline T=TYRE-531` | slice 3, one way to read | web | none. A large run |
-| 57 | `make pipeline T=TYRE-514` | slice 4, one way to save; folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 | web | row 60. A large run: its spec takes the owner's look at one form in `/dev/design` |
+| 57 | `make pipeline T=TYRE-514` | slice 4, one way to save; folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 | web | none. A large run: its spec takes the owner's look at one form in `/dev/design` |
 | 30 | `make pipeline T=TYRE-462` | none. Rows 62, 64, 21 and 65 build their new routes with its key | database, API, web | row 57 |
 | 87 | `make pipeline T=TYRE-566` | none. Rows 63 and 66 build on it | API, web, capture | the owner's yes to the five things that a driver sees, listed on the ticket. A large run |
 | 78 | `make pipeline T=TYRE-544` | none | database, API | row 30 |
@@ -117,9 +116,9 @@ all three choices, so work can start before it is chosen.
 
 | Choice | Runs | BAC is set up and starts | The four measured weeks open |
 |---|---|---|---|
-| Every row under Before BAC starts | about 44 | week of 8 Mar 2027 | about 15 Mar |
-| **The same, without the three parts that can wait. Recommended** | about 41 | week of 1 Mar | **about 8 Mar** |
-| Rows 75 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 21 to 24 | week of 8 Feb | about 15 Feb |
+| Every row under Before BAC starts | about 42 | week of 8 Mar 2027 | about 15 Mar |
+| **The same, without the three parts that can wait. Recommended** | about 39 | week of 1 Mar | **about 8 Mar** |
+| Rows 75 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 19 to 22 | week of 8 Feb | about 15 Feb |
 
 The dates assume full-time work from Mon 4 Jan 2027 at the pace of 5 to 11 December, when 15
 smaller rows merged. There is no slack in them, and each week later moves them a week.
@@ -167,7 +166,7 @@ its comment of 24 Dec 2026 is the wider scope and wins over the description.
 |---|---|---|---|
 | 1 | The rules settled on paper | TYRE-517 | none |
 | 2 | No single slip does harm, and a dangerous tyre keeps its mark | TYRE-518; then 519, 520, 522, 523, 524, 526, 527 and 528 as one bundle | none |
-| 3 | One way to read | TYRE-531 | 60 |
+| 3 | One way to read | TYRE-531 | none |
 | 4 | One way to save | TYRE-514 | 57 |
 | 5 | Plain names and a shorter menu | TYRE-521 | 61 |
 | 6 | Which trucks are late, by name | TYRE-284 | 23 |
@@ -209,12 +208,11 @@ its comment of 24 Dec 2026 is the wider scope and wins over the description.
 ### Where to cut a large slice
 
 A job is as large as one review can hold. Each cut leaves an app that works, so the planner can
-take it or leave it, and each later part launches the same key again. The cuts of slices 3, 4,
-8, 9 and 10 are counted in the runs above, and those of 5 and 7 are not.
+take it or leave it, and each later part launches the same key again. The cuts of slices 4, 8,
+9 and 10 are counted in the runs above, and those of 5 and 7 are not.
 
 | Slice | First | Then | Can wait until BAC has started |
 |---|---|---|---|
-| 3 | The module, the retry rule, the truck page and the problem list | The other reads, lint, and the pages that say no | |
 | 4 | Step 1 of the ticket: the four rules, in today's form hook | `Save`, and the forms folder by folder | Forms out of the table rows |
 | 5 | The words, and no code on any screen | The menu, and adding a truck or trailer | |
 | 7 | The read, the controller's page and the late list | The organisation admin's version, what drivers reported, and the pages for reports and spares | |
