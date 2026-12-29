@@ -1,19 +1,15 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../../api/apiError";
 import { getDevTenantId } from "../../api/devTenant";
-import {
-  fetchUnitInspection,
-  fetchUnitInspections,
-  voidInspection,
-  type InspectionDetail,
-} from "../../api/inspections";
+import { fetchUnitInspections, voidInspection, type InspectionDetail } from "../../api/inspections";
+import { failureSoFar } from "../../api/answerOf";
+import { useAsked } from "../../office/useAsked";
 import { useFormMutation } from "../useFormMutation";
 import { voidedLocally } from "./inspection.view";
 import {
   dashboardRefreshKeys,
   unitConditionPrefix,
-  unitInspectionKey,
   unitInspectionPrefix,
   unitInspectionsKey,
   unitInspectionsPrefix,
@@ -21,19 +17,29 @@ import {
 } from "./queryKeys";
 
 export function useUnitInspections(unitId: string) {
-  return useInfiniteQuery({
-    queryKey: unitInspectionsKey(unitId),
+  const queryKey = unitInspectionsKey(unitId);
+  const list = useInfiniteQuery({
+    queryKey,
     queryFn: ({ pageParam }) => fetchUnitInspections(unitId, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextAfter,
   });
-}
-
-export function useUnitInspection(unitId: string, inspectionId: string) {
-  return useQuery({
-    queryKey: unitInspectionKey(unitId, inspectionId),
-    queryFn: () => fetchUnitInspection(unitId, inspectionId),
-  });
+  const olderPage = list.isFetchingNextPage || list.isFetchNextPageError;
+  const settled = !list.isFetchingNextPage;
+  const { said, press, ask } = useAsked(
+    olderPage ? failureSoFar({ ...list, error: settled ? list.error : null }) : null,
+  );
+  return {
+    of: { what: "the past inspections", queryKey },
+    read: olderPage ? { ...list, error: null, failureReason: null, failureCount: 0 } : list,
+    older: {
+      are: list.hasNextPage,
+      asking: list.isFetchingNextPage,
+      failure: said,
+      press,
+      ask: () => ask(() => list.fetchNextPage()),
+    },
+  };
 }
 
 export function useVoidInspection(inspectionId: string, onVoided: () => void) {
@@ -56,16 +62,17 @@ export function useVoidInspection(inspectionId: string, onVoided: () => void) {
         }
         throw error;
       }
-      queryClient.setQueriesData<InspectionDetail>(
-        {
-          queryKey: unitInspectionPrefix(),
-          predicate: (query) => query.queryKey[2] === inspectionId,
-        },
-        (detail) =>
-          detail === undefined
-            ? detail
-            : { ...detail, inspection: voidedLocally(detail.inspection, reason) },
-      );
+      const kept = queryClient.getQueryCache().findAll({
+        queryKey: unitInspectionPrefix(),
+        predicate: ({ queryKey }) => queryKey[2] === inspectionId,
+      });
+      for (const { queryKey, state } of kept) {
+        queryClient.setQueryData<InspectionDetail>(
+          queryKey,
+          (detail) => detail && { ...detail, inspection: voidedLocally(detail.inspection, reason) },
+          { updatedAt: state.dataUpdatedAt },
+        );
+      }
     },
     invalidate: stale,
     onSuccess: onVoided,

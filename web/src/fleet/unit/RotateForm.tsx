@@ -1,6 +1,7 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 
+import type { Rig } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
 import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
@@ -11,7 +12,8 @@ import {
   type Unit,
   type UnitPosition,
 } from "../../api/units";
-import { theRigs } from "../../office/reads";
+import { Load, Shown } from "../../office/Load";
+import { theRigs, unitsPlace } from "../../office/reads";
 import { useTenantToday } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -27,6 +29,7 @@ import { useFormMutation } from "../useFormMutation";
 import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { fitmentRefreshKeys, unitKey } from "./queryKeys";
+import { openRigOf } from "./unit.view";
 
 const ROTATE_WORDING: RefusalWording = {
   speakable: ["TY009", "TY012", "TY014", "TY040"],
@@ -43,6 +46,25 @@ function pairKey(unitId: string, positionId: string): string {
 }
 
 export function RotateForm({ unit }: { unit: Unit }) {
+  if (unit.positions.every((p) => p.fitment === null)) {
+    return (
+      <Card title="Rotate" padding="md">
+        <p>This unit carries no tyres to rotate.</p>
+      </Card>
+    );
+  }
+  return (
+    <Card title="Rotate" padding="md">
+      <div className="tr-stack">
+        <Load of={theRigs()} beside>
+          {(rigs) => <RotateFields unit={unit} rig={openRigOf(unit.id, rigs ?? [])} />}
+        </Load>
+      </div>
+    </Card>
+  );
+}
+
+function RotateFields({ unit, rig }: { unit: Unit; rig: Rig | undefined }) {
   const tenantKey = getDevTenantId() ?? "default";
   const labels = useUnitLabels();
   const occupied = unit.positions.filter((p) => p.fitment !== null);
@@ -58,34 +80,19 @@ export function RotateForm({ unit }: { unit: Unit }) {
   const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
 
-  const rigs = useQuery(theRigs());
-  const openRig = (rigs.data ?? []).find(
-    (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.id),
-  );
-  const siblings = openRig?.members.filter((m) => m.vehicleId !== unit.id) ?? [];
-
-  const siblingReads = useQueries({
-    queries: siblings.map((m) => ({
+  const others = (rig?.members ?? []).filter((m) => m.vehicleId !== unit.id);
+  const reads = useQueries({
+    queries: others.map((m) => ({
       queryKey: unitKey(m.vehicleId),
       queryFn: () => fetchUnit(m.vehicleId),
-      enabled: openRig !== undefined,
     })),
   });
-
-  const loadedSiblings = new Map<string, Unit>();
-  siblings.forEach((m, index) => {
-    const read = siblingReads[index].data;
-    if (read !== undefined) loadedSiblings.set(m.vehicleId, read);
-  });
-
-  const rigUnits: Unit[] =
-    openRig === undefined
-      ? [unit]
-      : openRig.members.flatMap((m) => {
-          if (m.vehicleId === unit.id) return [unit];
-          const sibling = loadedSiblings.get(m.vehicleId);
-          return sibling === undefined ? [] : [sibling];
-        });
+  const loaded = new Map([
+    [unit.id, unit],
+    ...reads.flatMap(({ data }) => (data === undefined ? [] : [[data.id, data] as const])),
+  ]);
+  const rigUnits =
+    rig === undefined ? [unit] : rig.members.flatMap((m) => loaded.get(m.vehicleId) ?? []);
 
   const rotate = useFormMutation({
     mutate: (vars: Rotation) => rotateTyres(unit.id, vars),
@@ -178,16 +185,18 @@ export function RotateForm({ unit }: { unit: Unit }) {
     rotate.submit(body);
   }
 
-  if (occupied.length === 0) {
-    return (
-      <Card title="Rotate" padding="md">
-        <p>This unit carries no tyres to rotate.</p>
-      </Card>
-    );
-  }
-
   return (
-    <Card title="Rotate" padding="md">
+    <>
+      {others.map((m, index) => (
+        <Shown
+          key={m.vehicleId}
+          of={{ what: m.fleetNumber, list: unitsPlace, queryKey: unitKey(m.vehicleId) }}
+          read={reads[index]}
+          beside
+        >
+          {() => null}
+        </Shown>
+      ))}
       <form className="unit-form" onSubmit={submit}>
         <ul className="unit-rows">
           {occupied.map((p) => (
@@ -204,7 +213,7 @@ export function RotateForm({ unit }: { unit: Unit }) {
 
               {picked[p.id] && (
                 <>
-                  {openRig !== undefined && (
+                  {rig !== undefined && (
                     <Field label={`Unit for ${p.code}`}>
                       <Select
                         id={`rotate-unit-${p.id}`}
@@ -292,6 +301,6 @@ export function RotateForm({ unit }: { unit: Unit }) {
       {rotate.isSuccess && refused === "" && <p role="status">The rotation was applied.</p>}
       {refused !== "" && <p role="alert">{refused}</p>}
       {rotate.error !== null && <p role="alert">{refusalMessage(rotate.error, ROTATE_WORDING)}</p>}
-    </Card>
+    </>
   );
 }

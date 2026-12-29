@@ -1,11 +1,12 @@
-import { type QueryClient } from "@tanstack/react-query";
+import { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { UnitDetail } from "./UnitDetail";
-import { unitKey } from "./queryKeys";
+import { unitInspectionsKey, unitKey } from "./queryKeys";
 import type { Rig } from "../../api/combinations";
+import { TimedOut } from "../../api/deadline";
 import type { Driver, UnitTrip } from "../../api/trips";
 import type { Unit } from "../../api/units";
 import type { FleetUnit } from "../../api/vehicles";
@@ -25,6 +26,7 @@ import {
   renderWithActor,
   testQueryClient,
   unit,
+  unitInspection,
   unitPosition,
 } from "../../test/fixtures";
 import { offTheNetwork } from "../../test/withoutSignal";
@@ -185,7 +187,7 @@ describe("what the truck page says of its reads", () => {
     await within(trip).findByText("We could not load the rigs.");
     const schedule = await card("Schedule an inspection");
     expect(within(schedule).getByText("We could not load the drivers.")).toBeInTheDocument();
-    expect(screen.getAllByText("We could not load the rigs.")).toHaveLength(2);
+    expect(screen.getAllByText("We could not load the rigs.")).toHaveLength(3);
     expect(screen.getAllByText("We could not load the drivers.")).toHaveLength(2);
 
     server.now(DRIVERS, ok([MELUSI]));
@@ -195,11 +197,78 @@ describe("what the truck page says of its reads", () => {
     await waitFor(() => expect(screen.queryByText("We could not load the drivers.")).toBeNull());
     expect(server.sent(DRIVERS)).toHaveLength(asked + 1);
     expect(screen.getAllByRole("option", { name: "Melusi" })).toHaveLength(2);
-    expect(screen.getAllByText("We could not load the rigs.")).toHaveLength(2);
+    expect(screen.getAllByText("We could not load the rigs.")).toHaveLength(3);
 
     await user.click(within(trip).getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("link", { name: "LINK-5" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  describe("the past inspections", () => {
+    const OLDER = `${LATEST}?after=i1`;
+    const pageOf = (id: string, nextAfter: string | null) =>
+      ok({
+        inspections: [unitInspection({ inspectionId: id })],
+        nextAfter,
+        latestInspectionId: null,
+      });
+    const rows = () =>
+      within(screen.getByRole("table", { name: "Inspections, newest first" })).getAllByRole("row")
+        .length - 1;
+
+    async function withOlder(older: Answer, client?: QueryClient) {
+      const server = serve({ [LATEST]: pageOf("i1", "i1"), [OLDER]: older });
+      const opened = openPage(undefined, client);
+      await opened.user.click(
+        await screen.findByRole("button", { name: "Show older inspections" }),
+      );
+      return { server, ...opened };
+    }
+
+    it("an older page that fails is said at its button and nowhere else", async () => {
+      await withOlder(boom);
+      expect(await screen.findByText("We could not load the older inspections.")).toBeVisible();
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(rows()).toBe(1);
+    });
+
+    it("an older page that runs out of time is said there at once, while it is asked for again", async () => {
+      const cutOff: Answer = () => Promise.reject(new TimedOut("request"));
+      const slow = new QueryClient({
+        defaultOptions: { queries: { retry: 1, retryDelay: 60_000 } },
+      });
+      const { client } = await withOlder(cutOff, slow);
+      const failures = () => client.getQueryState(unitInspectionsKey("u9"))?.fetchFailureCount;
+      await waitFor(() => expect(failures()).toBe(1));
+      expect(await screen.findByText("We could not load the older inspections.")).toBeVisible();
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(rows()).toBe(1);
+    });
+
+    it("an older page without signal says so, and comes when the signal is back", async () => {
+      const { server } = await withOlder(boom);
+      await screen.findByText("We could not load the older inspections.");
+      server.now(OLDER, pageOf("i0", null));
+      const user = userEvent.setup();
+      await offTheNetwork(async () => {
+        await user.click(screen.getByRole("button", { name: "Show older inspections" }));
+        expect(await screen.findByText("You have no signal.")).toBeVisible();
+      });
+      await user.click(screen.getByRole("button", { name: "Show older inspections" }));
+      await waitFor(() => expect(rows()).toBe(2));
+      expect(document.body).not.toHaveFocus();
+    });
+
+    it("a refresh that fails keeps every page, in the page's notice", async () => {
+      const { server, client } = await withOlder(pageOf("i0", null));
+      await waitFor(() => expect(rows()).toBe(2));
+      server.now(LATEST, boom);
+      await act(() => client.refetchQueries());
+      expect(
+        await screen.findByText("We could not check the past inspections."),
+      ).toBeInTheDocument();
+      expect(rows()).toBe(2);
+    });
   });
 
   it("keeps everything chosen and typed when every read fails on a refresh, with one notice", async () => {

@@ -125,7 +125,7 @@ describe("the inspection page", () => {
   it("says it is loading", () => {
     serve(() => new Promise<Response>(() => undefined));
     renderPage();
-    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.getByText("Loading this inspection…")).toBeInTheDocument();
   });
 
   it("says it did not load, and retries", async () => {
@@ -134,19 +134,27 @@ describe("the inspection page", () => {
     const user = userEvent.setup();
     renderPage();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Inspection didn't load");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We could not load this inspection.",
+    );
     failing = false;
-    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("LINK-6");
   });
 
-  it("says an inspection not on this unit is not, after one request", async () => {
+  it("says an inspection not on this unit was not found, after one request", async () => {
     serve(() =>
       Promise.resolve(respond(404, { code: "not_found", message: "no such inspection" })),
     );
     renderPage();
 
-    expect(await screen.findByText("This inspection is not on this unit.")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "We could not find this inspection." }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to the truck" })).toHaveAttribute(
+      "href",
+      "/fleet/units/u9",
+    );
     expect(asked()).toBe(1);
   });
 
@@ -753,8 +761,8 @@ describe("the inspection page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Void inspection" }));
 
     const notice = await screen.findByRole("alert");
-    expect(notice).toHaveTextContent("This inspection couldn't be refreshed");
-    expect(screen.queryByText("Inspection didn't load")).toBeNull();
+    expect(notice).toHaveTextContent("We could not check this inspection.");
+    expect(screen.queryByText("We could not load this inspection.")).toBeNull();
     expect(
       screen.getByText(
         "Inspection voided. Its readings no longer count toward condition or exceptions.",
@@ -763,14 +771,14 @@ describe("the inspection page", () => {
     expect(screen.getByRole("region", { name: "Readings" })).toBeInTheDocument();
 
     failing = false;
-    await user.click(screen.getByRole("button", { name: "Retry" }));
+    await user.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => {
       expect(screen.queryByRole("alert")).toBeNull();
     });
     expect(screen.getByRole("region", { name: "Readings" })).toBeInTheDocument();
   });
 
-  it("says an inspection no longer on this unit is not, over the copy it had loaded", async () => {
+  it("says an inspection no longer on this unit was not found, over the copy it had loaded", async () => {
     let gone = false;
     serve(() =>
       Promise.resolve(
@@ -790,9 +798,59 @@ describe("the inspection page", () => {
 
     gone = true;
     await act(() => client.refetchQueries());
-    expect(await screen.findByText("This inspection is not on this unit.")).toBeInTheDocument();
+    expect(await screen.findByText("We could not find this inspection.")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Readings" })).toBeNull();
     await waitFor(() => expect(document.title).toBe(`Inspection, ${TEST_TENANT}`));
+  });
+
+  it("keeps the reason typed for a void through a refresh that fails, and says so in the dialog", async () => {
+    let failing = false;
+    serve(() => Promise.resolve(failing ? respond(500, {}) : respond(200, DETAIL)));
+    const client = testQueryClient();
+    const user = userEvent.setup();
+    renderWithActor(<InspectionPage unitId="u9" inspectionId="i1" />, {
+      capabilities: ["ViewFleet", "VoidInspection"],
+      withRouter: true,
+      client,
+    });
+    await user.click(await screen.findByRole("button", { name: "Void inspection" }));
+    const dialog = screen.getByRole("dialog");
+    const reason = within(dialog).getByRole("textbox", { name: "Reason" });
+    await user.type(reason, "wrong rig");
+
+    failing = true;
+    await act(() => client.refetchQueries());
+    expect(await within(dialog).findByText("We could not check this inspection.")).toBeVisible();
+    expect(reason).toHaveValue("wrong rig");
+    expect(reason).toHaveFocus();
+  });
+
+  it("does not call an inspection freshly read because it was voided here", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-22T08:00:00Z") });
+    try {
+      let failing = false;
+      vi.mocked(fetch).mockImplementation((input) => {
+        const url = requestedUrl(input);
+        if (url === "/api/inspections/i1/void") {
+          failing = true;
+          return Promise.resolve(respondNoContent());
+        }
+        if (url === PATH) return Promise.resolve(failing ? respond(500, {}) : respond(200, DETAIL));
+        throw new Error(`unstubbed ${url}`);
+      });
+      const user = userEvent.setup();
+      renderPage(["ViewFleet", "VoidInspection"]);
+      await user.click(await screen.findByRole("button", { name: "Void inspection" }));
+      const dialog = screen.getByRole("dialog");
+      await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "wrong rig");
+
+      vi.setSystemTime(new Date("2026-11-22T08:30:00Z"));
+      await user.click(within(dialog).getByRole("button", { name: "Void inspection" }));
+      expect(await screen.findByText(/What you see was read at 10:00\./)).toBeInTheDocument();
+      expect(screen.getByText("Voided. Reason: wrong rig.")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

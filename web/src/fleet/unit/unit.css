@@ -27,12 +27,6 @@
   color: var(--ink-muted);
 }
 
-.unit-banner-heading,
-.unit-banner-body {
-  margin: 0;
-  font: inherit;
-}
-
 .unit-detail .unit-empty {
   padding: var(--space-6) var(--space-4);
 }
@@ -249,9 +243,8 @@ dl.unit-panel-facts {
 }
 
 .unit-inspection-more {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  display: grid;
+  justify-items: start;
   gap: var(--space-3);
   margin-top: var(--space-3);
 }

@@ -1,25 +1,34 @@
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 
+import { failureSoFar } from "../api/answerOf";
+import { askNow } from "../api/fetchNow";
 import { fetchPhoto } from "../api/photos";
 import { FIVE_MINUTES } from "../api/queryClient";
+import type { Press } from "../office/page";
+import { useAsked } from "../office/useAsked";
 
 const photoKey = (id: string) => ["photo", id] as const;
 
 export interface PhotoSources {
   urlByPhotoId: ReadonlyMap<string, string>;
   loading: number;
-  failed: number;
-  retry: () => void;
+  failed: { count: number; error: Error } | null;
+  press: Press | undefined;
+  askAgain: () => void;
 }
 
 const NONE: ReadonlyMap<string, string> = new Map();
 
 function combine(results: UseQueryResult<Blob>[]) {
+  const missing = results.flatMap((read, at) =>
+    read.data === undefined ? [{ at, error: failureSoFar(read), asked: read.isEnabled }] : [],
+  );
+  const failures = missing.flatMap(({ at, error }) => (error === null ? [] : [{ at, error }]));
   return {
     blobs: results.map((r) => r.data),
-    loading: results.filter((r) => r.isFetching && r.data === undefined).length,
-    failedAt: results.flatMap((r, i) => (r.isError && !r.isFetching ? [i] : [])),
+    loading: missing.filter(({ error, asked }) => asked && error === null).length,
+    failures,
   };
 }
 
@@ -27,7 +36,7 @@ function combine(results: UseQueryResult<Blob>[]) {
 // subscribe so the second run never reuses revoked ones.
 export function usePhotoSources(ids: readonly string[], enabled: boolean): PhotoSources {
   const queryClient = useQueryClient();
-  const { blobs, loading, failedAt } = useQueries({
+  const { blobs, loading, failures } = useQueries({
     queries: ids.map((id) => ({
       queryKey: photoKey(id),
       queryFn: () => fetchPhoto(id),
@@ -62,15 +71,15 @@ export function usePhotoSources(ids: readonly string[], enabled: boolean): Photo
     () => NONE,
   );
 
-  const failedIds = failedAt.map((i) => ids[i]);
+  const { said, press, ask } = useAsked(
+    failures.length === 0 ? null : { count: failures.length, error: failures[0].error },
+  );
   return {
     urlByPhotoId,
-    loading,
-    failed: failedIds.length,
-    retry: () => {
-      for (const id of failedIds) {
-        void queryClient.refetchQueries({ queryKey: photoKey(id), exact: true });
-      }
-    },
+    loading: press?.asking ? 0 : loading,
+    failed: said,
+    press,
+    askAgain: () =>
+      ask(() => Promise.all(failures.map(({ at }) => askNow(queryClient, photoKey(ids[at]))))),
   };
 }

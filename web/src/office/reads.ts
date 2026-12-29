@@ -14,7 +14,12 @@ import {
 import { fetchRigs, type Rig } from "../api/combinations";
 import { getDevTenantId } from "../api/devTenant";
 import { fetchException, type ExceptionRecord } from "../api/exceptions";
-import { fetchUnitCondition, type UnitCondition } from "../api/inspections";
+import {
+  fetchUnitCondition,
+  fetchUnitInspection,
+  type InspectionDetail,
+  type UnitCondition,
+} from "../api/inspections";
 import { fetchUnitTasks, type UnitTask } from "../api/tasks";
 import {
   fetchDrivers,
@@ -57,6 +62,7 @@ import {
   tyresKey,
   unitConditionKey,
   unitFitmentsKey,
+  unitInspectionKey,
   unitKey,
   unitTasksKey,
   unitTripKey,
@@ -213,4 +219,11 @@ export const theTyresInStock = (): Loadable<Tyre[]> => ({
   queryKey: [...tyresKey(tenant()), "register"],
   queryFn: () => fetchTyres(),
   select: inStockInOrder,
+});
+
+export const thisInspection = (unitId: string, id: string): Loadable<InspectionDetail> => ({
+  what: "this inspection",
+  list: { label: "the truck", to: `/fleet/units/${unitId}` },
+  queryKey: unitInspectionKey(unitId, id),
+  queryFn: () => fetchUnitInspection(unitId, id),
 });

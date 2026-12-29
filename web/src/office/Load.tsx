@@ -35,6 +35,18 @@ interface Named {
 export type Loadable<T, Q = T> = Omit<UseQueryOptions<Q, Error, T>, "enabled" | "queryFn"> &
   Named & { queryFn: () => Promise<Q> };
 
+type Asked<T> = Pick<
+  UseQueryResult<T>,
+  | "data"
+  | "dataUpdatedAt"
+  | "error"
+  | "errorUpdateCount"
+  | "failureCount"
+  | "failureReason"
+  | "fetchStatus"
+  | "isFetching"
+>;
+
 export interface Reading<At = number | null> {
   readAt: At;
   asking: boolean;
@@ -61,7 +73,11 @@ export function Load<T, Q = T>({ of, ...body }: { of: Loadable<T, Q> } & Body<T>
   );
 }
 
-function troubleOf(answer: Answer | null, barred: boolean, noSignal: boolean): Trouble | null {
+function troubleOf<A extends Answer | null>(
+  answer: A,
+  barred: boolean,
+  noSignal: boolean,
+): A | Trouble {
   if (barred) return answer;
   if (noSignal) return "no signal";
   return answer === "missing" ? "failed" : answer;
@@ -84,7 +100,7 @@ interface Failure {
 
 function useLastFailure(
   hash: string,
-  read: UseQueryResult<unknown>,
+  read: Asked<unknown>,
   press: Press | undefined,
   signal: boolean,
 ): Error | null {
@@ -113,7 +129,7 @@ interface SentenceProps {
   press: Press | undefined;
   heading: boolean;
   glove: boolean;
-  onAsk: () => void;
+  onAsk?: () => void;
 }
 
 function Sentence({ of, trouble, says, press, heading, glove, onAsk }: SentenceProps) {
@@ -138,7 +154,7 @@ function Sentence({ of, trouble, says, press, heading, glove, onAsk }: SentenceP
         )
       }
       action={
-        button ? (
+        button && onAsk ? (
           <LeavingButton size={size} loading={press?.asking} onClick={onAsk}>
             Try again
           </LeavingButton>
@@ -155,11 +171,38 @@ function Sentence({ of, trouble, says, press, heading, glove, onAsk }: SentenceP
   );
 }
 
+export function CouldNotLoad({
+  what,
+  failure,
+  press,
+  onAsk,
+}: {
+  what: string;
+  failure: Error;
+  press: Press | undefined;
+  onAsk?: () => void;
+}) {
+  const { atTop } = usePage();
+  const noSignal = !useSignal() && unreached(failure);
+  const answer = answerOf(failure);
+  return (
+    <Sentence
+      of={{ what }}
+      trouble={troubleOf(answer, answer === "refused", noSignal)}
+      says={unsetSetting(failure)}
+      press={press}
+      heading={false}
+      glove={atTop}
+      onAsk={onAsk}
+    />
+  );
+}
+
 export function Shown<T>({
   of,
   read,
   ...body
-}: { of: Named & { queryKey: QueryKey }; read: UseQueryResult<T> } & Body<T>) {
+}: { of: Named & { queryKey: QueryKey }; read: Asked<T> } & Body<T>) {
   const { store, atTop } = usePage();
   const { enter, report } = store;
   const { what, list, oldIsWrong } = of;

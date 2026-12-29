@@ -1,5 +1,5 @@
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { type QueryClient } from "@tanstack/react-query";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
@@ -13,16 +13,15 @@ import {
   unitKey,
   vehiclesKey,
 } from "./queryKeys";
-import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
 import type { Unit } from "../../api/units";
 import {
   openFitment,
+  renderWithActor,
   requestedUrl,
   respond,
   sentBody,
-  signedInAs,
   testQueryClient,
   unit,
   unitPosition,
@@ -90,8 +89,9 @@ function rig(overrides: Partial<Rig> = {}): Rig {
 }
 
 interface Wiring {
-  rigs?: Rig[];
+  rigs?: Rig[] | (() => Response);
   units?: Unit[];
+  trailer?: () => Response;
   rotation?: () => Response;
 }
 
@@ -99,10 +99,14 @@ function wireFetch(wiring: Wiring) {
   vi.mocked(fetch).mockImplementation((input) => {
     const url = requestedUrl(input);
     if (url === "/api/combinations") {
-      return Promise.resolve(respond(200, wiring.rigs ?? []));
+      const { rigs = [] } = wiring;
+      return Promise.resolve(typeof rigs === "function" ? rigs() : respond(200, rigs));
     }
     if (url.endsWith("/rotations")) {
       return Promise.resolve(wiring.rotation?.() ?? respond(200, { moves: [] }));
+    }
+    if (url === "/api/vehicles/u5" && wiring.trailer !== undefined) {
+      return Promise.resolve(wiring.trailer());
     }
     const read = (wiring.units ?? []).find((u) => url === `/api/vehicles/${u.id}`);
     if (read !== undefined) {
@@ -132,13 +136,11 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
   const u = unit({ id: "u9", positions: threePositions(), ...overrides });
   return {
     client,
-    ...render(
-      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
-        <QueryClientProvider client={client}>
-          <RotateForm unit={u} />
-        </QueryClientProvider>
-      </ActorContext.Provider>,
-    ),
+    ...renderWithActor(<RotateForm unit={u} />, {
+      capabilities: ["ManageAssets"],
+      withRouter: true,
+      client,
+    }),
   };
 }
 
@@ -641,6 +643,69 @@ describe("rotating tyres across the units of a rig", () => {
 
     renderForm({ hasOdometer: false, unitKind: "TRAILER" });
     expect(screen.queryByRole("textbox", { name: "Odometer" })).toBeNull();
+  });
+});
+
+describe("what the rotation could not read", () => {
+  const boom = () => respond(500, { code: "internal", message: "pool closed" });
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("says that the rigs did not load, and keeps what is typed when they do", async () => {
+    wireFetch({ rigs: boom });
+    const user = userEvent.setup();
+    renderForm();
+    expect(await screen.findByText("We could not load the rigs.")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    await user.type(screen.getByRole("textbox", { name: "Tread for POS1" }), "11.0");
+    expect(screen.queryByRole("combobox", { name: "Unit for POS1" })).toBeNull();
+
+    wireFetch({ rigs: [rig()], units: [sibling()] });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "LINK-5"]));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Tread for POS1" })).toHaveValue("11.0");
+  });
+
+  it("names the truck of the rig that did not load, and offers it once it does", async () => {
+    wireFetch({ rigs: [rig()], trailer: boom });
+    const user = userEvent.setup();
+    renderForm();
+    expect(await screen.findByText("We could not load LINK-5.")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    expect(optionNames("Unit for POS1")).toEqual(["HORSE-1"]);
+
+    wireFetch({ rigs: [rig()], units: [sibling()] });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "LINK-5"]));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not blame the server for a truck of the rig in another depot", async () => {
+    wireFetch({
+      rigs: [rig()],
+      trailer: () => respond(404, { code: "not_found", message: "no such vehicle" }),
+    });
+    renderForm();
+    expect(await screen.findByText("We could not find LINK-5.")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("it may be outside your depots.");
+    expect(screen.getByRole("link", { name: "Back to Units" })).toHaveAttribute("href", "/fleet");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("says in the page's notice that a truck of the rig could not be checked", async () => {
+    wireFetch({ rigs: [rig()], units: [sibling()] });
+    const { client } = renderForm();
+    await siblingSettled(client);
+
+    wireFetch({ rigs: [rig()], trailer: boom });
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText("We could not check LINK-5.")).toBeInTheDocument();
   });
 });
 

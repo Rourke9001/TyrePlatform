@@ -797,7 +797,7 @@ describe("the unit screen", () => {
       stubFetch([], { page: () => new Promise<Response>(() => undefined) });
       renderScreen(["ViewFleet"]);
 
-      expect(await within(await region()).findByText("Loading…")).toBeTruthy();
+      expect(await within(await region()).findByText("Loading the past inspections…")).toBeTruthy();
     });
 
     it("says when the unit has no inspections", async () => {
@@ -806,7 +806,7 @@ describe("the unit screen", () => {
       expect(await within(await region()).findByText("No inspections yet.")).toBeTruthy();
     });
 
-    it("says the list failed and refetches on Retry", async () => {
+    it("says the list failed and asks again on Try again", async () => {
       let failing = true;
       stubFetch([], {
         page: () => Promise.resolve(failing ? respond(500, {}) : respond(200, LIST)),
@@ -817,10 +817,10 @@ describe("the unit screen", () => {
 
       const card = await region();
       expect(await within(card).findByRole("alert")).toHaveTextContent(
-        "The inspections could not be loaded.",
+        "We could not load the past inspections.",
       );
       failing = false;
-      await user.click(within(card).getByRole("button", { name: "Retry" }));
+      await user.click(within(card).getByRole("button", { name: "Try again" }));
       expect(await within(card).findByText("412,300 km")).toBeTruthy();
     });
 
@@ -852,7 +852,9 @@ describe("the unit screen", () => {
       const card = await region();
       await user.click(await within(card).findByRole("button", { name: "Show older inspections" }));
 
-      expect(await within(card).findByText("Older inspections could not be loaded.")).toBeTruthy();
+      expect(
+        await within(card).findByText("We could not load the older inspections."),
+      ).toBeTruthy();
       expect(within(card).getAllByRole("row")).toHaveLength(3);
       expect(within(card).queryByText("The inspections could not be loaded.")).toBeNull();
     });
