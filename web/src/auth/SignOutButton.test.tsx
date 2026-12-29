@@ -9,6 +9,7 @@ import { AuthGate } from "./AuthGate";
 import { fetchMe } from "./me";
 import { SignOutButton } from "./SignOutButton";
 import { ApiError } from "../api/apiError";
+import { officeQueryClient } from "../api/queryClient";
 import { clearDraft, db, startDraft } from "../capture/draft";
 import type { HeldWork, OutboxState } from "../capture/outbox";
 import { heldInspection, heldPhoto, me } from "../test/fixtures";
@@ -377,7 +378,7 @@ describe("a sign-out the page outlives", () => {
       return Promise.resolve();
     });
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={officeQueryClient()}>
         <ActorProvider>
           <SignOutButton />
           <AuthGate>

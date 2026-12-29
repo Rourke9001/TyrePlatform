@@ -1,6 +1,6 @@
 import type { RefusalCode } from "./refusalCode";
 
-export type ErrorCode = RefusalCode | "signed_out" | "token_refused";
+export type ErrorCode = RefusalCode | "signed_out" | "token_refused" | "not_renewed";
 
 export class ApiError extends Error {
   constructor(
@@ -11,14 +11,4 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
-}
-
-export function retryQuery(failures: number, error: unknown): boolean {
-  return (
-    failures < 3 &&
-    !(
-      error instanceof ApiError &&
-      (error.status === 401 || error.status === 403 || error.code === "auth_unavailable")
-    )
-  );
 }

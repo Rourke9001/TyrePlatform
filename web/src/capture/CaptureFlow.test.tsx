@@ -1128,6 +1128,7 @@ describe("a vehicle that does not load", () => {
       "a network fault",
       () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))),
     ],
+    ["a sign-in that was not renewed", () => failEveryRead(503, "not_renewed")],
   ])("keeps the signal line and the reload for %s", async (_, fail) => {
     fail();
     renderFlow();
@@ -2262,6 +2263,13 @@ describe("a refresh that fails with a copy in hand", () => {
       "a missing setting",
       answer(422, "TY005"),
       (d: string) => `${SETTING_MISSING} Showing the copy from ${d}.`,
+      "Reload vehicle",
+    ],
+    [
+      "a sign-in that was not renewed",
+      answer(503, "not_renewed"),
+      (d: string) =>
+        `Could not refresh this vehicle. Showing the copy from ${d}. Find signal, then reload.`,
       "Reload vehicle",
     ],
     [

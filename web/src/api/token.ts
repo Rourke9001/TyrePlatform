@@ -111,6 +111,12 @@ export function freshTokenWasRefused(): boolean {
   return freshTokenRefused;
 }
 
+export function allowFreshTokenAgain(): void {
+  if (!freshTokenRefused) return;
+  freshTokenRefused = false;
+  lastRefusedToken = lastObtained?.accessToken ?? null;
+}
+
 export function sessionLapsed(): boolean {
   return lapsed;
 }
@@ -206,7 +212,7 @@ export function recordRefusal(accessToken: string): boolean {
   const age = lastObtained?.accessToken === accessToken ? Date.now() - lastObtained.at : -1;
   if (age >= 0 && age < FRESH_TOKEN_MS) {
     console.error(
-      "The API refused a token obtained less than a minute ago, so a new one would be refused too. This page stops calling the API until it is loaded again (ADR-0016).",
+      "The API refused a token obtained less than a minute ago, so a new one would be refused too. This page stops calling the API until somebody presses Try again or loads it again (ADR-0016).",
     );
     freshTokenRefused = true;
     return true;

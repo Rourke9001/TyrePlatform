@@ -201,7 +201,7 @@ describe("Dashboard", () => {
     expectNoLegalClaim(document.body);
   });
 
-  it("refetches only when Refresh is pressed, the spares with it", async () => {
+  it("reads the figures and the spares again when Refresh is pressed", async () => {
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet", "ViewValuation"],
       withRouter: true,
@@ -213,23 +213,26 @@ describe("Dashboard", () => {
     await waitFor(() => expect(calls("/api/spares")).toHaveLength(2));
   });
 
-  it("does not refetch when the window regains focus", async () => {
+  it.each([
+    ["not at all while the figures are under a minute old", 59_000, 1],
+    ["once when they are older than that", 61_000, 2],
+  ])("reads again when the window comes back: %s", async (_, age, times) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet", "ViewValuation"],
       withRouter: true,
     });
     await screen.findByText("R16,537.50");
-    expect(calls("/api/dashboard")).toHaveLength(1);
+    await waitFor(() => expect(calls("/api/spares")).toHaveLength(1));
+    vi.setSystemTime(Date.now() + age);
     try {
-      // TanStack Query handles a focus change asynchronously, so a refetch would
-      // show only after these microtasks.
-      await act(async () => {
+      act(() => {
         focusManager.setFocused(false);
         focusManager.setFocused(true);
-        await Promise.resolve();
-        await Promise.resolve();
       });
-      expect(calls("/api/dashboard")).toHaveLength(1);
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+      expect(calls("/api/dashboard")).toHaveLength(times);
+      expect(calls("/api/spares")).toHaveLength(times);
     } finally {
       focusManager.setFocused(undefined);
     }

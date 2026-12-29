@@ -3,6 +3,7 @@ import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { apiGet } from "../api/client";
 import { getDevTenantId } from "../api/devTenant";
 import { fetchNow } from "../api/fetchNow";
+import { FIVE_MINUTES } from "../api/queryClient";
 import type { TripUnit } from "../api/trips";
 import { useActor } from "../auth/actorContext";
 import type { SubmitPayload } from "../capture/payload";
@@ -28,11 +29,13 @@ const tenantKey = () => getDevTenantId() ?? "default";
 export const myTasksQuery = () => ({
   queryKey: ["my-tasks", tenantKey()],
   queryFn: () => apiGet<MyTask[]>("/api/my/tasks"),
+  gcTime: FIVE_MINUTES,
 });
 
 export const myTripQuery = () => ({
   queryKey: ["my-trip", tenantKey()],
   queryFn: () => apiGet<MyTrip>("/api/my/trip"),
+  gcTime: FIVE_MINUTES,
 });
 
 function answersTask(inspection: SubmitPayload, task: MyTask, timeZone: string): boolean {

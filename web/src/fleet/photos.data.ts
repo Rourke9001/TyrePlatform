@@ -2,6 +2,7 @@ import { useCallback, useRef, useSyncExternalStore } from "react";
 import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 
 import { fetchPhoto } from "../api/photos";
+import { FIVE_MINUTES } from "../api/queryClient";
 
 const photoKey = (id: string) => ["photo", id] as const;
 
@@ -31,6 +32,7 @@ export function usePhotoSources(ids: readonly string[], enabled: boolean): Photo
       queryKey: photoKey(id),
       queryFn: () => fetchPhoto(id),
       staleTime: Infinity,
+      gcTime: FIVE_MINUTES,
       retry: false,
       enabled,
     })),

@@ -1,0 +1,46 @@
+import { ApiError } from "./apiError";
+import { TimedOut } from "./deadline";
+
+export type Answer = "missing" | "refused" | "signed out" | "not renewed" | "no answer" | "failed";
+
+const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : null);
+const statusOf = (error: unknown) => (error instanceof ApiError ? error.status : null);
+
+export function answerOf(error: unknown): Answer {
+  if (!(error instanceof ApiError)) {
+    const silent =
+      error instanceof TimedOut || error instanceof TypeError || error instanceof SyntaxError;
+    return silent ? "no answer" : "failed";
+  }
+  switch (error.code) {
+    case "signed_out":
+      return "signed out";
+    case "token_refused":
+    case "auth_unavailable":
+    case "not_renewed":
+      return "not renewed";
+  }
+  if (error.status === 404 || error.status === 400) return "missing";
+  if (error.status === 403) return "refused";
+  return error.status >= 500 && error.code === null ? "no answer" : "failed";
+}
+
+export function askOnce(failures: number, error: unknown): boolean {
+  return failures === 0 && codeOf(error) === "token_refused";
+}
+
+export function askAgain(failures: number, error: unknown): boolean {
+  if (askOnce(failures, error)) return true;
+  if (failures >= 3 || codeOf(error) === "auth_unavailable") return false;
+  return answerOf(error) === "no answer" || (statusOf(error) ?? 0) >= 500;
+}
+
+export function saidAtOnce(error: unknown): boolean {
+  return error instanceof TimedOut || codeOf(error) === "not_renewed";
+}
+
+export function unsetSetting(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.code !== "TY005") return null;
+  const said = error.message.trim().replace(/\.+$/, "");
+  return `${said.charAt(0).toUpperCase()}${said.slice(1)}.`;
+}

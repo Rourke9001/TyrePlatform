@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError, retryQuery } from "../api/apiError";
+import { ApiError } from "../api/apiError";
 import { getDevTenantId } from "../api/devTenant";
 import {
   acknowledgeException,
@@ -26,8 +26,6 @@ export function useExceptionRecord(id: string) {
   return useQuery({
     queryKey: exceptionRecordKey(tenantKey(), id),
     queryFn: () => fetchException(id),
-    retry: (failures, error) =>
-      !(error instanceof ApiError && error.status === 404) && retryQuery(failures, error),
   });
 }
 

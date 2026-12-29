@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { ApiError, retryQuery } from "../../api/apiError";
+import { ApiError } from "../../api/apiError";
 import { getDevTenantId } from "../../api/devTenant";
 import {
   fetchUnitCondition,
@@ -35,8 +35,6 @@ export function useUnitInspection(unitId: string, inspectionId: string) {
   return useQuery({
     queryKey: unitInspectionKey(unitId, inspectionId),
     queryFn: () => fetchUnitInspection(unitId, inspectionId),
-    retry: (failures, error) =>
-      !(error instanceof ApiError && error.status === 404) && retryQuery(failures, error),
   });
 }
 

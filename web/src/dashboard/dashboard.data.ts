@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { askOnce } from "../api/answerOf";
 import {
   fetchAtRisk,
   fetchDashboard,
@@ -19,6 +20,8 @@ import {
   sparesKey,
 } from "../fleet/unit/queryKeys";
 
+const slowRead = { staleTime: 60_000, retry: askOnce };
+
 function tenantKey(): string {
   return getDevTenantId() ?? "default";
 }
@@ -27,9 +30,7 @@ export function useDashboard(params: DashboardParams) {
   return useQuery({
     queryKey: dashboardKey(tenantKey(), params),
     queryFn: () => fetchDashboard(params),
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    retry: 0,
+    ...slowRead,
   });
 }
 
@@ -47,9 +48,7 @@ export function useSpares(depot?: string) {
   return useQuery({
     queryKey: sparesKey(tenantKey(), depot),
     queryFn: () => fetchSpares(depot),
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    retry: 0,
+    ...slowRead,
   });
 }
 
@@ -70,9 +69,7 @@ export function useExceptions(params: ExceptionsParams) {
   return useQuery({
     queryKey: exceptionsKey(tenantKey(), params),
     queryFn: () => fetchExceptions(params),
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    retry: 0,
+    ...slowRead,
   });
 }
 
@@ -80,8 +77,6 @@ export function useAtRisk(depot?: string) {
   return useQuery({
     queryKey: atRiskKey(tenantKey(), depot),
     queryFn: () => fetchAtRisk(depot),
-    staleTime: Infinity,
-    refetchOnWindowFocus: false,
-    retry: 0,
+    ...slowRead,
   });
 }

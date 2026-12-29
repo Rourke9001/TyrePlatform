@@ -30,13 +30,22 @@ interface SendInit {
   read?: "json" | "blob";
 }
 
+async function signedInSender(): Promise<Sender> {
+  try {
+    return await sender();
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(503, "the sign-in could not be renewed", "not_renewed");
+  }
+}
+
 async function send<T>(method: string, path: string, init: SendInit = {}): Promise<T> {
   const { json, bytes, as, timeoutMs, read = "json" } = init;
   const headers: Record<string, string> = {};
   if (bytes !== undefined) headers["Content-Type"] = bytes.type;
   else if (json !== undefined) headers["Content-Type"] = "application/json";
   if (as !== undefined && freshTokenWasRefused()) throw authUnavailable();
-  const who = as ?? (await sender());
+  const who = as ?? (await signedInSender());
   if (who.accessToken !== null) {
     headers[AUTH_HEADER] = `Bearer ${who.accessToken}`;
   } else if (import.meta.env.DEV) {

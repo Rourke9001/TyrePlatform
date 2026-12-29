@@ -2,8 +2,9 @@
 import "./ui/base.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router";
+import { officeQueryClient } from "./api/queryClient";
 import { loadRuntimeConfig } from "./api/runtimeConfig";
 import { completeRedirect } from "./auth/callback";
 import { ActorProvider } from "./auth/ActorProvider";
@@ -20,7 +21,7 @@ installThemeStyle();
 startAppearance();
 startInstallOffer();
 
-const queryClient = new QueryClient();
+const queryClient = officeQueryClient();
 
 installChunkReload();
 
