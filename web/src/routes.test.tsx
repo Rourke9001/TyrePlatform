@@ -4,9 +4,11 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Link, MemoryRouter } from "react-router";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 
+import { setDevActorId } from "./api/devTenant";
 import { officeQueryClient } from "./api/queryClient";
+import { forgetAccount, lastKnownToStartOnMy, rememberSubject } from "./api/token";
 import { ActorContext } from "./auth/actorContext";
 import { myTasksQuery, myTripQuery } from "./driver/driver.data";
 import { ActorProvider } from "./auth/ActorProvider";
@@ -16,7 +18,7 @@ import { NAV_ITEMS } from "./shell/navigation";
 import boundarySource from "./shell/RouteErrorBoundary.tsx?raw";
 import { deriveBrandTheme } from "./theme/derive";
 import { ThemeContext } from "./theme/themeContext";
-import type { Me } from "./auth/me";
+import { fetchMe, type Me } from "./auth/me";
 import {
   dashboardBody,
   exceptionRecord,
@@ -250,7 +252,9 @@ describe("who may open a page", () => {
           ? respond(200, actor([...needed]))
           : respond(429, { code: "rate_limited", message: "slow down" });
       });
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(PAGES[pattern]);
       expect(await screen.findByText("We could not load your account.")).toBeVisible();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(PAGES[pattern]);
       expect(document.body).not.toHaveTextContent(/permission|role/i);
       works = true;
       await userEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -286,17 +290,29 @@ describe("who may open a page", () => {
   );
 
   it("offers a driver's own page beside the sentence on the first page", async () => {
+    setDevActorId("d1");
     renderSigningIn("/", (url) => {
       if (url === "/api/me") return respond(429, { code: "rate_limited", message: "slow down" });
       if (url === "/api/my/trip") return respond(200, { trip: null });
       return respond(200, []);
     });
+    expect(screen.getByRole("heading", { level: 1, name: "First page" })).toBeVisible();
     expect(screen.getByRole("link", { name: "My inspections" })).toBeVisible();
     expect(await screen.findByText("We could not load your account.")).toBeVisible();
-    await titleIs("Dashboard, Sandbox Fleet");
+    await titleIs("First page, Sandbox Fleet");
+    expect(document.body).not.toHaveTextContent("Dashboard");
     await userEvent.click(screen.getByRole("link", { name: "My inspections" }));
     expect(await screen.findByText("You are not on a trip.")).toBeVisible();
     expect(screen.queryByText(/your account/)).toBeNull();
+  });
+
+  it("offers no driver's page to somebody who has yet to sign in", async () => {
+    renderSigningIn("/", (url) =>
+      url === "/api/me" ? respond(429, { code: "rate_limited", message: "slow down" }) : never(),
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(await screen.findByText("We could not load your account.")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("leads back from nowhere while nobody is known yet", async () => {
@@ -312,6 +328,99 @@ describe("who may open a page", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
     expect(screen.getByText("This address leads nowhere. It may be an old link.")).toBeVisible();
     expect(screen.getByRole("link", { name: "Back to the first page" })).toBeVisible();
+  });
+});
+
+describe("the first page on a phone that knows its person", () => {
+  const slowDown = () => respond(429, { code: "rate_limited", message: "slow down" });
+  const GREETING = /^(Morning|Afternoon|Evening)$/;
+  const DRIVER = actor(["CaptureInspection"]);
+  const MANAGER = actor(["CaptureInspection", "ViewFleet"]);
+  const SILENT: [string, () => Response | Promise<Response>, boolean][] = [
+    ["does not answer", never, true],
+    ["cannot be loaded", slowDown, true],
+    ["waits for signal", never, false],
+  ];
+
+  const openedBy = async (subject: string, me: Me) => {
+    setDevActorId(subject);
+    rememberSubject(subject);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(respond(200, me))),
+    );
+    await fetchMe();
+  };
+
+  const openFirstPage = (account: () => Response | Promise<Response>, signal = true) => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(signal);
+    return renderSigningIn("/", (url) => {
+      if (url === "/api/me") return account();
+      if (url === "/api/my/trip") return respond(200, { trip: null });
+      return url === "/api/my/tasks" ? respond(200, []) : never();
+    });
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    onlineManager.setOnline(true);
+  });
+
+  it.each(SILENT)("opens a driver's own page when the account %s", async (_, account, signal) => {
+    await openedBy("oid-a", DRIVER);
+    openFirstPage(account, signal);
+    expect(screen.getByRole("heading", { level: 1, name: GREETING })).toBeVisible();
+    expect(screen.queryByText(/your account/)).toBeNull();
+    if (signal) expect(await screen.findByText("You are not on a trip.")).toBeVisible();
+    await titleIs("My inspections, Sandbox Fleet");
+    expect(screen.queryByText(/your account/)).toBeNull();
+  });
+
+  it.each(SILENT)(
+    "keeps a manager on the first page when the account %s",
+    async (_, account, signal) => {
+      await openedBy("oid-a", MANAGER);
+      openFirstPage(account, signal);
+      expect(await screen.findByText(/your account/)).toBeVisible();
+      expect(screen.getByRole("link", { name: "My inspections" })).toBeVisible();
+      expect(screen.getByRole("heading", { level: 1, name: "First page" })).toBeVisible();
+      await titleIs("First page, Sandbox Fleet");
+    },
+  );
+
+  it("does not know the next person by the one before", async () => {
+    await openedBy("oid-a", DRIVER);
+    forgetAccount();
+    rememberSubject("oid-b");
+    openFirstPage(slowDown);
+    expect(await screen.findByText("We could not load your account.")).toBeVisible();
+    await titleIs("First page, Sandbox Fleet");
+  });
+
+  it("is the dashboard by name once the account says that somebody works in the office", async () => {
+    await openedBy("oid-a", MANAGER);
+    let works = false;
+    openFirstPage(() => (works ? respond(200, MANAGER) : slowDown()));
+    expect(await screen.findByText("We could not load your account.")).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^First page$/);
+    works = true;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await titleIs("Dashboard, Sandbox Fleet");
+    expect(screen.queryByText("First page")).toBeNull();
+  });
+
+  it("opens the first page for a driver who is now a manager, once the account has said so", async () => {
+    await openedBy("oid-a", DRIVER);
+    openFirstPage(() => respond(200, MANAGER));
+    expect(screen.getByRole("heading", { level: 1, name: GREETING })).toBeVisible();
+    await waitFor(() => expect(lastKnownToStartOnMy()).toBe(false));
+    cleanup();
+    openFirstPage(never);
+    expect(await screen.findByText(/your account/)).toBeVisible();
+    cleanup();
+    openFirstPage(() => respond(200, MANAGER));
+    expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
   });
 });
 
@@ -474,7 +583,7 @@ describe("AppRoutes", () => {
     );
 
     expect(screen.queryByRole("heading", { name: /inspections/i })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Dashboard" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Refresh/ })).toBeNull();
     expect(screen.getByText("Loading your account…")).toBeVisible();
 
     release(new Response(JSON.stringify(controller), { status: 200 }));

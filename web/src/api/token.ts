@@ -5,6 +5,7 @@ import { discardUserIfHolding, renew, storedSession, type Tokens } from "../auth
 
 export const SUBJECT_KEY = "tyre.auth.subject";
 export const TENANT_KEY = "tyre.auth.tenant";
+export const STARTS_ON_MY_KEY = "tyre.auth.starts-on-my";
 export const BRANDING_PREFIX = "tyre.branding.";
 const OTHER_DRIVER_KEY = "tyre.auth.other-driver";
 
@@ -28,17 +29,31 @@ export function brandingTenant(): string | null {
   }
 }
 
-export function rememberTenant(tenantId: string, sentUnder: string | null): void {
-  if (sentUnder === null || lastKnownSubject() !== sentUnder) return;
+export function lastKnownToStartOnMy(): boolean {
   try {
-    window.localStorage.setItem(TENANT_KEY, tenantId);
+    return window.localStorage.getItem(STARTS_ON_MY_KEY) === "1";
   } catch {
-    // Only the cached brand is lost.
+    return false;
   }
 }
 
-export function forgetTenant(): void {
+export function rememberAccount(
+  account: { tenantId: string; startsOnMy: boolean },
+  sentUnder: string | null,
+): void {
+  if (sentUnder === null || lastKnownSubject() !== sentUnder) return;
+  try {
+    window.localStorage.removeItem(STARTS_ON_MY_KEY);
+    window.localStorage.setItem(TENANT_KEY, account.tenantId);
+    if (account.startsOnMy) window.localStorage.setItem(STARTS_ON_MY_KEY, "1");
+  } catch {
+    // Only the cached brand and the short way to /my are lost.
+  }
+}
+
+export function forgetAccount(): void {
   window.localStorage.removeItem(TENANT_KEY);
+  window.localStorage.removeItem(STARTS_ON_MY_KEY);
 }
 
 export function markOtherDriver(): void {
@@ -137,7 +152,7 @@ export function clearSession(): void {
   lastObtained = null;
   lastRefusedToken = null;
   window.localStorage.removeItem(SUBJECT_KEY);
-  window.localStorage.removeItem(TENANT_KEY);
+  forgetAccount();
 }
 
 function setLapsed(value: boolean): void {

@@ -1,13 +1,13 @@
 import { Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router";
 
-import { account } from "./auth/account";
-import { useActor, useCan } from "./auth/actorContext";
+import { lastKnownToStartOnMy, stampSubject } from "./api/token";
+import { useActor } from "./auth/actorContext";
+import { startsOnMy } from "./auth/me";
 import { CaptureFlow } from "./capture/CaptureFlow";
 import { DriverHome } from "./driver/DriverHome";
-import { Load } from "./office/Load";
 import { NotFound } from "./shell/NotFound";
-import { Page } from "./shell/Page";
+import { AccountFirst, Page } from "./shell/Page";
 import { pageCode } from "./shell/pageCode";
 import { PageOnItsWay } from "./shell/PageOnItsWay";
 import { useTopOfNewPage } from "./shell/useTopOfNewPage";
@@ -41,24 +41,29 @@ const ExceptionRecord = pageCode(() =>
 );
 const AtRisk = pageCode(() => import("./dashboard/AtRisk").then((m) => m.default));
 
+const FIRST_PAGE = "First page";
+
 function Landing() {
-  const nobodyYet = useActor() === null;
-  const canViewFleet = useCan("ViewFleet");
-  if (!nobodyYet && !canViewFleet) return <Navigate to="/my" replace />;
+  const me = useActor();
+  if (me === null ? lastKnownToStartOnMy() : startsOnMy(me)) return <Navigate to="/my" replace />;
+  if (me === null) {
+    return (
+      <Page name={FIRST_PAGE} linesAtTop>
+        <AccountFirst name={FIRST_PAGE}>
+          {stampSubject() !== null && (
+            <div>
+              <Button to="/my" size="glove">
+                My inspections
+              </Button>
+            </div>
+          )}
+        </AccountFirst>
+      </Page>
+    );
+  }
   return (
-    <Page name="Dashboard" linesAtTop={nobodyYet}>
-      {nobodyYet ? (
-        <>
-          <Load of={account()}>{() => null}</Load>
-          <div>
-            <Button to="/my" size="glove">
-              My inspections
-            </Button>
-          </div>
-        </>
-      ) : (
-        <Dashboard />
-      )}
+    <Page name="Dashboard">
+      <Dashboard />
     </Page>
   );
 }

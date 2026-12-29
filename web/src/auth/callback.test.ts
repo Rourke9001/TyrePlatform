@@ -101,6 +101,24 @@ describe("completeRedirect", () => {
     expect(window.localStorage.getItem(token.TENANT_KEY)).toBeNull();
   });
 
+  it.each([
+    ["another person", "oid-b", "/my", "/"],
+    ["another person", "oid-b", "/fleet/tyres", "/fleet/tyres"],
+    ["the same person", "oid-a", "/my", "/my"],
+    ["the first person", null, "/my", "/my"],
+  ])("takes %s after %s, who pressed at %s, to %s", async (_, before, returnTo, opened) => {
+    const { callback, oidc, token } = await fresh();
+    if (before !== null) {
+      token.rememberSubject(before);
+      token.rememberAccount({ tenantId: "t-1", startsOnMy: true }, before);
+    }
+    vi.mocked(oidc.completeSignIn).mockResolvedValue({ ...SIGNED_IN, returnTo });
+
+    await expect(callback.completeRedirect()).resolves.toBe("signed-in");
+    expect(window.location.pathname).toBe(opened);
+    expect(token.lastKnownToStartOnMy()).toBe(false);
+  });
+
   it("reports a sign-in whose tenant key cannot be removed as not finished, and removes its user", async () => {
     const { callback, oidc, token } = await fresh();
     vi.mocked(oidc.completeSignIn).mockResolvedValue(SIGNED_IN);
