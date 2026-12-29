@@ -164,9 +164,41 @@ const lastDriverBan = {
     "Only src/auth/callback.ts writes the last driver, once the sign-in has finished (ADR-0016).",
 };
 
+const readBan = {
+  group: ["@tanstack/*"],
+  importNames: [
+    "useQuery",
+    "useQueries",
+    "useInfiniteQuery",
+    "useSuspenseQuery",
+    "useSuspenseQueries",
+    "useSuspenseInfiniteQuery",
+    "QueryObserver",
+    "QueriesObserver",
+    "InfiniteQueryObserver",
+  ],
+  message:
+    "A page reads through Load (src/office/Load.tsx) with a read from src/office/reads.ts. Load says what did not load and keeps what the page has (ADR-0022).",
+};
+
+const callBan = {
+  group: ["**/api/client", "**/api/client.*"],
+  importNames: ["apiGet", "apiGetBlob", "apiPatch", "apiPost", "apiPostAs", "apiPutBytesAs"],
+  message:
+    "Put the call in src/api/ beside the others. A page reads it through Load (src/office/Load.tsx, ADR-0022).",
+};
+
 // The import bans above do not see a dynamic import or what comes out of one.
-const sessionBans = [
+const dynamicBans = [
   { selector: "ImportExpression[source.value='oidc-client-ts']", message: providerBan.message },
+  {
+    selector: String.raw`ImportExpression[source.value=/^@tanstack\x2f/]`,
+    message: readBan.message,
+  },
+  {
+    selector: String.raw`ImportExpression[source.value=/\x2fapi\x2fclient(\.\w+)?$/]`,
+    message: callBan.message,
+  },
   {
     selector:
       ":matches(MemberExpression[property.name='rememberSubject'], ObjectPattern > Property[key.name='rememberSubject'])",
@@ -174,9 +206,16 @@ const sessionBans = [
   },
 ];
 
-const everywhere = [dexieBan, providerBan, lastDriverBan];
+const everywhere = [dexieBan, providerBan, lastDriverBan, readBan, callBan];
 
-const srcBans = [...colourBans, ...sessionBans, pageTitleBan];
+const importBans = (layer = [], allowed = []) => ({
+  "@typescript-eslint/no-restricted-imports": [
+    "error",
+    { patterns: [...everywhere.filter((ban) => !allowed.includes(ban)), ...layer] },
+  ],
+});
+
+const srcBans = [...colourBans, ...dynamicBans, pageTitleBan];
 const screenBans = [...srcBans, rawAnchorBan];
 
 const uiBans = {
@@ -337,106 +376,85 @@ export default tseslint.config(
   {
     files: ["src/**/*.{ts,tsx}"],
     ignores: testFiles,
-    rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: everywhere }],
-    },
+    rules: importBans(),
   },
   {
     files: ["src/ui/**/*.{ts,tsx}"],
     ignores: ["src/ui/gallery/**", ...testFiles],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: [...everywhere, uiBans] }],
-    },
+    rules: importBans([uiBans]),
   },
   {
     files: ["src/format/**/*.{ts,tsx}"],
     ignores: testFiles,
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [...everywhere, pureLayerBans, pureBans, entryForbidden] },
-      ],
-    },
+    rules: importBans([pureLayerBans, pureBans, entryForbidden]),
   },
   {
     files: ["src/domain/**/*.{ts,tsx}"],
     ignores: testFiles,
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [...everywhere, domainBans, pureBans] },
-      ],
-    },
-  },
-  {
-    files: ["src/{dashboard,fleet,admin,settings}/**/*.{ts,tsx}"],
-    ignores: testFiles,
-    rules: {
-      "@typescript-eslint/no-restricted-imports": ["error", { patterns: everywhere }],
-    },
+    rules: importBans([domainBans, pureBans]),
   },
   {
     files: [
       "src/{capture,driver,office,shell,auth}/**/*.{ts,tsx}",
-      "src/{theme,api,time,units}/**/*.{ts,tsx}",
+      "src/{theme,time,units}/**/*.{ts,tsx}",
       "src/App.tsx",
       "src/main.tsx",
       "src/routes.tsx",
     ],
-    ignores: ["src/capture/{outbox,draft,useOutbox,photoQueue}.ts", ...testFiles],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [...everywhere, entryForbidden] },
-      ],
-    },
-  },
-  {
-    files: ["src/capture/{outbox,draft,useOutbox,photoQueue}.ts"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [providerBan, lastDriverBan, entryForbidden] },
-      ],
-    },
-  },
-  {
-    files: ["src/auth/oidc.ts"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [dexieBan, lastDriverBan, entryForbidden] },
-      ],
-    },
-  },
-  {
-    files: ["src/auth/callback.ts"],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [dexieBan, providerBan, entryForbidden] },
-      ],
-    },
+    ignores: testFiles,
+    rules: importBans([entryForbidden]),
   },
   {
     files: ["src/**/*.view.ts"],
     ignores: ["src/{capture,driver,office,shell,auth,theme,api,time,units}/**", ...testFiles],
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [...everywhere, transformBans] },
-      ],
-    },
+    rules: importBans([transformBans]),
   },
   {
     files: ["src/{capture,driver,office,shell,auth,theme,api,time,units}/**/*.view.ts"],
     ignores: testFiles,
-    rules: {
-      "@typescript-eslint/no-restricted-imports": [
-        "error",
-        { patterns: [...everywhere, entryForbidden, transformBans] },
-      ],
-    },
+    rules: importBans([entryForbidden, transformBans]),
+  },
+  {
+    files: ["src/api/**/*.{ts,tsx}"],
+    ignores: ["**/*.view.ts", ...testFiles],
+    rules: importBans([entryForbidden], [callBan]),
+  },
+  {
+    files: ["src/capture/{draft,useOutbox,photoQueue}.ts"],
+    rules: importBans([entryForbidden], [dexieBan]),
+  },
+  {
+    files: ["src/capture/outbox.ts"],
+    rules: importBans([entryForbidden], [dexieBan, callBan]),
+  },
+  {
+    files: ["src/auth/oidc.ts"],
+    rules: importBans([entryForbidden], [providerBan]),
+  },
+  {
+    files: ["src/auth/callback.ts"],
+    rules: importBans([entryForbidden], [lastDriverBan]),
+  },
+  {
+    files: ["src/auth/me.ts"],
+    rules: importBans([entryForbidden], [callBan]),
+  },
+  {
+    files: ["src/capture/captureContext.ts", "src/driver/driver.data.ts"],
+    rules: importBans([entryForbidden], [readBan, callBan]),
+  },
+  {
+    files: [
+      "src/office/Load.tsx",
+      "src/capture/useRigComposition.ts",
+      "src/auth/ActorProvider.tsx",
+      "src/theme/ThemeProvider.tsx",
+    ],
+    rules: importBans([entryForbidden], [readBan]),
+  },
+  {
+    files: ["src/fleet/unit/{inspections.data.ts,RotateForm.tsx}", "src/fleet/photos.data.ts"],
+    rules: importBans([], [readBan]),
   },
   {
     files: ["src/**/*.{ts,tsx}"],
@@ -451,7 +469,8 @@ export default tseslint.config(
         "error",
         {
           name: "fetch",
-          message: "Only src/api/ calls fetch. A screen reads through a query hook (ADR-0022).",
+          message:
+            "Only src/api/ calls fetch. A page reads through Load (src/office/Load.tsx, ADR-0022).",
         },
       ],
     },
