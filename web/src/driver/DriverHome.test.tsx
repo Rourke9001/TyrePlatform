@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
@@ -18,7 +19,7 @@ import * as outbox from "../capture/outbox";
 import { clearDraft, db, saveUnits, startDraft } from "../capture/draft";
 import { DriverHome } from "./DriverHome";
 import { INSTALL_HINT_KEY, startInstallOffer } from "./installOffer";
-import { myTasksQuery, myTripQuery, type MyTask } from "./driver.data";
+import { myTasksQuery, myTripQuery, takeAnsweredTasksOff, type MyTask } from "./driver.data";
 
 const DUE = "2026-10-23T06:00:00Z";
 const DUE_TEXT = formatTenantDate(DUE, "Africa/Johannesburg");
@@ -229,7 +230,8 @@ describe("the driver's home", () => {
     renderHome();
 
     expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("Loading…")).toBeInTheDocument());
+    expect(await screen.findByText("Loading your trip…")).toBeInTheDocument();
+    expect(screen.getByText("Loading your inspections…")).toBeInTheDocument();
   });
 });
 
@@ -312,11 +314,10 @@ describe("a refresh that fails with the list in hand", () => {
     stub({ status: 500, body: {} }, ok(onTrip([T1])));
     renderWithActor(<DriverHome />, { withRouter: true, client });
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Could not refresh your inspections. This list may be out of date.",
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /^We could not check your inspections\..*What you see was read at \d\d:\d\d\.$/,
     );
     expect(hrefOf(/^H1,/)).toBe("/capture/h1?taskId=k1");
-    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps the trip and says it may be out of date", async () => {
@@ -326,8 +327,8 @@ describe("a refresh that fails with the list in hand", () => {
     stub(ok([]), { status: 500, body: {} });
     renderWithActor(<DriverHome />, { withRouter: true, client });
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Could not refresh your trip. It may be out of date.",
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /^We could not check your trip\..*What you see was read at \d\d:\d\d\.$/,
     );
     const section = screen.getByRole("region", { name: "Your trip" });
     expect(
@@ -335,7 +336,34 @@ describe("a refresh that fails with the list in hand", () => {
         .getAllByRole("listitem")
         .map((li) => li.textContent),
     ).toEqual(["H1", "T1"]);
-    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not let the list look younger when a sent inspection takes a task off", async () => {
+    const client = testQueryClient();
+    const readAt = Date.UTC(2026, 11, 10, 6, 52);
+    const { queryKey } = myTasksQuery();
+    client.setQueryData(queryKey, [task({ id: "k1", ...H1 }), task({ id: "k2", ...T1 })], {
+      updatedAt: readAt,
+    });
+    client.setQueryData(myTripQuery().queryKey, onTrip([T1]));
+    stub({ status: 500, body: {} }, ok(onTrip([T1])));
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 10, 9) });
+    try {
+      renderWithActor(<DriverHome />, {
+        withRouter: true,
+        client,
+        actor: { timezone: "Africa/Johannesburg" },
+      });
+      await screen.findByText(/read at 08:52\.$/);
+      const { payload } = heldInspection("sent-1", { payload: { task_id: "k1" } });
+      await act(() => takeAnsweredTasksOff(client, payload, "Africa/Johannesburg"));
+
+      await waitFor(() => expect(screen.queryByRole("link", { name: /^H1,/ })).toBeNull());
+      expect(hrefOf(/^T1,/)).toBe("/capture/t1?taskId=k2");
+      expect(await screen.findByText(/read at 08:52\.$/)).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -553,11 +581,27 @@ describe("the install hint (TYRE-154)", () => {
     noHint();
   });
 
+  it("stays hidden while there is no signal to read the lists with", async () => {
+    onlineManager.setOnline(false);
+    try {
+      lists();
+      asIPhone();
+      renderHome();
+      await screen.findByText("We will load your trip when it is back.");
+      await act(() => Promise.resolve());
+
+      expect(read).not.toHaveBeenCalled();
+      noHint();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
   it("waits for the lists before it shows", async () => {
     stub("pending", "pending");
     asIPhone();
     renderHome();
-    await screen.findByText("Loading…");
+    await screen.findByText("Loading your trip…");
     await act(() => Promise.resolve());
 
     expect(read).not.toHaveBeenCalled();
@@ -735,7 +779,40 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
     await taskRow();
     expect(screen.queryByRole("link", { name: /^Continue/ })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText("Loading…")).toBeNull();
+    expect(screen.queryByText(/^Loading/)).toBeNull();
+  });
+
+  it("keeps the trip and Continue when the inspections do not load", async () => {
+    await hold();
+    stub({ status: 429, body: { code: "rate_limited", message: "slow down" } }, ok(onTrip()));
+    renderHome();
+
+    expect(await screen.findByText("We could not load your inspections.")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Your trip" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Continue H1" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Loading/)).toBeNull();
+  });
+
+  it("says at once that there is no signal, keeps Continue and offers no install", async () => {
+    await hold();
+    const client = testQueryClient();
+    onlineManager.setOnline(false);
+    try {
+      lists();
+      renderWithActor(<DriverHome />, { withRouter: true, client });
+
+      expect(
+        await screen.findByText("We will load your inspections when it is back."),
+      ).toBeInTheDocument();
+      expect(screen.getByText("We will load your trip when it is back.")).toBeInTheDocument();
+      expect(await screen.findByRole("link", { name: "Continue H1" })).toBeInTheDocument();
+      expect(screen.queryByRole("button")).toBeNull();
+      act(() => onlineManager.setOnline(true));
+      expect(await taskRow()).toBeInTheDocument();
+      expect(screen.queryByText(/signal/)).toBeNull();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("paints no task row before the draft read has settled", async () => {
@@ -748,12 +825,22 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
     await waitFor(() =>
       expect(client.getQueryState(myTasksQuery().queryKey)?.status).toBe("success"),
     );
-    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.getByText("Loading what is open on this phone…")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^H1,/ })).toBeNull();
 
     act(() => settle(heldH1));
     expect(await screen.findByRole("link", { name: "Continue H1" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: `H1, due ${DUE_TEXT}` })).toBeInTheDocument();
+  });
+
+  it("says what it still reads on the phone as soon as one of the lists is there", async () => {
+    vi.spyOn(outbox, "readHeldDraft").mockReturnValue(new Promise(() => undefined));
+    stub(ok([task({ id: "k2", ...H1 })]), "pending");
+    renderHome();
+
+    expect(await screen.findByText("Loading what is open on this phone…")).toBeInTheDocument();
+    expect(screen.getByText("Loading your trip…")).toBeInTheDocument();
+    expect(screen.queryByText("Loading your inspections…")).toBeNull();
   });
 
   it("reads a draft from before the slice as a count", async () => {
@@ -799,7 +886,7 @@ describe("Today's heading", () => {
     expect(h1).toHaveTextContent("Morning, Sipho");
     expect(screen.getByText("Thursday 10 December")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Morning, Sipho" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
     expectNothingForbiddenSpoken(container, /morning, sipho/);
   });
 
@@ -812,7 +899,7 @@ describe("Today's heading", () => {
       actor: { displayName: "Sipho Ndlovu", timezone: "Africa/Johannesburg" },
     });
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Evening, Sipho");
-    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
 
     vi.setSystemTime(Date.UTC(2026, 11, 11, 5));
     act(() => {

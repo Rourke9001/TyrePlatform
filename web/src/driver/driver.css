@@ -24,24 +24,6 @@
   padding: var(--space-3) var(--space-4) var(--space-5);
 }
 
-.driver-home__alert {
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-left: 4px solid var(--critical);
-  border-radius: var(--radius-md);
-  background: var(--critical-soft);
-  color: var(--ink);
-}
-
-.driver-home__notice {
-  margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-left: 4px solid var(--warn-text);
-  border-radius: var(--radius-md);
-  background: var(--warn-soft);
-  color: var(--ink);
-}
-
 .driver-home__rows {
   border-radius: var(--radius-lg);
   background: var(--surface);

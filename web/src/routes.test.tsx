@@ -8,6 +8,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 
 import { officeQueryClient } from "./api/queryClient";
 import { ActorContext } from "./auth/actorContext";
+import { myTasksQuery, myTripQuery } from "./driver/driver.data";
 import { ActorProvider } from "./auth/ActorProvider";
 import { AppRoutes } from "./routes";
 import routesSource from "./routes.tsx?raw";
@@ -80,10 +81,10 @@ afterEach(() => {
 
 const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
 
-function renderAt(path: string, me: Me, beside?: ReactNode) {
+function renderAt(path: string, me: Me, beside?: ReactNode, client = testQueryClient()) {
   render(
     <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
-      <QueryClientProvider client={testQueryClient()}>
+      <QueryClientProvider client={client}>
         <ActorContext.Provider value={signedInAs(me)}>
           <MemoryRouter initialEntries={[path]}>
             {beside}
@@ -406,6 +407,20 @@ describe("AppRoutes", () => {
     renderAt("/my", actor(["CaptureInspection"]));
     expect(await screen.findByText("You are not on a trip.")).toBeDefined();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says once, above the greeting, that neither of a driver's lists could be read again", async () => {
+    const client = testQueryClient();
+    client.setQueryData(myTasksQuery().queryKey, []);
+    client.setQueryData(myTripQuery().queryKey, { trip: null });
+    mockMyReads(429, { code: "rate_limited" }, { code: "rate_limited" });
+    renderAt("/my", actor(["CaptureInspection"]), undefined, client);
+
+    const notice = await screen.findByText("We could not check your trip and your inspections.");
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(notice.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
+    expect(screen.getByText("You are not on a trip.")).toBeVisible();
   });
 
   it("surfaces a capability refusal on /api/my/tasks as an error, not an empty list", async () => {

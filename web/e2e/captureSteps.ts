@@ -20,7 +20,7 @@ export async function openMyInspections(page: Page) {
   await expect(
     page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
   ).toBeVisible();
-  await expect(page.getByText("Loading…")).toHaveCount(0);
+  await expect(page.getByText(/^Loading/)).toHaveCount(0);
 }
 
 export async function startInspection(

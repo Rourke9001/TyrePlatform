@@ -32,6 +32,7 @@ import {
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
 import { Chrome } from "./Chrome";
+import { Page } from "./Page";
 import { pageCode } from "./pageCode";
 import { RouteErrorBoundary } from "./RouteErrorBoundary";
 
@@ -624,7 +625,12 @@ describe("the second failure in a row (TYRE-340)", () => {
       "/api/my/tasks": [],
       "/api/my/trip": { trip: { motive: { vehicleId: "h1", fleetNumber: "H1" }, trailers: [] } },
     });
-    renderAt("/my", <Route path="/my" element={<DriverHome />} />, { client });
+    const page = (
+      <Page name="My inspections" linesAtTop>
+        <DriverHome />
+      </Page>
+    );
+    renderAt("/my", <Route path="/my" element={page} />, { client });
     await tryAgain(user);
     await screen.findByText("This page still cannot be shown.");
     expect(readsOf(api)).toEqual([]);

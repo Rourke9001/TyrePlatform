@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { stampSubject } from "../api/token";
+import { useSignal } from "../api/useSignal";
 import { useActor } from "../auth/actorContext";
 import { resumeCapturePath } from "../capture/draft";
 import { readHeldDraft, type HeldDraft } from "../capture/outbox";
 import { mayCarry } from "../capture/sendRules";
+import { Load, type Reading } from "../office/Load";
+import { loading } from "../office/words";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { ListRow } from "../ui/ListRow";
 import { useScrollPadding } from "../ui/useScrollPadding";
 import { formatTenantDayLong, tenantHour } from "../time/tenantTime";
-import { useMyTasks, useMyTrip } from "./driver.data";
+import { myTripQuery, useTasksToDo, type MyTask, type MyTrip } from "./driver.data";
 import { greeting, homeView, openOnPhone } from "./driver.view";
 import { InstallHint } from "./InstallHint";
 import { TaskLink, TaskLinks } from "./TaskLink";
@@ -51,53 +54,31 @@ function useLastShownAt(): number {
   return lastShownAt;
 }
 
-export function DriverHome() {
-  const tasks = useMyTasks();
-  const trip = useMyTrip();
-  const held = useHeldDraft();
-  const actor = useActor();
-  const heading = useRef<HTMLHeadingElement>(null);
-  const lastShownAt = useLastShownAt();
-  const zone = actor?.timezone ?? "UTC";
-  const view = homeView(tasks.data, trip.data);
+const answered = (inHand: unknown, { asking }: Reading, signal: boolean) =>
+  inHand !== null || (signal && !asking);
+
+interface TodayProps {
+  tasks: readonly MyTask[] | null;
+  trip: MyTrip | null;
+  held: HeldDraft | null | "reading";
+  hint: ReactNode;
+}
+
+function Today({ tasks, trip, held, hint }: TodayProps) {
+  const view = homeView(tasks ?? undefined, trip ?? undefined);
   const reading = held === "reading";
   const carry = !reading && held !== null && mayCarry(held, stampSubject()) ? held : null;
   const open = carry === null ? null : openOnPhone(carry);
   const foot = useRef<HTMLDivElement>(null);
   useScrollPadding(foot, "bottom", open !== null);
 
+  if (reading) {
+    return tasks === null && trip === null ? null : (
+      <p className="driver-home__note">{loading("what is open on this phone")}</p>
+    );
+  }
   return (
-    <section className="tr-stack driver-home" aria-labelledby="today-heading">
-      <div>
-        <p className="driver-home__eyebrow">{formatTenantDayLong(lastShownAt, zone)}</p>
-        <h1 id="today-heading" ref={heading} tabIndex={-1} className="driver-home__title">
-          {greeting(tenantHour(lastShownAt, zone), actor?.displayName)}
-        </h1>
-      </div>
-      {(tasks.isPending || (tasks.isLoadingError && trip.isPending) || reading) && (
-        <p className="driver-home__note">Loading…</p>
-      )}
-      {tasks.isLoadingError && (
-        <p role="alert" className="driver-home__alert">
-          Could not load your inspections.
-        </p>
-      )}
-      {trip.isLoadingError && (
-        <p role="alert" className="driver-home__alert">
-          Could not load your trip.
-        </p>
-      )}
-      {tasks.isRefetchError && (
-        <p role="status" className="driver-home__notice">
-          Could not refresh your inspections. This list may be out of date.
-        </p>
-      )}
-      {trip.isRefetchError && (
-        <p role="status" className="driver-home__notice">
-          Could not refresh your trip. It may be out of date.
-        </p>
-      )}
-
+    <>
       {open && (
         <Card title="Open on this phone" padding="none">
           <ul className="tr-list driver-home__list">
@@ -110,13 +91,13 @@ export function DriverHome() {
         </Card>
       )}
 
-      {!reading && view.ungrouped && (
+      {view.ungrouped && (
         <div className="driver-home__rows">
           <TaskLinks tasks={view.ungrouped} />
         </div>
       )}
 
-      {!reading && view.trip && (
+      {view.trip && (
         <Card title="Your trip" padding="none">
           <ul className="tr-list driver-home__list">
             {view.trip.map((u) => {
@@ -138,15 +119,15 @@ export function DriverHome() {
         </Card>
       )}
 
-      {!reading && view.nominated.length > 0 && (
+      {view.nominated.length > 0 && (
         <Card title="Nominated inspections" padding="none">
           <TaskLinks tasks={view.nominated} />
         </Card>
       )}
 
-      {!reading && view.notOnTrip && <p className="driver-home__note">You are not on a trip.</p>}
+      {view.notOnTrip && <p className="driver-home__note">You are not on a trip.</p>}
 
-      {!tasks.isPending && !trip.isPending && !reading && <InstallHint focusAfter={heading} />}
+      {hint}
 
       {carry && open && (
         <div ref={foot} className="driver-home__foot tr-foot">
@@ -155,6 +136,44 @@ export function DriverHome() {
           </Button>
         </div>
       )}
+    </>
+  );
+}
+
+export function DriverHome() {
+  const toDo = useTasksToDo();
+  const held = useHeldDraft();
+  const actor = useActor();
+  const signal = useSignal();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const lastShownAt = useLastShownAt();
+  const zone = actor?.timezone ?? "UTC";
+
+  return (
+    <section className="tr-stack driver-home" aria-labelledby="today-heading">
+      <div>
+        <p className="driver-home__eyebrow">{formatTenantDayLong(lastShownAt, zone)}</p>
+        <h1 id="today-heading" ref={heading} tabIndex={-1} className="driver-home__title">
+          {greeting(tenantHour(lastShownAt, zone), actor?.displayName)}
+        </h1>
+      </div>
+      <Load of={myTripQuery()} beside>
+        {(trip, ofTrip) => (
+          <Load of={toDo} beside>
+            {(tasks, ofTasks) => (
+              <Today
+                tasks={tasks}
+                trip={trip}
+                held={held}
+                hint={
+                  answered(trip, ofTrip, signal) &&
+                  answered(tasks, ofTasks, signal) && <InstallHint focusAfter={heading} />
+                }
+              />
+            )}
+          </Load>
+        )}
+      </Load>
     </section>
   );
 }

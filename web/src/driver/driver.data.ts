@@ -8,6 +8,7 @@ import type { TripUnit } from "../api/trips";
 import { useActor } from "../auth/actorContext";
 import type { SubmitPayload } from "../capture/payload";
 import { useOutbox, waitingToSend } from "../capture/useOutbox";
+import type { Loadable } from "../office/Load";
 import { tenantDayIso } from "../time/tenantTime";
 
 export interface MyTask {
@@ -26,13 +27,15 @@ export interface MyTrip {
 
 const tenantKey = () => getDevTenantId() ?? "default";
 
-export const myTasksQuery = () => ({
+export const myTasksQuery = (): Loadable<MyTask[]> => ({
+  what: "your inspections",
   queryKey: ["my-tasks", tenantKey()],
   queryFn: () => apiGet<MyTask[]>("/api/my/tasks"),
   gcTime: FIVE_MINUTES,
 });
 
-export const myTripQuery = () => ({
+export const myTripQuery = (): Loadable<MyTrip> => ({
+  what: "your trip",
   queryKey: ["my-trip", tenantKey()],
   queryFn: () => apiGet<MyTrip>("/api/my/trip"),
   gcTime: FIVE_MINUTES,
@@ -54,8 +57,10 @@ export async function takeAnsweredTasksOff(
 ): Promise<void> {
   const { queryKey } = myTasksQuery();
   await client.cancelQueries({ queryKey });
-  client.setQueryData<MyTask[]>(queryKey, (tasks) =>
-    tasks?.filter((t) => !answersTask(sent, t, timeZone)),
+  client.setQueryData<MyTask[]>(
+    queryKey,
+    (tasks) => tasks?.filter((t) => !answersTask(sent, t, timeZone)),
+    { updatedAt: client.getQueryState(queryKey)?.dataUpdatedAt },
   );
   await client.invalidateQueries({ queryKey });
 }
@@ -64,17 +69,16 @@ export async function refreshDriverHome(client: QueryClient): Promise<void> {
   await Promise.all([fetchNow(client, myTasksQuery()), fetchNow(client, myTripQuery())]);
 }
 
-export function useMyTasks(enabled = true) {
+export function useTasksToDo() {
   const waiting = waitingToSend(useOutbox());
   const timeZone = useActor()?.timezone ?? "UTC";
-  return useQuery({
+  return {
     ...myTasksQuery(),
-    enabled,
     select: (tasks: MyTask[]) =>
       tasks.filter((t) => !waiting.some((inspection) => answersTask(inspection, t, timeZone))),
-  });
+  };
 }
 
-export function useMyTrip() {
-  return useQuery(myTripQuery());
+export function useMyTasks(enabled: boolean) {
+  return useQuery({ ...useTasksToDo(), enabled });
 }
