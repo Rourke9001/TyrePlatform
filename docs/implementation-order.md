@@ -36,6 +36,7 @@ come early. The owner can change the order, but not what the last column says.
 | 60 | `make pipeline T=TYRE-531` | slice 3, one way to read | web | none. A large run |
 | 57 | `make pipeline T=TYRE-514` | slice 4, one way to save; folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 | web | row 60. A large run: its spec takes the owner's look at one form in `/dev/design` |
 | 30 | `make pipeline T=TYRE-462` | none. Rows 62, 64, 21 and 65 build their new routes with its key | database, API, web | row 57 |
+| 87 | `make pipeline T=TYRE-566` | none. Rows 63 and 66 build on it | API, web, capture | the owner's yes to the five things that a driver sees, listed on the ticket. A large run |
 | 78 | `make pipeline T=TYRE-544` | none | database, API | row 30 |
 | 61 | `make pipeline T=TYRE-521` | slice 5, plain names and a shorter menu | web | two or three people have tried the prototypes. A large run |
 | 23 | `make pipeline T=TYRE-284` | slice 6, which trucks are late | database, API, web | none. Its spec names the read that hands out the on-time figures |
