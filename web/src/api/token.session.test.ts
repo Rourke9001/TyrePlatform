@@ -229,7 +229,7 @@ describe("fetchMe after a 401 from the API", () => {
 
     const error = await fetchMe().catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 503, code: "auth_unavailable" });
-    expect(failureOf(error)).toBe("unavailable");
+    expect(failureOf(error)).toBeNull();
     expect(idp.bearers).toEqual(["at-1", "at-2"]);
     expect(token.freshTokenWasRefused()).toBe(true);
     expect(logged).toHaveBeenCalledTimes(1);

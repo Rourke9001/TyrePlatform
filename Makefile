@@ -310,7 +310,7 @@ install_browsers = @cd web && npx --no-install playwright install $(if $(CLOUD_S
 .PHONY: web-production
 web-production: ## Test the production bundle in Chromium, under its CSP and config.json
 	$(call install_browsers,chromium)
-	cd web && npm run e2e:production
+	cd web && npm run e2e:production -- --project=chromium
 
 .PHONY: deploy-gate-test
 deploy-gate-test: ## Test the deploy gate, with stub az and curl

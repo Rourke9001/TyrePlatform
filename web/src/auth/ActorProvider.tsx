@@ -2,14 +2,11 @@ import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { ACCOUNT, account } from "./account";
 import { ActorContext, failureOf, type ActorState, type AuthFailure } from "./actorContext";
-import { fetchMe, type Me } from "./me";
-import { getDevTenantId } from "../api/devTenant";
-import { FIVE_MINUTES } from "../api/queryClient";
+import type { Me } from "./me";
 import { lastKnownSubject, SUBJECT_KEY } from "../api/token";
 import { allCaptureContexts } from "../capture/captureContext";
-
-const ME = "me";
 
 interface Seen {
   person: string;
@@ -22,7 +19,7 @@ const seenIn = (me: Me): Seen => ({
 });
 
 function throwRowsAway(client: QueryClient, samePerson: boolean): void {
-  const kept = samePerson ? [ME, allCaptureContexts()[0]] : [ME];
+  const kept = samePerson ? [ACCOUNT, allCaptureContexts()[0]] : [ACCOUNT];
   void client.resetQueries({ predicate: ({ queryKey }) => !kept.includes(String(queryKey[0])) });
   if (samePerson) void client.invalidateQueries({ queryKey: allCaptureContexts() });
 }
@@ -53,11 +50,7 @@ function useOnePersonsRows(me: Me | undefined): void {
 }
 
 export function ActorProvider({ children }: { children: ReactNode }) {
-  const query = useQuery({
-    queryKey: [ME, getDevTenantId() ?? "default"],
-    queryFn: fetchMe,
-    staleTime: FIVE_MINUTES,
-  });
+  const query = useQuery(account());
   useOnePersonsRows(query.data);
 
   const named = failureOf(query.error);

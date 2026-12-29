@@ -1,20 +1,18 @@
 import { createContext, useContext } from "react";
 
+import { answerOf } from "../api/answerOf";
 import { ApiError } from "../api/apiError";
 import { bearerMode } from "../api/token";
 import type { Me } from "./me";
 
-export type AuthFailure = "signed-out" | "not-set-up" | "tenant-inactive" | "unavailable" | null;
+export type AuthFailure = "signed-out" | "not-set-up" | "tenant-inactive" | null;
 
 export function failureOf(error: unknown): AuthFailure {
   if (!(error instanceof ApiError)) return null;
   if (error.status === 401) return "signed-out";
-  if (error.status === 403 && error.code === "tenant_inactive") return "tenant-inactive";
-  if (error.status === 403 && (error.code === "forbidden" || error.code === "not_provisioned")) {
-    return "not-set-up";
-  }
-  if (error.status === 503 && error.code === "auth_unavailable") return "unavailable";
-  return null;
+  if (answerOf(error) !== "refused") return null;
+  if (error.code === "tenant_inactive") return "tenant-inactive";
+  return error.code === "forbidden" || error.code === "not_provisioned" ? "not-set-up" : null;
 }
 
 export const ACCESS_COPY = {
@@ -26,11 +24,9 @@ export const ACCESS_COPY = {
     title: "Your company's account is not active",
     body: "This company's account is not active. Contact your fleet office.",
   },
-  unavailable: {
-    title: "Sign-in is unavailable",
-    body: "Sign-in is unavailable right now. Try again shortly.",
-  },
 } as const;
+
+export const SIGN_IN_UNAVAILABLE = "Sign-in is unavailable right now. Try again shortly.";
 
 export type ActorState =
   | { status: "loading" }

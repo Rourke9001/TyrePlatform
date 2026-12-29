@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { loadEnv } from "vite";
 
 import config from "../playwright.production.config";
@@ -105,6 +105,267 @@ test("a driver's capture runs under its CSP, from the task list to a reading", a
       .map((c) => c.bearer),
   ).toEqual([true]);
   expect(violations).toEqual([]);
+});
+
+const isPart = (kind: "js" | "css", name: string) => (url: URL) =>
+  url.origin === webOrigin &&
+  url.pathname.startsWith(`/assets/${name}-`) &&
+  url.pathname.endsWith(kind);
+
+const entryScript = isPart("js", "index");
+const entryStyles = isPart("css", "index");
+const everyEngine = { tag: "@every-engine" };
+const TAKING_LONG = "Tyre Track is taking long to load. Check your connection, then try again.";
+
+const firstPaintOf = (page: Page) =>
+  page.evaluate(() => performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null);
+
+for (const [name, part, answer] of [
+  ["its stylesheet never answers", entryStyles, () => undefined],
+  ["its stylesheet is not there", entryStyles, (route: Route) => route.fulfill({ status: 404 })],
+  ["its script is cut off", entryScript, (route: Route) => route.abort("connectionreset")],
+] as const) {
+  test(`the first download says so when ${name}`, everyEngine, async ({ page }) => {
+    await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
+    await stubProductionApi(page, TEST_API_ORIGIN, webOrigin);
+    let broken = true;
+    await page.route(part, (route) => (broken ? answer(route) : route.fallback()));
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    await page.goto("/", { waitUntil: "commit" });
+    await expect.poll(() => firstPaintOf(page), { timeout: 3_000 }).not.toBeNull();
+    expect(await firstPaintOf(page)).toBeLessThan(1_000);
+    await expect(page.getByText("Loading.")).toBeVisible();
+    const words = page.getByText(TAKING_LONG);
+    await page.waitForFunction(() => performance.now() > 8_000);
+    await expect(words).toBeHidden();
+    await expect(words).toBeVisible({ timeout: 4_000 });
+
+    const tryAgain = page.getByRole("link", { name: "Try again" });
+    expect((await tryAgain.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    broken = false;
+    await tryAgain.click();
+    await expect(page.getByRole("button", { name: "Email me a sign-in code" })).toBeVisible();
+    await expect(words).toHaveCount(0);
+    expect(violations).toEqual([]);
+  });
+}
+
+test("a late stylesheet never leaves the app without its styles", everyEngine, async ({ page }) => {
+  await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
+  await stubProductionApi(page, TEST_API_ORIGIN, webOrigin);
+  await page.addInitScript(() => {
+    const look = () => {
+      const styled = Array.from(document.styleSheets).some((one) => one.href?.includes("/assets/"));
+      if (!styled && document.querySelector("#root button") !== null) document.title = "BARE";
+      if (document.title !== "BARE") requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.route(entryStyles, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    return route.fallback();
+  });
+
+  await page.goto("/", { waitUntil: "commit" });
+  await expect(page.getByRole("button", { name: "Email me a sign-in code" })).toBeVisible();
+  expect(await firstPaintOf(page)).toBeLessThan(1_000);
+  await expect(page).not.toHaveTitle("BARE");
+});
+
+test("a slow sign-in never offers to load the app again", async ({ page }) => {
+  await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
+  await stubProductionApi(page, TEST_API_ORIGIN, webOrigin, "driver");
+  const offered: string[] = [];
+  await page.exposeFunction("offered", (what: string) => {
+    offered.push(what);
+  });
+  await page.addInitScript(() => {
+    const look = () => {
+      const words = document.getElementById("slow");
+      if (words !== null && getComputedStyle(words).visibility === "visible") {
+        void (window as unknown as { offered(what: string): Promise<void> }).offered(
+          words.innerText,
+        );
+      } else requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.goto("/");
+  const slowly = (ms: number) => async (route: Route) => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return route.fallback();
+  };
+  await page.route(entryScript, slowly(4_000));
+  await page.route(`${PROD.authority.replace(/\/$/, "")}/token`, slowly(8_000));
+
+  await page.getByRole("button", { name: "Email me a sign-in code" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
+  ).toBeVisible({ timeout: 20_000 });
+  expect(await page.evaluate(() => performance.now())).toBeGreaterThan(11_000);
+  expect(offered).toEqual([]);
+});
+
+async function signInAsAdmin(page: Page): Promise<{ loads: () => number }> {
+  await stubIdentityProvider(page, PROD, { swapBearerForDevHeaders: false });
+  await stubProductionApi(page, TEST_API_ORIGIN, webOrigin, "admin");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Email me a sign-in code" }).click();
+  await expect(page.getByRole("link", { name: "Fitments" })).toBeVisible();
+  let loads = 0;
+  page.on("request", (r) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) loads++;
+  });
+  return { loads: () => loads };
+}
+
+async function holdFitmentsCode(page: Page) {
+  let asked = 0;
+  let settle: ((how: "comes" | "fails") => void) | null = null;
+  const held = new Promise<"comes" | "fails">((resolve) => (settle = resolve));
+  await page.route(isPart("js", "FitmentList"), async (route) => {
+    asked++;
+    if (settle === null) return route.fallback();
+    return (await held) === "comes" ? route.fallback() : route.abort("connectionreset");
+  });
+  const end = (how: "comes" | "fails") => () => {
+    settle?.(how);
+    settle = null;
+  };
+  return { comes: end("comes"), fail: end("fails"), asked: () => asked };
+}
+
+async function failFirst(page: Page, times: number, part: (url: URL) => boolean): Promise<void> {
+  let left = times;
+  await page.route(part, (route) =>
+    left-- > 0 ? route.abort("connectionreset") : route.fallback(),
+  );
+}
+
+async function openFitmentsAndWaitForItsCode(page: Page): Promise<void> {
+  const asked = page.waitForRequest((r) => isPart("js", "FitmentList")(new URL(r.url())));
+  await page.getByRole("link", { name: "Fitments" }).click();
+  await asked;
+}
+
+const fitmentsPage = (page: Page) => page.getByRole("heading", { level: 1, name: "Fitments" });
+const NOT_SHOWN = "This page could not be shown.";
+
+for (const [when, seconds] of [
+  ["after the app gave up", "11"],
+  ["while the app still waits", "3"],
+]) {
+  test(`a page's code that fails ${when} never reloads under somebody who went on`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const { loads } = await signInAsAdmin(page);
+    const { fail } = await holdFitmentsCode(page);
+    await openFitmentsAndWaitForItsCode(page);
+    await page.clock.fastForward("03");
+    await page.getByRole("link", { name: "Add a user" }).click();
+    await page.getByLabel("Email address").fill("lerato.dube@example.invalid");
+    await page.clock.fastForward(seconds);
+    const over = page.waitForEvent("requestfailed", (r) =>
+      isPart("js", "FitmentList")(new URL(r.url())),
+    );
+    fail();
+    await over;
+
+    await page.clock.runFor(1_000);
+    await expect(page.getByLabel("Email address")).toHaveValue("lerato.dube@example.invalid");
+    expect(loads()).toBe(0);
+    if (seconds === "3") {
+      await page.getByRole("link", { name: "Fitments" }).click();
+      await expect(fitmentsPage(page)).toBeVisible();
+      expect(loads()).toBe(1);
+    }
+    expect(violations).toEqual([]);
+  });
+}
+
+test("a page's code that never answers ends in words, and nothing reloads", async ({ page }) => {
+  await page.clock.install();
+  const { loads } = await signInAsAdmin(page);
+  const { fail } = await holdFitmentsCode(page);
+  await openFitmentsAndWaitForItsCode(page);
+  await expect(page.getByText("Loading.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Fitments" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await page.clock.fastForward("08");
+  await expect(page.getByText(NOT_SHOWN)).toHaveCount(0);
+  await page.clock.fastForward("03");
+  await expect(page.getByText(NOT_SHOWN)).toBeVisible();
+  fail();
+  await page.clock.runFor(4_000);
+  await expect(page.getByText(NOT_SHOWN)).toBeVisible();
+  expect(loads()).toBe(0);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(fitmentsPage(page)).toBeVisible();
+});
+
+for (const [seconds, presses] of [
+  [12, 0],
+  [30, 2],
+]) {
+  test(`a page whose code takes ${seconds} seconds opens by itself, after ${presses} presses`, async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const { loads } = await signInAsAdmin(page);
+    const { comes, asked } = await holdFitmentsCode(page);
+    await openFitmentsAndWaitForItsCode(page);
+    await page.clock.runFor(10_500);
+    await expect(page.getByText(NOT_SHOWN)).toBeVisible();
+    const tryAgain = page.getByRole("button", { name: "Try again" });
+    for (let pressed = 0; pressed < presses; pressed++) {
+      await tryAgain.press("Enter");
+      await expect(tryAgain).toHaveAttribute("aria-busy", "true");
+      await page.clock.runFor(10_500);
+      await expect(page.getByText("This page still cannot be shown.")).toBeVisible();
+    }
+    comes();
+    await expect(fitmentsPage(page)).toBeVisible();
+    if (presses > 0) await expect(fitmentsPage(page)).toBeFocused();
+    expect(asked()).toBe(1);
+    expect(loads()).toBe(0);
+    expect(violations).toEqual([]);
+  });
+}
+
+for (const [name, times, part, reloads] of [
+  ["whose script fails once opens without a reload", 1, isPart("js", "FitmentList"), 0],
+  ["whose script fails twice loads the app once more", 2, isPart("js", "FitmentList"), 1],
+  ["whose stylesheet fails loads the app once more", 1, isPart("css", "fleet"), 1],
+] as const) {
+  test(`a page ${name}`, async ({ page }) => {
+    const { loads } = await signInAsAdmin(page);
+    await failFirst(page, times, part);
+    await page.getByRole("link", { name: "Fitments" }).click();
+    await expect(fitmentsPage(page)).toBeVisible();
+    expect(loads()).toBe(reloads);
+  });
+}
+
+test("a page that was never opened says that there is no signal, and never loads the app into the browser's own error page", async ({
+  page,
+  context,
+}) => {
+  const { loads } = await signInAsAdmin(page);
+  await context.setOffline(true);
+  await page.getByRole("link", { name: "Fitments" }).click();
+  const said = page.getByText("You have no signal, so this page could not be shown.");
+  await expect(said).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(said).toBeVisible();
+  await context.setOffline(false);
+  await expect(page.getByText(NOT_SHOWN, { exact: true })).toBeVisible();
+  expect(loads()).toBe(0);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(fitmentsPage(page)).toBeVisible();
 });
 
 async function refuseAsStopped(page: Page, address: string): Promise<Locator> {

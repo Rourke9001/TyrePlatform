@@ -1,8 +1,8 @@
-import { lazy, Suspense, type ReactNode } from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentType, ReactNode } from "react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { onlineManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { MemoryRouter, Route, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
@@ -20,6 +20,7 @@ import { deferred } from "../test/deferred";
 import { savePosition } from "../test/draftStore";
 import type { OutboxEntry } from "../capture/outbox";
 import { readStorageFaults, storageRefused, writeFailed } from "../capture/storageFaults";
+import { FreshPageRoutes } from "../routes";
 import {
   captureContext,
   heldInspection,
@@ -31,7 +32,18 @@ import {
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
 import { Chrome } from "./Chrome";
+import { pageCode } from "./pageCode";
 import { RouteErrorBoundary } from "./RouteErrorBoundary";
+
+type UnitsCode = () => Promise<ComponentType>;
+const codeFails: UnitsCode = () =>
+  Promise.reject(new TypeError("Failed to fetch dynamically imported module"));
+const codeNeverComes: UnitsCode = () => new Promise(() => undefined);
+
+function unitsWithout(code: UnitsCode) {
+  const Units = pageCode(code);
+  return <Route path="/fleet" element={<Units />} />;
+}
 
 const branding = { displayName: "Sandbox Fleet", primaryColor: "#1F7A5A", logoUrl: null };
 const outbox = () => db.table<OutboxEntry, string>("outbox");
@@ -71,9 +83,7 @@ function renderAt(
           <MemoryRouter initialEntries={typeof path === "string" ? [path] : path}>
             <Chrome>
               <RouteErrorBoundary reload={reload}>
-                <Suspense fallback={<p>Loading.</p>}>
-                  <Routes>{routes}</Routes>
-                </Suspense>
+                <FreshPageRoutes>{routes}</FreshPageRoutes>
               </RouteErrorBoundary>
             </Chrome>
             {options.outside}
@@ -88,6 +98,7 @@ function renderAt(
 
 beforeEach(async () => {
   pageBroken = true;
+  window.sessionStorage.clear();
   setDevActorId(DRIVER);
   await db.open();
   await clearDraft();
@@ -164,10 +175,7 @@ describe("RouteErrorBoundary", () => {
   });
 
   it("shows the message in the shell when a lazy page's chunk fails to load", async () => {
-    const Broken = lazy(() =>
-      Promise.reject(new TypeError("Failed to fetch dynamically imported module")),
-    );
-    const { onCaughtError } = renderAt("/fleet", <Route path="/fleet" element={<Broken />} />);
+    const { onCaughtError } = renderAt("/fleet", unitsWithout(codeFails));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("This page could not be shown.");
     await expectShellMounted();
@@ -236,6 +244,172 @@ describe("RouteErrorBoundary", () => {
     renderAt("/fleet", <Route path="/fleet" element={<Boom />} />);
 
     expect(await screen.findByRole("alert")).not.toHaveTextContent("Readings");
+  });
+});
+
+const NO_SIGNAL = "You have no signal, so this page could not be shown.";
+
+describe("a page whose code does not come", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    onlineManager.setOnline(true);
+  });
+
+  it("loads the app again once, and says so when that did not help", async () => {
+    const first = renderAt("/fleet", unitsWithout(codeFails));
+    await waitFor(() => expect(first.reload).toHaveBeenCalledTimes(1));
+    cleanup();
+
+    const second = renderAt("/fleet", unitsWithout(codeFails));
+    expect(await errorScreen()).toHaveTextContent("This page could not be shown.");
+    expect(second.reload).not.toHaveBeenCalled();
+  });
+
+  const UnitsPage = () => <h1>Units</h1>;
+  const seconds = (n: number) => act(() => vi.advanceTimersByTimeAsync(n * 1_000));
+  const again = () => screen.getByRole("button", { name: "Try again" });
+  const byHand = () => userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+
+  it("says so after ten seconds, and shows the page by itself when the code comes", async () => {
+    vi.useFakeTimers();
+    const code = deferred<ComponentType>();
+    const { reload } = renderAt(
+      "/fleet",
+      unitsWithout(() => code.promise),
+    );
+    await seconds(9);
+    expect(screen.getByText("Loading.")).toBeVisible();
+    await seconds(1.5);
+    expect(screen.getByRole("alert")).toHaveTextContent("This page could not be shown.");
+    code.resolve(UnitsPage);
+    await seconds(1);
+    expect(screen.getByRole("heading", { level: 1, name: "Units" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("Try again waits on for code that is still under way, and asks for it once in all", async () => {
+    vi.useFakeTimers();
+    const user = byHand();
+    const code = deferred<ComponentType>();
+    const asked = vi.fn(() => code.promise);
+    const { reload } = renderAt("/fleet", unitsWithout(asked));
+    await seconds(11);
+    await user.click(again());
+    expect(again()).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent("This page could not be shown.");
+    await seconds(11);
+    expect(screen.getByRole("alert")).toHaveTextContent("This page still cannot be shown.");
+    expect(again()).not.toHaveAttribute("aria-busy");
+    expect(again()).toHaveFocus();
+    await user.click(again());
+    code.resolve(UnitsPage);
+    await seconds(1);
+    const heading = screen.getByRole("heading", { level: 1, name: "Units" });
+    expect(heading).toHaveFocus();
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("opens at once for somebody who comes back after the code came late", async () => {
+    vi.useFakeTimers();
+    const user = byHand();
+    const code = deferred<ComponentType>();
+    const { reload } = renderAt(
+      "/fleet",
+      <>
+        {unitsWithout(() => code.promise)}
+        <Route path="/fleet/tyres" element={<h1>Tyres</h1>} />
+      </>,
+    );
+    await seconds(11);
+    await user.click(screen.getByRole("link", { name: "Tyres" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Tyres" })).toBeVisible();
+    code.resolve(UnitsPage);
+    await seconds(1);
+    await user.click(screen.getByRole("link", { name: "Units" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Units" })).toBeVisible();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("does not load the app again when the code fails after the page has said so", async () => {
+    vi.useFakeTimers();
+    const user = byHand();
+    const code = deferred<ComponentType>();
+    const { reload } = renderAt(
+      "/fleet",
+      unitsWithout(() => code.promise),
+    );
+    await seconds(11);
+    code.reject(new TypeError("Failed to fetch dynamically imported module"));
+    await seconds(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("This page could not be shown.");
+    expect(reload).not.toHaveBeenCalled();
+    await user.click(again());
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the old page away and marks the new one in the menu as soon as it is chosen", async () => {
+    renderAt(
+      "/fleet/tyres",
+      <>
+        {unitsWithout(codeNeverComes)}
+        <Route path="/fleet/tyres" element={<h1>Tyres</h1>} />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Units" }));
+    expect(screen.getByText("Loading.")).toBeVisible();
+    expect(screen.queryByRole("heading", { level: 1, name: "Tyres" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Units" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("does not load the app again for a page that broke while it was drawn", async () => {
+    const { reload } = renderAt("/fleet", <Route path="/fleet" element={<Boom />} />);
+    await errorScreen();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("does not load the app again under somebody who went on to another page", async () => {
+    const code = deferred<ComponentType>();
+    const { reload } = renderAt(
+      "/fleet/tyres",
+      <>
+        {unitsWithout(() => code.promise)}
+        <Route path="/fleet/tyres" element={<input aria-label="Tyre code" />} />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Units" }));
+    await userEvent.click(screen.getByRole("link", { name: "Tyres" }));
+    await userEvent.type(await screen.findByLabelText("Tyre code"), "T-0412");
+    await act(async () => {
+      code.reject(new TypeError("Failed to fetch dynamically imported module"));
+      await Promise.allSettled([code.promise]);
+    });
+    expect(screen.getByLabelText("Tyre code")).toHaveValue("T-0412");
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("says that there is no signal, and loads the app again only when it is back", async () => {
+    onlineManager.setOnline(false);
+    const { reload } = renderAt("/fleet", unitsWithout(codeFails));
+    expect(await screen.findByRole("alert")).toHaveTextContent(NO_SIGNAL);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(NO_SIGNAL);
+    act(() => onlineManager.setOnline(true));
+    expect(await errorScreen()).toHaveTextContent("This page could not be shown.");
+    expect(reload).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("draws a page that broke again in its place while there is no signal", async () => {
+    onlineManager.setOnline(false);
+    const { reload } = renderAt("/fleet", <Route path="/fleet" element={<FlakyPage />} />);
+    expect(await errorScreen()).toHaveTextContent("This page could not be shown.");
+    pageBroken = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Page resumed")).toBeVisible();
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 

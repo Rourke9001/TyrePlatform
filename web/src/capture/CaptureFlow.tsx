@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { Navigate } from "react-router";
 
+import { answerOf } from "../api/answerOf";
 import { ApiError, type ErrorCode } from "../api/apiError";
 import { bearerMode, stampSubject } from "../api/token";
-import { ACCESS_COPY, failureOf, useActor } from "../auth/actorContext";
+import { ACCESS_COPY, failureOf, SIGN_IN_UNAVAILABLE, useActor } from "../auth/actorContext";
 import { SignInButton } from "../auth/SignInButton";
 import { Button } from "../ui/Button";
 import { inertOutside } from "../ui/inertOutside";
@@ -76,7 +77,7 @@ async function outcomeAfterFault(clientUuid: string): Promise<Outcome> {
 }
 
 function refusalWords(error: unknown, what: string): string | null {
-  if (!(error instanceof ApiError) || error.status !== 403) return null;
+  if (!(error instanceof ApiError) || answerOf(error) !== "refused") return null;
   if (error.code === "tenant_inactive") return ACCESS_COPY["tenant-inactive"].body;
   if (error.code === "not_provisioned") return ACCESS_COPY["not-set-up"].body;
   return `You do not have permission to inspect ${what}. Ask your fleet office to check you are assigned to it.`;
@@ -95,21 +96,20 @@ function settingWords(error: unknown): string | null {
 type Answer =
   { kind: "refused" | "setting" | "unavailable"; said: string } | { kind: "signed-out" | "signal" };
 
-function answerOf(error: unknown, refused: string): Answer {
+function captureAnswer(error: unknown, refused: string): Answer {
   const refusal = refusalWords(error, refused);
   if (refusal !== null) return { kind: "refused", said: refusal };
   const setting = settingWords(error);
   if (setting !== null) return { kind: "setting", said: setting };
-  const failure = failureOf(error);
-  if (failure === "unavailable") {
-    return { kind: "unavailable", said: ACCESS_COPY.unavailable.body };
+  if (error instanceof ApiError && error.code === "auth_unavailable") {
+    return { kind: "unavailable", said: SIGN_IN_UNAVAILABLE };
   }
-  return { kind: failure === "signed-out" ? "signed-out" : "signal" };
+  return { kind: failureOf(error) === "signed-out" ? "signed-out" : "signal" };
 }
 
 function memberErrorReloadWontClear(stale: readonly { error: unknown }[]): unknown {
   const first = (kind: Answer["kind"]) =>
-    stale.find((m) => answerOf(m.error, "a unit on this rig").kind === kind);
+    stale.find((m) => captureAnswer(m.error, "a unit on this rig").kind === kind);
   return (first("refused") ?? first("setting") ?? first("unavailable") ?? stale[0])?.error;
 }
 
@@ -170,7 +170,7 @@ function RefreshNotice({
   onReload: () => void;
 }) {
   const tenantDate = useTenantDate();
-  const answer = answerOf(error, refused);
+  const answer = captureAnswer(error, refused);
   const shows = `Showing the copy from ${tenantDate(new Date(copyAt))}.`;
   let sentence: string;
   if ("said" in answer) {
@@ -212,7 +212,7 @@ function LoadFailure({
   onReload: () => void;
   wayBack?: boolean;
 }) {
-  const answer = answerOf(error, refused);
+  const answer = captureAnswer(error, refused);
   const reason =
     "said" in answer
       ? answer.said
@@ -288,7 +288,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     (resumedDraft === null || gate.kind === "resume");
   useUnitSummary(working ? (contexts ?? null) : null, draft, setDraft);
   const vehicleStale = motive.isError && motive.data !== undefined;
-  const vehicleRefused = vehicleStale && answerOf(motive.error, "this vehicle").kind === "refused";
+  const vehicleRefused =
+    vehicleStale && captureAnswer(motive.error, "this vehicle").kind === "refused";
 
   const labels = useUnitLabels();
   const progress = deriveProgress(contexts, draft, openedAt, labels);

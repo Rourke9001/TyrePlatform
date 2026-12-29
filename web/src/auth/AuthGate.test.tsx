@@ -64,13 +64,6 @@ describe("AuthGate", () => {
     expect(screen.getByText(/^This company's account is not active/)).toBeInTheDocument();
   });
 
-  it("never offers sign-in when sign-in is unavailable", () => {
-    gate("unavailable");
-    expect(screen.getByText(/unavailable right now/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /sign-in code|sign in/i })).toBeNull();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
-  });
-
   it("changes nothing under the DEV header path", () => {
     window.localStorage.removeItem("tyre.dev.auth");
     gate("signed-out");

@@ -1,7 +1,7 @@
 import type { ErrorCode } from "../api/apiError";
 import { ApiError, apiPostAs } from "../api/client";
 import { sender, type Sender } from "../api/token";
-import { ACCESS_COPY } from "../auth/actorContext";
+import { ACCESS_COPY, SIGN_IN_UNAVAILABLE } from "../auth/actorContext";
 import {
   cellKey,
   clearDraft,
@@ -59,7 +59,7 @@ export const STAMP_HOLD_COPY = "The driver who captured it needs to sign in here
 
 export function heldBy(lastStatus: number | null, lastCode: ErrorCode | null): string | null {
   if (lastStatus === 401) return "Sign in to send it.";
-  if (lastCode === "auth_unavailable") return ACCESS_COPY.unavailable.body;
+  if (lastCode === "auth_unavailable") return SIGN_IN_UNAVAILABLE;
   if (lastCode === "tenant_inactive") return ACCESS_COPY["tenant-inactive"].body;
   if (lastCode === "not_provisioned") return ACCESS_COPY["not-set-up"].body;
   if (lastCode === "TY021") return CLOCK_AHEAD_COPY;

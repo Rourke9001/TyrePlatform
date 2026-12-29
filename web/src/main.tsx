@@ -9,53 +9,56 @@ import { loadRuntimeConfig } from "./api/runtimeConfig";
 import { completeRedirect } from "./auth/callback";
 import { ActorProvider } from "./auth/ActorProvider";
 import { ThemeProvider } from "./theme/ThemeProvider";
+import { appStyles } from "./shell/appStyles";
 import { boot } from "./shell/boot";
 import { ConfigFailure } from "./shell/ConfigFailure";
-import { installChunkReload } from "./shell/chunkReload";
 import { installThemeStyle } from "./theme/themeStyle";
 import { startAppearance } from "./theme/appearance";
 import { startInstallOffer } from "./driver/installOffer";
 import { App } from "./App.tsx";
 
-installThemeStyle();
-startAppearance();
 startInstallOffer();
 
 const queryClient = officeQueryClient();
 
-installChunkReload();
-
 const root = createRoot(document.getElementById("root")!);
 
-void boot({
-  loadConfig: loadRuntimeConfig,
-  completeRedirect,
-  render: () => {
-    root.render(
-      <StrictMode>
-        <QueryClientProvider client={queryClient}>
-          <BrowserRouter>
-            <ActorProvider>
-              <ThemeProvider>
-                <App />
-              </ThemeProvider>
-            </ActorProvider>
-          </BrowserRouter>
-        </QueryClientProvider>
-      </StrictMode>,
-    );
-  },
-  renderFailure: (retry, busy) => {
-    root.render(
-      <StrictMode>
-        <ConfigFailure onRetry={retry} busy={busy} />
-      </StrictMode>,
-    );
-  },
-  onOnline: (listener) => {
-    window.addEventListener("online", listener);
-    return () => {
-      window.removeEventListener("online", listener);
-    };
-  },
-});
+function start(): void {
+  document.getElementById("slow")?.remove();
+  installThemeStyle();
+  startAppearance();
+  void boot({
+    loadConfig: loadRuntimeConfig,
+    completeRedirect,
+    render: () => {
+      root.render(
+        <StrictMode>
+          <QueryClientProvider client={queryClient}>
+            <BrowserRouter>
+              <ActorProvider>
+                <ThemeProvider>
+                  <App />
+                </ThemeProvider>
+              </ActorProvider>
+            </BrowserRouter>
+          </QueryClientProvider>
+        </StrictMode>,
+      );
+    },
+    renderFailure: (retry, busy) => {
+      root.render(
+        <StrictMode>
+          <ConfigFailure onRetry={retry} busy={busy} />
+        </StrictMode>,
+      );
+    },
+    onOnline: (listener) => {
+      window.addEventListener("online", listener);
+      return () => {
+        window.removeEventListener("online", listener);
+      };
+    },
+  });
+}
+
+void appStyles().then(start);

@@ -34,7 +34,7 @@ import {
 import { markSpareAbsent, savePosition } from "../test/draftStore";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { Chrome } from "../shell/Chrome";
-import { RouteTitle } from "../shell/RouteTitle";
+import { Page } from "../shell/Page";
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
 import { formatTenantDate, formatTenantInstant } from "../time/tenantTime";
@@ -249,9 +249,9 @@ describe("CaptureFlow", () => {
     stubApi(201);
     renderWithActor(
       <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
-        <RouteTitle page="Inspection">
+        <Page name="Inspection">
           <CaptureFlow vehicleId="v1" taskId={null} />
-        </RouteTitle>
+        </Page>
       </ThemeContext>,
     );
     await waitFor(() => expect(document.title).toBe("Inspection, Sandbox Fleet"));
@@ -2563,12 +2563,12 @@ describe("the task gate (TYRE-319)", () => {
     stubApi(201, [rigMotive, coupled], null, [taskListedBeforeCoupling]);
     renderWithActor(
       <ThemeContext value={sandboxTheme}>
-        <RouteTitle page="Inspection">
+        <Page name="Inspection">
           <FreshPageRoutes>
             <Route path="/capture/:vehicleId" element={<CaptureRoute />} />
           </FreshPageRoutes>
           <Where />
-        </RouteTitle>
+        </Page>
       </ThemeContext>,
       {
         capabilities: ["CaptureInspection"],

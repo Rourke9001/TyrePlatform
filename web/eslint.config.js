@@ -69,7 +69,7 @@ const pageTitleBan = {
     `CallExpression[callee.object.name='Object'][callee.property.name='assign'][arguments.0.name='document']`,
   ].join(", "),
   message:
-    "Only src/shell/RouteTitle.tsx writes the page's title. Name the page in routes.tsx, or the record through useRecordTitle.",
+    "Only src/shell/Page.tsx writes the page's title. Name the page in routes.tsx, or the record through useRecordTitle.",
 };
 
 // In flat config a later block's options for a rule replace an earlier block's,
@@ -320,7 +320,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["src/shell/RouteTitle.tsx"],
+    files: ["src/shell/Page.tsx"],
     rules: {
       "no-restricted-syntax": [
         "error",

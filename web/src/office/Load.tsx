@@ -1,6 +1,5 @@
 import {
   hashKey,
-  onlineManager,
   useQuery,
   type QueryKey,
   type UseQueryOptions,
@@ -18,6 +17,7 @@ import {
 } from "react";
 
 import { answerOf, saidAtOnce, unsetSetting, type Answer } from "../api/answerOf";
+import { useSignal } from "../api/useSignal";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { focusBack } from "../ui/focusBack";
@@ -46,9 +46,6 @@ type Body<T> = { quietWhileLoading?: true } & (
 );
 
 const LoadsAround = createContext<readonly string[]>([]);
-
-const watchSignal = (changed: () => void) => onlineManager.subscribe(changed);
-const hasSignal = () => onlineManager.isOnline();
 
 export function Load<T, Q = T>({ of, ...body }: { of: Loadable<T, Q> } & Body<T>) {
   const { what, list, oldIsWrong, ...asked } = of;
@@ -170,7 +167,7 @@ export function Shown<T>({
   useLayoutEffect(() => enter(id, { read: hash, whole, inside }), [enter, id, hash, whole, inside]);
   const speaks = useSyncExternalStore(store.subscribe, () => store.speaks(id));
   const press = useSyncExternalStore(store.subscribe, () => store.presses().get(hash));
-  const signal = useSyncExternalStore(watchSignal, hasSignal);
+  const signal = useSignal();
 
   const failure = useLastFailure(hash, read, press);
   const answer = failure === null ? null : answerOf(failure);

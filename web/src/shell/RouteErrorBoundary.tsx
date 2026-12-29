@@ -3,6 +3,7 @@ import { Component, createRef, type ReactNode } from "react";
 import { useLocation, useMatch } from "react-router";
 
 import { bounded } from "../api/deadline";
+import { useSignal } from "../api/useSignal";
 import { useActor } from "../auth/actorContext";
 import { refetchLoadedCaptureContexts } from "../capture/captureContext";
 import { ErrorDiscard } from "../capture/ErrorDiscard";
@@ -10,12 +11,15 @@ import { useStorageFaults, type StorageFaults } from "../capture/storageFaults";
 import { refreshDriverHome } from "../driver/driver.data";
 import { Button } from "../ui/Button";
 import { focusRegion } from "../ui/focusRegion";
+import { mayReloadNow } from "./chunkReload";
+import { NoPageCode, notShown } from "./pageCode";
 import "./shell.css";
 
 interface BoundaryProps {
   resetKey: string;
   route: "capture" | "home" | "lazy";
   storage: StorageFaults;
+  signal: boolean;
   refresh: () => Promise<void>;
   reload: () => void;
   children: ReactNode;
@@ -23,6 +27,7 @@ interface BoundaryProps {
 
 interface BoundaryState {
   failed: boolean;
+  codeMissing: boolean;
   resetKey: string;
   retries: number;
   busy: boolean;
@@ -38,13 +43,14 @@ function readingsLine(storage: StorageFaults): string | null {
 class Boundary extends Component<BoundaryProps, BoundaryState> {
   state: BoundaryState = {
     failed: false,
+    codeMissing: false,
     resetKey: this.props.resetKey,
     retries: 0,
     busy: false,
   };
 
-  static getDerivedStateFromError(): Partial<BoundaryState> {
-    return { failed: true };
+  static getDerivedStateFromError(error: unknown): Partial<BoundaryState> {
+    return { failed: true, codeMissing: error instanceof NoPageCode };
   }
 
   static getDerivedStateFromProps(
@@ -61,6 +67,11 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
   private readonly frame = createRef<HTMLDivElement>();
 
   private refocus: HTMLElement | null = null;
+
+  componentDidCatch(error: unknown): void {
+    if (!(error instanceof NoPageCode) || error.afterTheLimit || !this.props.signal) return;
+    if (mayReloadNow()) this.props.reload();
+  }
 
   componentDidUpdate(): void {
     const main = this.refocus;
@@ -81,7 +92,8 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
 
   private readonly retry = (): void => {
     if (this.props.route === "lazy") {
-      this.props.reload();
+      if (this.props.signal) this.props.reload();
+      else if (!this.state.codeMissing) this.recover(0);
       return;
     }
     if (this.state.retries === 0) {
@@ -103,14 +115,15 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
 
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
-    const { route, storage } = this.props;
+    const { route, storage, signal } = this.props;
+    const { codeMissing } = this.state;
     const escalated = route !== "lazy" && this.state.retries > 0;
     const readings = route === "capture" ? readingsLine(storage) : null;
     return (
       <div ref={this.frame} className="route-error">
         <div className="route-error__words" role="alert">
           <p className="route-error__lead">
-            {escalated ? "This page still cannot be shown." : "This page could not be shown."}
+            {notShown({ noSignal: codeMissing && !signal, still: escalated })}
           </p>
           {escalated && <p>Try again fetches a fresh copy first. Find signal if you can.</p>}
           {readings !== null && <p>{readings}</p>}
@@ -143,13 +156,21 @@ export function RouteErrorBoundary({
   const route = onCapture ? "capture" : onDriverHome ? "home" : "lazy";
   const storage = useStorageFaults();
   const client = useQueryClient();
+  const signal = useSignal();
   const timeZone = useActor()?.timezone ?? "UTC";
   const refresh = () =>
     route === "capture"
       ? refetchLoadedCaptureContexts(client, timeZone)
       : refreshDriverHome(client);
   return (
-    <Boundary resetKey={key} route={route} storage={storage} refresh={refresh} reload={reload}>
+    <Boundary
+      resetKey={key}
+      route={route}
+      storage={storage}
+      signal={signal}
+      refresh={refresh}
+      reload={reload}
+    >
       {children}
     </Boundary>
   );

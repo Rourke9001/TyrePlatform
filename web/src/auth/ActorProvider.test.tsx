@@ -66,8 +66,9 @@ describe("ActorProvider failure", () => {
 
   it("does not retry an unavailable sign-in", async () => {
     fetchMeMock.mockRejectedValue(new ApiError(503, "x", "auth_unavailable"));
-    mount();
-    expect(await screen.findByText("failure: unavailable")).toBeInTheDocument();
+    const { client } = mount();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(screen.getByText("failure: null")).toBeInTheDocument();
     expect(fetchMeMock).toHaveBeenCalledTimes(1);
   });
 
