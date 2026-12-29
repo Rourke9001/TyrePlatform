@@ -5,6 +5,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { DriverPicker } from "./DriverPicker";
 import type { Driver } from "../../api/trips";
+import { PageReads } from "../../office/PageReads";
 import { requestedUrl, respond, testQueryClient } from "../../test/fixtures";
 
 function driver(overrides: Partial<Driver> & { userId: string }): Driver {
@@ -14,13 +15,15 @@ function driver(overrides: Partial<Driver> & { userId: string }): Driver {
 function renderPicker(onChange = vi.fn()) {
   render(
     <QueryClientProvider client={testQueryClient()}>
-      <DriverPicker
-        id="pick"
-        label="Driver"
-        value=""
-        onChange={onChange}
-        placeholder="Nobody yet"
-      />
+      <PageReads>
+        <DriverPicker
+          id="pick"
+          label="Driver"
+          value=""
+          onChange={onChange}
+          placeholder="Nobody yet"
+        />
+      </PageReads>
     </QueryClientProvider>,
   );
   return onChange;
@@ -68,15 +71,13 @@ describe("the driver picker", () => {
     expect(onChange).toHaveBeenCalledWith("d1");
   });
 
-  it("speaks a load failure with a Retry that reads the list again", async () => {
+  it("speaks a load failure with a button that reads the list again", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(500, { code: "boom", message: "down" }));
     renderPicker();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The driver list could not be loaded.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the drivers.");
     vi.mocked(fetch).mockResolvedValueOnce(respond(200, [driver({ userId: "d1" })]));
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("option", { name: "Sandbox Driver" });
   });
 });

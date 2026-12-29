@@ -1,76 +1,80 @@
-import { useQuery } from "@tanstack/react-query";
-
-import { fetchUnitTasks } from "../../api/tasks";
+import type { UnitTask } from "../../api/tasks";
+import type { Driver } from "../../api/trips";
 import { useCan } from "../../auth/actorContext";
+import { Load } from "../../office/Load";
+import { openInspections, theDrivers } from "../../office/reads";
 import { useTenantDate } from "../../time/tenantTime";
-import { Banner } from "../../ui/Banner";
-import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { EmptyState } from "../../ui/EmptyState";
 import { TableScroll } from "../../ui/DataTable";
 import { NominateControl } from "./NominateControl";
-import { unitTasksKey } from "./queryKeys";
 import { taskDriverLabel, taskStatusLabel } from "./vocabulary";
 
+const takesANominee = (task: UnitTask) => task.responsibleVia !== "TRIP";
+
 export function UnitTaskList({ unitId }: { unitId: string }) {
-  const asDate = useTenantDate();
   const canAssign = useCan("ManageAssignments");
-  const tasks = useQuery({
-    queryKey: unitTasksKey(unitId),
-    queryFn: () => fetchUnitTasks(unitId),
-  });
 
   return (
     <Card title="Open inspections" padding="md">
-      {tasks.isPending && <p className="unit-note">Loading…</p>}
-
-      {tasks.isError && (
-        <Banner
-          tone="critical"
-          title="The open inspections could not be loaded."
-          action={
-            <Button variant="primary" onClick={() => void tasks.refetch()}>
-              Retry
-            </Button>
-          }
-        />
-      )}
-
-      {tasks.isSuccess &&
-        (tasks.data.length === 0 ? (
-          <EmptyState kind="nothing to do" className="unit-empty" title="No open inspections." />
-        ) : (
-          <TableScroll label="Open inspections table">
-            <table className="unit-table">
-              <thead>
-                <tr>
-                  <th scope="col">Driver</th>
-                  <th scope="col">Due</th>
-                  <th scope="col">Status</th>
-                  {canAssign && <th scope="col">Nominate</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {tasks.data.map((t) => (
-                  <tr key={t.id}>
-                    <th scope="row">
-                      {taskDriverLabel(t.responsibleDisplayName, t.responsibleVia)}
-                    </th>
-                    <td>{asDate(t.dueAt)}</td>
-                    <td>{taskStatusLabel(t.escalated, t.overdue)}</td>
-                    {canAssign && (
-                      <td>
-                        {t.responsibleVia !== "TRIP" && (
-                          <NominateControl taskId={t.id} unitId={unitId} />
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
-        ))}
+      <Load of={openInspections(unitId)}>
+        {(tasks) =>
+          tasks.length === 0 ? (
+            <EmptyState kind="nothing to do" className="unit-empty" title="No open inspections." />
+          ) : canAssign && tasks.some(takesANominee) ? (
+            <div className="tr-stack">
+              <Load of={theDrivers()} beside>
+                {(drivers) => <TaskTable unitId={unitId} tasks={tasks} drivers={drivers} />}
+              </Load>
+            </div>
+          ) : (
+            <TaskTable unitId={unitId} tasks={tasks} drivers={null} />
+          )
+        }
+      </Load>
     </Card>
+  );
+}
+
+function TaskTable({
+  unitId,
+  tasks,
+  drivers,
+}: {
+  unitId: string;
+  tasks: UnitTask[];
+  drivers: Driver[] | null;
+}) {
+  const asDate = useTenantDate();
+  const canAssign = useCan("ManageAssignments");
+  return (
+    <TableScroll label="Open inspections table">
+      <table className="unit-table">
+        <thead>
+          <tr>
+            <th scope="col">Driver</th>
+            <th scope="col">Due</th>
+            <th scope="col">Status</th>
+            {canAssign && <th scope="col">Nominate</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {tasks.map((t) => (
+            <tr key={t.id}>
+              <th scope="row">{taskDriverLabel(t.responsibleDisplayName, t.responsibleVia)}</th>
+              <td>{asDate(t.dueAt)}</td>
+              <td>{taskStatusLabel(t.escalated, t.overdue)}</td>
+              {canAssign && (
+                <td>
+                  {drivers !== null && takesANominee(t) && (
+                    <NominateControl taskId={t.id} unitId={unitId} drivers={drivers} />
+                  )}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </TableScroll>
   );
 }

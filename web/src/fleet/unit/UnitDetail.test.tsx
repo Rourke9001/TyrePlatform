@@ -12,6 +12,7 @@ import type { Rig } from "../../api/combinations";
 import type { LastReading, Unit } from "../../api/units";
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, UnitInspectionPage } from "../../api/inspections";
+import { PageReads } from "../../office/PageReads";
 import { forceNarrow } from "../../test/media";
 import { TEST_TENANT, withTitle } from "../../test/routeTitle";
 import { expectNoLegalClaim } from "../../test/spoken";
@@ -147,7 +148,9 @@ function renderScreen(
     ...render(
       <ActorContext.Provider value={signedInAs({ capabilities })}>
         <QueryClientProvider client={client}>
-          <MemoryRouter>{withTitle("Unit", <UnitDetail unitId="u9" />)}</MemoryRouter>
+          <PageReads>
+            <MemoryRouter>{withTitle("Unit", <UnitDetail unitId="u9" />)}</MemoryRouter>
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>,
     ),
@@ -255,7 +258,7 @@ describe("the unit screen", () => {
   it("says the unit did not load rather than rendering an empty screen", async () => {
     vi.mocked(fetch).mockResolvedValue(respond(500, {}));
     renderScreen();
-    expect((await screen.findByRole("alert")).textContent).toContain("Unit didn't load");
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load this truck.");
   });
 
   it("shows a reader Open inspections but not the schedule form", async () => {
@@ -560,7 +563,7 @@ describe("the unit screen", () => {
     expect(await screen.findByRole("button", { name: "Position POS2: TY100" })).toBeTruthy();
   });
 
-  it("says the condition could not be loaded, and retries", async () => {
+  it("says that the colours could not be loaded, and tries again", async () => {
     let failing = true;
     stubFetch([], {
       exceptions: () =>
@@ -569,9 +572,9 @@ describe("the unit screen", () => {
     const user = userEvent.setup();
     renderScreen(["ViewFleet"]);
 
-    expect(await screen.findByText("Condition could not be loaded.")).toBeTruthy();
+    expect(await screen.findByText("We could not check its colours.")).toBeInTheDocument();
     failing = false;
-    await user.click(screen.getByRole("button", { name: "Retry the condition" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(
       await screen.findByRole("button", {
         name: "Position POS2: TY100, Not read",
@@ -603,7 +606,7 @@ describe("the unit screen", () => {
     });
   });
 
-  it("keeps the condition on the plan when it cannot be read again, and says it may be old", async () => {
+  it("takes the colours off the plan when they cannot be read again, and says so", async () => {
     let failing = false;
     const row = exceptionRow({
       subjectId: "t1",
@@ -628,14 +631,10 @@ describe("the unit screen", () => {
       focusManager.setFocused(true);
     });
 
-    expect(
-      await screen.findByText("Could not refresh the condition. It may be out of date."),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Position POS2: TY100, Critical" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry the condition" })).toBeInTheDocument();
-    expect(screen.queryByText("Condition could not be loaded.")).toBeNull();
+    expect(await screen.findByText("We could not check its colours.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Position POS2: TY100" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Critical/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     act(() => {
       focusManager.setFocused(undefined);
     });
@@ -659,17 +658,19 @@ describe("the unit screen", () => {
       return { user, box, unitReads };
     }
 
-    it("keeps the page and what was typed, says so, and reads it again on Retry", async () => {
+    it("keeps the page and what was typed, says so, and reads it again on Check again", async () => {
       const { user, box, unitReads } = await typeThenRefresh(respond(500, {}));
 
-      expect(await screen.findByRole("alert")).toHaveTextContent("This unit couldn't be refreshed");
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        /^We could not check this truck\.The server could not be reached\. What you see was read at \d\d:\d\d\./,
+      );
       expect(screen.getByRole("heading", { name: "HORSE-1" })).toBeInTheDocument();
       await waitFor(() => expect(document.title).toBe(`Unit HORSE-1, ${TEST_TENANT}`));
       expect(box).toBeInTheDocument();
       expect(box).toHaveValue("Bull bar");
 
       unitReads.mockReturnValue(respond(200, UNIT));
-      await user.click(screen.getByRole("button", { name: "Retry" }));
+      await user.click(screen.getByRole("button", { name: "Check again" }));
       await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
       expect(screen.getByRole("heading", { name: "HORSE-1" })).toHaveFocus();
       expect(box).toHaveValue("Bull bar");
@@ -679,7 +680,7 @@ describe("the unit screen", () => {
       const { user, box, unitReads } = await typeThenRefresh(respond(500, {}));
       let land!: (answer: Response) => void;
       unitReads.mockReturnValue(new Promise<Response>((resolve) => (land = resolve)));
-      await user.click(await screen.findByRole("button", { name: "Retry" }));
+      await user.click(await screen.findByRole("button", { name: "Check again" }));
       await user.type(box, " fitted");
       land(respond(200, UNIT));
 
@@ -688,10 +689,19 @@ describe("the unit screen", () => {
       expect(box).toHaveValue("Bull bar fitted");
     });
 
-    it.each([403, 404])("shows nothing of a unit that is refused with %d", async (status) => {
+    it.each([
+      [403, "You are not allowed to see this truck. Ask a controller if you need it."],
+      [
+        404,
+        "We could not find this truck. It may have been removed, or it may be outside your depots.",
+      ],
+    ])("shows nothing of a unit that is refused with %d", async (status, words) => {
       await typeThenRefresh(respond(status, { code: "not_found" }));
 
-      expect(await screen.findByRole("alert")).toHaveTextContent("Unit didn't load");
+      const [lead, rest] = words.split(/(?<=\.) (?=Ask|It may)/);
+      expect(await screen.findByRole("heading", { level: 1, name: lead })).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(rest);
+      expect(screen.getByRole("link", { name: "Back to Units" })).toHaveAttribute("href", "/fleet");
       expect(screen.queryByRole("heading", { name: "HORSE-1" })).toBeNull();
       await waitFor(() => expect(document.title).toBe(`Unit, ${TEST_TENANT}`));
     });

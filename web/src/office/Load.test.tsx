@@ -6,12 +6,13 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiGet, ApiError } from "../api/client";
+import { askOnce } from "../api/answerOf";
 import { TimedOut } from "../api/deadline";
 import { officeQueryClient } from "../api/queryClient";
 import { allowFreshTokenAgain } from "../api/token";
 import { fakeServer, held, ok, refuse, type Answer } from "../test/fakeServer";
 import { renderWithActor } from "../test/fixtures";
-import { withoutSignal } from "../test/withoutSignal";
+import { offTheNetwork, withoutSignal } from "../test/withoutSignal";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { PageHeader } from "../ui/PageHeader";
@@ -207,10 +208,11 @@ describe.each([
       expect(server.sent(COLOURS)).toHaveLength(1);
     });
 
-    it("no signal is said at once, whole and beside, and fills in by itself", async () => {
-      const server = fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }), [TRIP]: ok("to Durban") });
+    it("no signal is said after the first request, whole and beside, and fills in by itself", async () => {
+      const again = held();
+      fakeServer({ [TRUCK]: again.answer, [TRIP]: ok("to Durban") });
       const { turnTo } = show(<p>another page</p>);
-      await withoutSignal(async () => {
+      await offTheNetwork(async () => {
         turnTo(
           <>
             {truckPage()}
@@ -223,11 +225,43 @@ describe.each([
         expect(screen.getByText("We will load this truck when it is back.")).toBeVisible();
         expect(screen.getByText("We will load its trip when it is back.")).toBeVisible();
         expect(screen.queryByRole("button")).toBeNull();
-        expect(server.sent(TRUCK)).toHaveLength(0);
       });
-      expect(await screen.findByRole("heading", { name: "SBX-H01" })).toBeVisible();
+      expect(await screen.findByText("Loading this truck…")).toBeVisible();
       expect(await screen.findByText("to Durban")).toBeVisible();
       expect(screen.queryByRole("alert")).toBeNull();
+      again.settle(ok({ name: "SBX-H01" }));
+      expect(await screen.findByRole("heading", { name: "SBX-H01" })).toBeVisible();
+    });
+
+    it("a slow read without signal says so, and fills in by itself too", async () => {
+      const again = held();
+      fakeServer({ [TRIP]: again.answer });
+      const { turnTo } = show(<p>another page</p>);
+      await offTheNetwork(async () => {
+        turnTo(part({ ...trip, retry: askOnce }));
+        expect(await screen.findByText("You have no signal.")).toBeVisible();
+      });
+      expect(await screen.findByText("Loading its trip…")).toBeVisible();
+      again.settle(ok("to Durban"));
+      expect(await screen.findByText("to Durban")).toBeVisible();
+    });
+
+    it("shows what the server sends when the browser is wrong about the signal", async () => {
+      fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }), [TRIP]: ourFault });
+      const { turnTo } = show(<p>another page</p>);
+      await withoutSignal(async () => {
+        turnTo(truckPage(part(trip)));
+        expect(await screen.findByRole("heading", { name: "SBX-H01" })).toBeVisible();
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent(
+          "We could not load its trip.Something went wrong on our side.",
+        );
+        const button = screen.getByRole("button", { name: "Try again" });
+        await userEvent.click(button);
+        expect(await screen.findByText("We still could not load its trip.")).toBeVisible();
+        expect(button).not.toHaveAttribute("aria-busy");
+        expect(button).toHaveFocus();
+      });
     });
 
     it("a try cut off after its ten seconds is said then, and a later try fills the page in", async () => {
@@ -479,7 +513,7 @@ describe.each([
       fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }) });
       const { client } = show(truckPage());
       await screen.findByRole("heading", { name: "SBX-H01" });
-      await withoutSignal(async () => {
+      await offTheNetwork(async () => {
         expect(screen.queryByRole("alert")).toBeNull();
         vi.setSystemTime(NOW);
         act(() => void client.invalidateQueries());

@@ -1,10 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { scheduleTask, type NewTask } from "../../api/tasks";
-import { fetchUnitTrip } from "../../api/trips";
+import type { UnitTrip } from "../../api/trips";
 import type { Unit } from "../../api/units";
 import { refusalMessage, type RefusalWording } from "../../api/refusal";
+import { Load } from "../../office/Load";
+import { itsTrip } from "../../office/reads";
 import { useTenantDate } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -12,7 +13,7 @@ import { Field } from "../../ui/Field";
 import { TextInput } from "../../ui/TextInput";
 import { useFormMutation } from "../useFormMutation";
 import { DriverPicker } from "./DriverPicker";
-import { tripBlockersPrefix, unitTasksKey, unitTripKey } from "./queryKeys";
+import { tripBlockersPrefix, unitTasksKey } from "./queryKeys";
 
 const SCHEDULE_WORDING: RefusalWording = {
   speakable: ["TY018", "TY012"],
@@ -21,15 +22,9 @@ const SCHEDULE_WORDING: RefusalWording = {
 };
 
 export function ScheduleInspectionForm({ unit }: { unit: Unit }) {
-  const trip = useQuery({
-    queryKey: unitTripKey(unit.id),
-    queryFn: () => fetchUnitTrip(unit.id),
-  });
-
   const [nomineeId, setNomineeId] = useState("");
   const [dueOn, setDueOn] = useState("");
   const tenantDate = useTenantDate();
-  const covered = trip.data?.trip ?? null;
 
   const schedule = useFormMutation({
     mutate: (body: NewTask) => scheduleTask(unit.id, body),
@@ -40,10 +35,10 @@ export function ScheduleInspectionForm({ unit }: { unit: Unit }) {
     },
   });
 
-  function submit(e: FormEvent) {
+  function submit(e: FormEvent, holder: UnitTrip | null) {
     e.preventDefault();
     const body: NewTask = {};
-    if (covered === null && nomineeId !== "") {
+    if (holder !== null && holder.trip === null && nomineeId !== "") {
       body.nomineeUserId = nomineeId;
     }
     if (dueOn.trim() !== "") {
@@ -54,42 +49,42 @@ export function ScheduleInspectionForm({ unit }: { unit: Unit }) {
 
   return (
     <Card title="Schedule an inspection" padding="md">
-      {trip.isError && (
-        <>
-          <p role="alert">Who holds this unit could not be loaded.</p>
-          <Button onClick={() => void trip.refetch()}>Retry</Button>
-        </>
-      )}
-      <form className="unit-form" onSubmit={submit}>
-        {covered !== null && (
-          <p className="unit-hint">
-            This inspection goes to {covered.driver.displayName}, on the trip with{" "}
-            {covered.motive.fleetNumber}.
-          </p>
-        )}
-        {trip.isSuccess && covered === null && (
-          <DriverPicker
-            id="taskDriver"
-            label="Driver"
-            value={nomineeId}
-            onChange={setNomineeId}
-            placeholder="Nobody yet"
-          />
-        )}
+      <div className="tr-stack">
+        <Load of={itsTrip(unit.id)} beside>
+          {(holder) => (
+            <form className="unit-form" onSubmit={(e) => submit(e, holder)}>
+              {holder !== null &&
+                (holder.trip !== null ? (
+                  <p className="unit-hint">
+                    This inspection goes to {holder.trip.driver.displayName}, on the trip with{" "}
+                    {holder.trip.motive.fleetNumber}.
+                  </p>
+                ) : (
+                  <DriverPicker
+                    id="taskDriver"
+                    label="Driver"
+                    value={nomineeId}
+                    onChange={setNomineeId}
+                    placeholder="Nobody yet"
+                  />
+                ))}
 
-        <Field label="Due" hint="Leave empty for today.">
-          <TextInput
-            id="taskDueOn"
-            type="date"
-            value={dueOn}
-            onChange={(e) => setDueOn(e.target.value)}
-          />
-        </Field>
+              <Field label="Due" hint="Leave empty for today.">
+                <TextInput
+                  id="taskDueOn"
+                  type="date"
+                  value={dueOn}
+                  onChange={(e) => setDueOn(e.target.value)}
+                />
+              </Field>
 
-        <Button variant="primary" type="submit" disabled={schedule.isPending}>
-          {schedule.isPending ? "Scheduling…" : "Schedule inspection"}
-        </Button>
-      </form>
+              <Button variant="primary" type="submit" disabled={schedule.isPending}>
+                {schedule.isPending ? "Scheduling…" : "Schedule inspection"}
+              </Button>
+            </form>
+          )}
+        </Load>
+      </div>
 
       {schedule.isSuccess &&
         schedule.result &&

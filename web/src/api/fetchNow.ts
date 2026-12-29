@@ -1,4 +1,4 @@
-import type { QueryClient, QueryExecuteOptions } from "@tanstack/react-query";
+import type { QueryClient, QueryExecuteOptions, QueryKey } from "@tanstack/react-query";
 
 export function fetchNow<T>(client: QueryClient, options: QueryExecuteOptions<T>): Promise<void> {
   const { queryKey } = options;
@@ -9,4 +9,10 @@ export function fetchNow<T>(client: QueryClient, options: QueryExecuteOptions<T>
   );
   if (client.getQueryState(queryKey)?.fetchStatus === "paused") return Promise.resolve();
   return settled;
+}
+
+export function askNow(client: QueryClient, queryKey: QueryKey): Promise<void> {
+  const one = { queryKey, exact: true };
+  void client.cancelQueries(one, { silent: true });
+  return client.refetchQueries(one);
 }

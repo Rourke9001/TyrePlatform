@@ -50,6 +50,7 @@ interface TodayProps {
 }
 
 function Today({ tasks, trip, held, hint }: TodayProps) {
+  const dayIsKnown = useActor() !== null;
   const view = homeView(tasks ?? undefined, trip ?? undefined);
   const reading = held === "reading";
   const carry = !reading && held !== null && mayCarry(held, stampSubject()) ? held : null;
@@ -100,7 +101,7 @@ function Today({ tasks, trip, held, hint }: TodayProps) {
               ));
             })}
           </ul>
-          {view.nothingDue && <p className="driver-home__empty">Nothing due.</p>}
+          {view.nothingDue && dayIsKnown && <p className="driver-home__empty">Nothing due.</p>}
         </Card>
       )}
 
@@ -132,14 +133,17 @@ export function DriverHome() {
   const signal = useSignal();
   const heading = useRef<HTMLHeadingElement>(null);
   const lastShownAt = useLastShownAt();
-  const zone = actor?.timezone ?? "UTC";
 
   return (
     <section className="tr-stack driver-home" aria-labelledby="today-heading">
       <div>
-        <p className="driver-home__eyebrow">{formatTenantDayLong(lastShownAt, zone)}</p>
+        <p className="driver-home__eyebrow">
+          {actor === null ? "\u00a0" : formatTenantDayLong(lastShownAt, actor.timezone)}
+        </p>
         <h1 id="today-heading" ref={heading} tabIndex={-1} className="driver-home__title">
-          {greeting(tenantHour(lastShownAt, zone), actor?.displayName)}
+          {actor === null
+            ? "My inspections"
+            : greeting(tenantHour(lastShownAt, actor.timezone), actor.displayName)}
         </h1>
       </div>
       <Load of={myTripQuery()} beside>

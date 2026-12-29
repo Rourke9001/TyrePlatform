@@ -36,7 +36,9 @@ import type { CaptureContext } from "../capture/captureContext";
 import type { HistoryEntryOf, Tyre, TyreHistoryEntry, TyreHistoryRecord } from "../api/tyres";
 
 export function testQueryClient(): QueryClient {
-  return new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+  return new QueryClient({
+    defaultOptions: { queries: { networkMode: "offlineFirst", retry: false, retryDelay: 0 } },
+  });
 }
 
 export function me(overrides: Partial<Me> = {}): Me {

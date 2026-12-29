@@ -1,7 +1,7 @@
-import { onlineManager } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 
 import { testQueryClient } from "../test/fixtures";
+import { withoutSignal } from "../test/withoutSignal";
 import { fetchNow } from "./fetchNow";
 import { officeQueryClient } from "./queryClient";
 
@@ -53,18 +53,17 @@ describe("fetchNow", () => {
     expect(queryFn).toHaveBeenCalledTimes(1);
   });
 
-  it("does not wait on a fetch that pauses offline", async () => {
+  it("does not wait on a read that is already waiting for signal", async () => {
     const client = testQueryClient();
     client.setQueryData(["k"], "copy");
-    onlineManager.setOnline(false);
-    try {
-      await expect(
-        fetchNow(client, { queryKey: ["k"], queryFn: () => Promise.resolve("fresh") }),
-      ).resolves.toBeUndefined();
-      expect(client.getQueryState(["k"])?.fetchStatus).toBe("paused");
+    const queryFn = () => Promise.reject<string>(new TypeError("Failed to fetch"));
+    await withoutSignal(async () => {
+      const waiting = client.query({ queryKey: ["k"], queryFn, retry: 1 });
+      waiting.catch(() => undefined);
+      await vi.waitFor(() => expect(client.getQueryState(["k"])?.fetchStatus).toBe("paused"));
+
+      await expect(fetchNow(client, { queryKey: ["k"], queryFn })).resolves.toBeUndefined();
       expect(client.getQueryData(["k"])).toBe("copy");
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    });
   });
 });

@@ -68,18 +68,71 @@ describe("officeQueryClient", () => {
     expect(myTripQuery().gcTime).toBe(300_000);
   });
 
-  it("waits for a signal when the browser starts without one, and sends nothing", async () => {
+  it("asks once when the browser starts without a signal, and waits for it only after that", async () => {
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    const api = vi.fn(() => Promise.resolve(respond(200, ["SBX-H01"])));
+    const api = vi.fn(() => Promise.reject<Response>(new TypeError("Failed to fetch")));
     vi.stubGlobal("fetch", api);
     const client = mount();
 
-    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
-    expect(client.getQueryState(["trucks"])?.fetchStatus).toBe("paused");
-    expect(api).not.toHaveBeenCalled();
+    await waitFor(() => expect(client.getQueryState(["trucks"])?.fetchStatus).toBe("paused"));
+    expect(api).toHaveBeenCalledTimes(1);
 
+    api.mockResolvedValue(respond(200, ["SBX-H01"]));
     act(() => onlineManager.setOnline(true));
     expect(await screen.findByText("SBX-H01")).toBeInTheDocument();
+  });
+
+  it("reads all the same when the browser is wrong about the signal", async () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(respond(200, ["SBX-H01"]))),
+    );
+    mount();
+    expect(await screen.findByText("SBX-H01")).toBeInTheDocument();
+    expect(onlineManager.isOnline()).toBe(false);
+  });
+
+  describe("a request that is lost while the browser is wrong about the signal", () => {
+    async function lostOnce(whenAsked: () => Promise<Response>) {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      const api = vi
+        .fn<(input: string) => Promise<Response>>()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockImplementation((input) =>
+          input === "/config.json" ? whenAsked() : Promise.resolve(respond(200, ["SBX-H01"])),
+        );
+      vi.stubGlobal("fetch", api);
+      const client = mount();
+      await waitFor(() => expect(client.getQueryState(["trucks"])?.fetchStatus).toBe("paused"));
+      return api;
+    }
+    const answers = () => Promise.resolve(respond(200, {}));
+
+    it("comes by itself within ten seconds", async () => {
+      await lostOnce(answers);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(await screen.findByText("SBX-H01")).toBeInTheDocument();
+    });
+
+    it("comes at once when the person comes back to the window", async () => {
+      const api = await lostOnce(answers);
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(api).toHaveBeenCalledTimes(1);
+      visibility.mockReturnValue("visible");
+      act(() => void window.dispatchEvent(new Event("visibilitychange")));
+      expect(await screen.findByText("SBX-H01")).toBeInTheDocument();
+    });
+
+    it("waits, and asks for the rows no more, while nothing answers", async () => {
+      const api = await lostOnce(() => Promise.reject(new TypeError("Failed to fetch")));
+      await act(() => vi.advanceTimersByTimeAsync(35_000));
+      expect(api.mock.calls.filter(([input]) => input !== "/config.json")).toHaveLength(1);
+      expect(api.mock.calls.filter(([input]) => input === "/config.json")).toHaveLength(3);
+      expect(screen.getByText("no rows")).toBeInTheDocument();
+    });
   });
 });
 

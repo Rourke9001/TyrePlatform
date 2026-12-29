@@ -1,7 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 
-import { fetchRigs } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
 import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
@@ -12,6 +11,7 @@ import {
   type Unit,
   type UnitPosition,
 } from "../../api/units";
+import { theRigs } from "../../office/reads";
 import { useTenantToday } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -26,7 +26,7 @@ import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { useFormMutation } from "../useFormMutation";
 import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
-import { fitmentRefreshKeys, rigsKey, unitKey } from "./queryKeys";
+import { fitmentRefreshKeys, unitKey } from "./queryKeys";
 
 const ROTATE_WORDING: RefusalWording = {
   speakable: ["TY009", "TY012", "TY014", "TY040"],
@@ -58,7 +58,7 @@ export function RotateForm({ unit }: { unit: Unit }) {
   const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
 
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
+  const rigs = useQuery(theRigs());
   const openRig = (rigs.data ?? []).find(
     (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.id),
   );

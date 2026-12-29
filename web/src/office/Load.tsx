@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from "react";
 
-import { answerOf, saidAtOnce, unsetSetting, type Answer } from "../api/answerOf";
+import { answerOf, failureSoFar, unreached, unsetSetting, type Answer } from "../api/answerOf";
 import { useSignal } from "../api/useSignal";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -86,13 +86,17 @@ function useLastFailure(
   hash: string,
   read: UseQueryResult<unknown>,
   press: Press | undefined,
+  signal: boolean,
 ): Error | null {
-  const { failureReason, dataUpdatedAt } = read;
-  const error = saidAtOnce(failureReason) ? failureReason : read.error;
+  const { dataUpdatedAt } = read;
+  const error = failureSoFar(read);
   const [last, setLast] = useState<Failure | null>(null);
   const sameRead = last?.hash === hash && last.dataUpdatedAt === dataUpdatedAt;
   if (error !== null) {
-    if (!sameRead || last.error !== error) setLast({ hash, dataUpdatedAt, error });
+    const waitsForSignal = !signal && unreached(error);
+    if (!waitsForSignal && (!sameRead || last.error !== error)) {
+      setLast({ hash, dataUpdatedAt, error });
+    }
     return error;
   }
   const unanswered =
@@ -169,11 +173,11 @@ export function Shown<T>({
   const press = useSyncExternalStore(store.subscribe, () => store.presses().get(hash));
   const signal = useSignal();
 
-  const failure = useLastFailure(hash, read, press);
+  const failure = useLastFailure(hash, read, press, signal);
   const answer = failure === null ? null : answerOf(failure);
   const barred = answer === "refused" || (answer === "missing" && list !== undefined);
   const inHand = barred || (oldIsWrong && failure !== null) ? undefined : read.data;
-  const trouble = troubleOf(answer, barred, read.fetchStatus === "paused" && !signal);
+  const trouble = troubleOf(answer, barred, !signal && unreached(failure));
   const says = unsetSetting(failure);
 
   const kind = inHand === undefined ? null : toCheck(trouble);

@@ -16,6 +16,7 @@ import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { UnitInspection } from "../../api/inspections";
 import type { LastReading, Unit, UnitPosition } from "../../api/units";
+import { PageReads } from "../../office/PageReads";
 import {
   inspectionReading,
   lastReading,
@@ -269,7 +270,9 @@ describe("a position panel", () => {
     const tree = (position: UnitPosition) => (
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel unit={u} position={position} />
+          <PageReads>
+            <PositionPanel unit={u} position={position} />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>
     );
@@ -377,7 +380,9 @@ describe("a position panel", () => {
     const tree = (position: UnitPosition) => (
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel unit={u} position={position} />
+          <PageReads>
+            <PositionPanel unit={u} position={position} />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>
     );
@@ -418,10 +423,12 @@ describe("a position panel", () => {
     render(
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel
-            unit={unit({ hasOdometer: false, positions: [position] })}
-            position={position}
-          />
+          <PageReads>
+            <PositionPanel
+              unit={unit({ hasOdometer: false, positions: [position] })}
+              position={position}
+            />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>,
     );
@@ -454,15 +461,17 @@ describe("a position panel", () => {
     const tree = (client: QueryClient, position: UnitPosition) => (
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel
-            unit={unit({
-              id: "u9",
-              hasOdometer: false,
-              removalReasons: ["Worn out"],
-              positions: [position],
-            })}
-            position={position}
-          />
+          <PageReads>
+            <PositionPanel
+              unit={unit({
+                id: "u9",
+                hasOdometer: false,
+                removalReasons: ["Worn out"],
+                positions: [position],
+              })}
+              position={position}
+            />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>
     );
@@ -577,19 +586,17 @@ describe("a position panel", () => {
     ).toEqual(["Choose…", "TY2", "TY10"]);
   });
 
-  it("says the stock read is loading, and offers a retry when it failed", async () => {
+  it("says that the stock is loading, and offers Try again when it failed", async () => {
     vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
     const { unmount } = renderPanel(unitPosition({ id: "p1" }));
-    const picker = await screen.findByRole("combobox", { name: "Tyre" });
-    expect(within(picker).getByRole("option", { name: "Loading…" }).hasAttribute("disabled")).toBe(
-      true,
-    );
+    expect(await screen.findByText("Loading the tyres in stock…")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Tyre" })).toBeNull();
     unmount();
 
     vi.mocked(fetch).mockResolvedValue(respond(500, { code: "internal", message: "boom" }));
     renderPanel(unitPosition({ id: "p1" }));
-    expect(await screen.findByRole("heading", { name: "Tyres didn't load" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(await screen.findByText("We could not load the tyres in stock.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("drops the fit's confirmation once another fitment holds the position", async () => {
@@ -601,7 +608,9 @@ describe("a position panel", () => {
     const tree = (position: UnitPosition) => (
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel unit={u} position={position} />
+          <PageReads>
+            <PositionPanel unit={u} position={position} />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>
     );

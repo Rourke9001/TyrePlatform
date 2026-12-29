@@ -21,7 +21,7 @@ import { captureContextsOf } from "./captureContext";
 import { onInspectionSent } from "./outbox";
 import type { SubmitPayload } from "./payload";
 
-function readAgain(client: QueryClient, sent: SubmitPayload, timeZone: string): void {
+function readAgain(client: QueryClient, sent: SubmitPayload, timeZone: string | null): void {
   const contexts = [sent.vehicle_id, ...sent.observed_member_vehicle_ids].map(captureContextsOf);
   const tenantKey = getDevTenantId() ?? "default";
   const officeReads = [
@@ -55,7 +55,7 @@ function readAgain(client: QueryClient, sent: SubmitPayload, timeZone: string): 
 
 export function useReadAgainAfterSend(): void {
   const client = useQueryClient();
-  const timeZone = useActor()?.timezone ?? "UTC";
+  const timeZone = useActor()?.timezone ?? null;
   useEffect(
     () => onInspectionSent((sent) => readAgain(client, sent, timeZone)),
     [client, timeZone],

@@ -41,25 +41,24 @@ export const myTripQuery = (): Loadable<MyTrip> => ({
   gcTime: FIVE_MINUTES,
 });
 
-function answersTask(inspection: SubmitPayload, task: MyTask, timeZone: string): boolean {
+function mayAnswerTask(inspection: SubmitPayload, task: MyTask, timeZone: string | null): boolean {
   if (inspection.task_id === task.id) return true;
+  if (!inspection.readings.some((r) => r.vehicle_id === task.vehicleId)) return false;
+  if (timeZone === null) return true;
   const day = (instant: string) => tenantDayIso(new Date(instant), timeZone);
-  return (
-    inspection.readings.some((r) => r.vehicle_id === task.vehicleId) &&
-    day(task.dueAt) <= day(inspection.submitted_at)
-  );
+  return day(task.dueAt) <= day(inspection.submitted_at);
 }
 
 export async function takeAnsweredTasksOff(
   client: QueryClient,
   sent: SubmitPayload,
-  timeZone: string,
+  timeZone: string | null,
 ): Promise<void> {
   const { queryKey } = myTasksQuery();
   await client.cancelQueries({ queryKey });
   client.setQueryData<MyTask[]>(
     queryKey,
-    (tasks) => tasks?.filter((t) => !answersTask(sent, t, timeZone)),
+    (tasks) => tasks?.filter((t) => !mayAnswerTask(sent, t, timeZone)),
     { updatedAt: client.getQueryState(queryKey)?.dataUpdatedAt },
   );
   await client.invalidateQueries({ queryKey });
@@ -71,11 +70,11 @@ export async function refreshDriverHome(client: QueryClient): Promise<void> {
 
 export function useTasksToDo() {
   const waiting = waitingToSend(useOutbox());
-  const timeZone = useActor()?.timezone ?? "UTC";
+  const timeZone = useActor()?.timezone ?? null;
   return {
     ...myTasksQuery(),
     select: (tasks: MyTask[]) =>
-      tasks.filter((t) => !waiting.some((inspection) => answersTask(inspection, t, timeZone))),
+      tasks.filter((t) => !waiting.some((inspection) => mayAnswerTask(inspection, t, timeZone))),
   };
 }
 

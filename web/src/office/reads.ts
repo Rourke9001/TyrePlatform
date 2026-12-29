@@ -11,9 +11,30 @@ import {
   type ExceptionsParams,
   type SparesBody,
 } from "../api/dashboard";
+import { fetchRigs, type Rig } from "../api/combinations";
 import { getDevTenantId } from "../api/devTenant";
 import { fetchException, type ExceptionRecord } from "../api/exceptions";
-import { fetchDepots, type Depot } from "../api/units";
+import { fetchUnitCondition, type UnitCondition } from "../api/inspections";
+import { fetchUnitTasks, type UnitTask } from "../api/tasks";
+import {
+  fetchDrivers,
+  fetchTripBlockers,
+  fetchUnitTrip,
+  type Driver,
+  type TripBlocker,
+  type UnitTrip,
+} from "../api/trips";
+import { fetchTyres, type Tyre } from "../api/tyres";
+import {
+  fetchDepots,
+  fetchOperatingGroups,
+  fetchUnit,
+  fetchUnitFitments,
+  type Depot,
+  type FitmentHistoryRow,
+  type OperatingGroup,
+  type Unit,
+} from "../api/units";
 import {
   fetchOnboardingProgress,
   fetchVehicles,
@@ -25,16 +46,31 @@ import {
   dashboardKey,
   dashboardRefreshKeys,
   depotsKey,
+  driversKey,
   exceptionRecordKey,
   exceptionsKey,
   onboardingProgressKey,
+  operatingGroupsKey,
+  rigsKey,
   sparesKey,
+  tripBlockersKey,
+  tyresKey,
+  unitConditionKey,
+  unitFitmentsKey,
+  unitKey,
+  unitTasksKey,
+  unitTripKey,
   vehiclesKey,
 } from "../fleet/unit/queryKeys";
+import { byNaturalCode } from "../format/naturalOrder";
 import type { Loadable } from "./Load";
 
+const TEN_SECONDS = 10_000;
 const ONE_MINUTE = 60_000;
 const slow = { staleTime: ONE_MINUTE, retry: askOnce };
+
+const notJustRead = ({ state }: { state: { isInvalidated: boolean; dataUpdatedAt: number } }) =>
+  state.isInvalidated || Date.now() - state.dataUpdatedAt > TEN_SECONDS;
 
 const tenant = () => getDevTenantId() ?? "default";
 
@@ -104,4 +140,77 @@ export const theProgress = (): Loadable<OnboardingProgress> => ({
   what: "how many tyres are fitted",
   queryKey: onboardingProgressKey(tenant()),
   queryFn: fetchOnboardingProgress,
+});
+
+export const unitsPlace = { label: "Units", to: "/fleet" };
+
+export const thisTruck = (id: string): Loadable<Unit> => ({
+  what: "this truck",
+  list: unitsPlace,
+  queryKey: unitKey(id),
+  queryFn: () => fetchUnit(id),
+});
+
+export const theRigs = (): Loadable<Rig[]> => ({
+  what: "the rigs",
+  queryKey: rigsKey(tenant()),
+  queryFn: fetchRigs,
+  refetchOnMount: notJustRead,
+});
+
+export const itsColours = (id: string): Loadable<UnitCondition> => ({
+  what: "its colours",
+  oldIsWrong: true,
+  queryKey: unitConditionKey(id),
+  queryFn: () => fetchUnitCondition(id),
+  refetchOnMount: notJustRead,
+});
+
+export const itsFitments = (id: string): Loadable<FitmentHistoryRow[]> => ({
+  what: "the fitment history",
+  queryKey: unitFitmentsKey(id),
+  queryFn: () => fetchUnitFitments(id),
+  refetchOnMount: notJustRead,
+});
+
+export const itsTrip = (id: string): Loadable<UnitTrip> => ({
+  what: "its trip",
+  queryKey: unitTripKey(id),
+  queryFn: () => fetchUnitTrip(id),
+});
+
+export const dueInspections = (id: string, addTrailers: string[]): Loadable<TripBlocker[]> => ({
+  what: "the due inspections",
+  queryKey: tripBlockersKey(id, addTrailers),
+  queryFn: () => fetchTripBlockers(id, addTrailers),
+});
+
+export const openInspections = (id: string): Loadable<UnitTask[]> => ({
+  what: "the open inspections",
+  queryKey: unitTasksKey(id),
+  queryFn: () => fetchUnitTasks(id),
+});
+
+export const theDrivers = (): Loadable<Driver[]> => ({
+  what: "the drivers",
+  queryKey: driversKey(tenant()),
+  queryFn: fetchDrivers,
+});
+
+export const theOperatingGroups = (): Loadable<OperatingGroup[]> => ({
+  what: "the operating groups",
+  queryKey: operatingGroupsKey(tenant()),
+  queryFn: () => fetchOperatingGroups(),
+});
+
+const inStockInOrder = (tyres: Tyre[]) =>
+  tyres
+    .filter((tyre) => tyre.state === "IN_STOCK")
+    .sort((a, b) => byNaturalCode(a.displayCode, b.displayCode));
+
+export const theTyresInStock = (): Loadable<Tyre[]> => ({
+  what: "the tyres in stock",
+  queryKey: [...tyresKey(tenant()), "register"],
+  queryFn: () => fetchTyres(),
+  select: inStockInOrder,
 });

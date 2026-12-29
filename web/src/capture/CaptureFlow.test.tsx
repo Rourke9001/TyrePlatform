@@ -6,7 +6,9 @@ import Dexie from "dexie";
 
 import { Link, Route, Routes, useLocation, useNavigate, useNavigationType } from "react-router";
 
+import { TimedOut } from "../api/deadline";
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
+import { officeQueryClient } from "../api/queryClient";
 import { DriverHome } from "../driver/DriverHome";
 import { myTasksQuery, type MyTask } from "../driver/driver.data";
 import {
@@ -33,6 +35,7 @@ import {
 } from "../fleet/unit/queryKeys";
 import { markSpareAbsent, savePosition } from "../test/draftStore";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
+import { offTheNetwork, withoutSignal } from "../test/withoutSignal";
 import { Chrome } from "../shell/Chrome";
 import { Page } from "../shell/Page";
 import { deriveBrandTheme } from "../theme/derive";
@@ -1441,6 +1444,80 @@ describe("a vehicle loaded on an earlier day", () => {
   });
 });
 
+describe("a wait that no answer ends", () => {
+  const NO_TRUCK = "Could not load this vehicle. Find signal and try again.";
+  const NO_TASKS = "Could not load your inspections. Find signal and try again.";
+  const NO_RIG =
+    "Could not load the rest of the rig. Find signal and try again. Your readings are saved.";
+  const cutOff = () => Promise.reject(new TimedOut("request"));
+
+  function servedFrom(served: CaptureContext[], tasks: MyTask[] = []) {
+    const client = officeQueryClient();
+    stubApi(201, served, null, tasks);
+    return client;
+  }
+
+  it("says at once that the truck needs signal, and opens it by itself when that is back", async () => {
+    const client = servedFrom([context]);
+    await offTheNetwork(async () => {
+      renderFlow({ client });
+      expect(await screen.findByRole("alert", {}, { timeout: 900 })).toHaveTextContent(NO_TRUCK);
+    });
+    await startButton();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says the same of the driver's tasks", async () => {
+    const client = servedFrom([context], [k1]);
+    await offTheNetwork(async () => {
+      renderScoped("k1", client);
+      expect(await screen.findByRole("alert", {}, { timeout: 900 })).toHaveTextContent(NO_TASKS);
+      expect(screen.getByRole("link", { name: "My inspections" })).toBeInTheDocument();
+    });
+    await startButton();
+  });
+
+  it("says the same of the rest of the rig, and keeps what the driver started", async () => {
+    const user = newUser();
+    const client = servedFrom([rigMotive, trailer]);
+    client.setQueryData(captureContextKey("v1"), rigMotive);
+    await offTheNetwork(async () => {
+      renderFlow({ client });
+      await user.click(await startButton());
+      expect(await screen.findByRole("alert", {}, { timeout: 900 })).toHaveTextContent(NO_RIG);
+    });
+    await screen.findAllByRole("button", { name: /, BAC711TR, / });
+    expect((await loadDraft())?.observedMemberVehicleIds).toEqual(["v1", "v2"]);
+  });
+
+  it("says so after the first request that was cut off, while it asks again", async () => {
+    const client = officeQueryClient();
+    const api = vi.fn(cutOff);
+    vi.stubGlobal("fetch", api);
+    renderFlow({ client });
+    expect(await screen.findByRole("alert", {}, { timeout: 900 })).toHaveTextContent(NO_TRUCK);
+    expect(contextReads(api)).toHaveLength(1);
+    stubApi();
+    await startButton();
+  });
+
+  it("Reload asks again although the browser still says that there is no signal", async () => {
+    const user = newUser();
+    const client = officeQueryClient();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await withoutSignal(async () => {
+      renderFlow({ client });
+      const reload = await screen.findByRole("button", { name: "Reload vehicle" });
+      await waitFor(() =>
+        expect(client.getQueryState(captureContextKey("v1"))?.fetchStatus).toBe("paused"),
+      );
+      stubApi();
+      await user.click(reload);
+      await startButton();
+    });
+  });
+});
+
 describe("the contexts held at Start", () => {
   const mount = (client: QueryClient) => renderFlow({ client });
 
@@ -1464,66 +1541,54 @@ describe("the contexts held at Start", () => {
     heldOnScreen();
   });
 
-  it("keeps the walk-around on its context when a renewal paused before Start lands", async () => {
+  it("keeps the walk-around on its context when the renewal lands once the signal is back", async () => {
     const user = newUser();
     stubApi(201, [renewedWithStricterThreshold]);
     const client = cachedAt(dayAgo());
-    onlineManager.setOnline(false);
-    try {
+    await offTheNetwork(async () => {
       mount(client);
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
       await user.click(await screen.findByRole("button", { name: /^Position 1,/ }));
       await user.click(screen.getByRole("button", { name: "1" }));
-      act(() => onlineManager.setOnline(true));
-      await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
-      await user.click(screen.getByRole("button", { name: "3" }));
+    });
+    await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
+    await user.click(screen.getByRole("button", { name: "3" }));
 
-      heldOnScreen();
-      expect(screen.getByLabelText("Tread reading 1 of 3")).toHaveTextContent("13");
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    heldOnScreen();
+    expect(screen.getByLabelText("Tread reading 1 of 3")).toHaveTextContent("13");
   });
 
-  it("keeps a rig's trailer on its context when a renewal paused before Start lands", async () => {
+  it("keeps a rig's trailer on its context when its renewal lands once the signal is back", async () => {
     const user = newUser();
     const answer = serveHoldingReplyFor("v2", [rigMotive]);
     const client = cachedAt(dayAgo(), [rigMotive, trailer]);
-    onlineManager.setOnline(false);
-    try {
+    await offTheNetwork(async () => {
       mount(client);
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
       await screen.findAllByRole("button", { name: /, BAC711TR, / });
-      act(() => onlineManager.setOnline(true));
-      await inFlight(client, "v2");
-      expect(screen.queryByText("Loading…")).toBeNull();
-      answer({ ...trailer, fleetNumber: "RENEWED-TR" });
-      await waitForCachedContext(client, "v2", (c) => c.fleetNumber === "RENEWED-TR");
+    });
+    await inFlight(client, "v2");
+    expect(screen.queryByText("Loading…")).toBeNull();
+    answer({ ...trailer, fleetNumber: "RENEWED-TR" });
+    await waitForCachedContext(client, "v2", (c) => c.fleetNumber === "RENEWED-TR");
 
-      heldOnScreen();
-      expect(screen.getAllByText("BAC711TR")).not.toHaveLength(0);
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    heldOnScreen();
+    expect(screen.getAllByText("BAC711TR")).not.toHaveLength(0);
   });
 
   it("keeps every unit on the walk-around when a renewal after Start drops the combination", async () => {
     const user = newUser();
     stubApi(201, [{ ...rigMotive, combination: null }, trailer]);
     const client = cachedAt(dayAgo(), [rigMotive, trailer]);
-    onlineManager.setOnline(false);
-    try {
+    await offTheNetwork(async () => {
       mount(client);
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
       await screen.findAllByRole("button", { name: /, BAC711TR, / });
-      act(() => onlineManager.setOnline(true));
-      await waitForCachedContext(client, "v1", (c) => c.combination === null);
+    });
+    await waitForCachedContext(client, "v1", (c) => c.combination === null);
 
-      expect(screen.getByRole("heading", { name: "0 of 3 done" })).toBeInTheDocument();
-      expect(screen.getAllByRole("button", { name: /, BAC711TR, / })).toHaveLength(2);
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    expect(screen.getByRole("heading", { name: "0 of 3 done" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /, BAC711TR, / })).toHaveLength(2);
   });
 
   it("reloads only the rig member that has no copy", async () => {
@@ -1604,21 +1669,17 @@ describe("the contexts held at Start", () => {
     const user = newUser();
     stubApi(201, [renewedWithStricterThreshold]);
     const client = cachedAt(dayAgo());
-    onlineManager.setOnline(false);
-    try {
-      const first = mount(client);
+    await offTheNetwork(async () => {
+      mount(client);
       await user.click(await screen.findByRole("button", { name: /start inspection/i }));
       await screen.findAllByRole("button", { name: /^Position 1,/ });
-      act(() => onlineManager.setOnline(true));
-      await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
-      first.unmount();
+    });
+    await waitForCachedContext(client, "v1", (c) => c.fleetNumber === "RENEWED");
+    cleanup();
 
-      mount(client);
-      await screen.findAllByRole("button", { name: /^Position 1,/ });
-      heldOnScreen();
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    mount(client);
+    await screen.findAllByRole("button", { name: /^Position 1,/ });
+    heldOnScreen();
   });
 });
 

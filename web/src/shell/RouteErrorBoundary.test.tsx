@@ -29,6 +29,7 @@ import {
   signedInAs,
   testQueryClient,
 } from "../test/fixtures";
+import { offTheNetwork } from "../test/withoutSignal";
 import { deriveBrandTheme } from "../theme/derive";
 import { ThemeContext } from "../theme/themeContext";
 import { Chrome } from "./Chrome";
@@ -527,7 +528,7 @@ describe("the second failure in a row (TYRE-340)", () => {
     expect(await errorScreen()).toHaveTextContent("This page still cannot be shown.");
   });
 
-  it("does not hold the retry on a fetch that pauses offline", async () => {
+  it("does not hold the retry without signal", async () => {
     const user = userEvent.setup();
     const api = serveReads({ [vehicle]: captureContext() });
     const { onCaughtError } = renderAt("/capture/v1", capturePage(), {
@@ -535,15 +536,12 @@ describe("the second failure in a row (TYRE-340)", () => {
     });
     await tryAgain(user);
     await screen.findByText("This page still cannot be shown.");
-    onlineManager.setOnline(false);
-    try {
+    await offTheNetwork(async () => {
       await tryAgain(user);
       expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
       expect(onCaughtError).toHaveBeenCalledTimes(3);
       expect(readsOf(api)).toEqual([]);
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    });
   });
 
   it("holds Try again busy while the fetch is open, sends no second one, and recovers once when it lands", async () => {

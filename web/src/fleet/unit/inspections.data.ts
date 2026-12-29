@@ -3,7 +3,6 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { ApiError } from "../../api/apiError";
 import { getDevTenantId } from "../../api/devTenant";
 import {
-  fetchUnitCondition,
   fetchUnitInspection,
   fetchUnitInspections,
   voidInspection,
@@ -13,7 +12,6 @@ import { useFormMutation } from "../useFormMutation";
 import { voidedLocally } from "./inspection.view";
 import {
   dashboardRefreshKeys,
-  unitConditionKey,
   unitConditionPrefix,
   unitInspectionKey,
   unitInspectionPrefix,
@@ -35,13 +33,6 @@ export function useUnitInspection(unitId: string, inspectionId: string) {
   return useQuery({
     queryKey: unitInspectionKey(unitId, inspectionId),
     queryFn: () => fetchUnitInspection(unitId, inspectionId),
-  });
-}
-
-export function useUnitCondition(unitId: string) {
-  return useQuery({
-    queryKey: unitConditionKey(unitId),
-    queryFn: () => fetchUnitCondition(unitId),
   });
 }
 

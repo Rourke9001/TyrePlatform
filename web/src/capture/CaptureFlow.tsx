@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate } from "react-router";
 
-import { answerOf } from "../api/answerOf";
+import { answerOf, failureSoFar } from "../api/answerOf";
 import { ApiError, type ErrorCode } from "../api/apiError";
+import { askNow } from "../api/fetchNow";
 import { bearerMode, stampSubject } from "../api/token";
 import { ACCESS_COPY, failureOf, SIGN_IN_UNAVAILABLE, useActor } from "../auth/actorContext";
 import { SignInButton } from "../auth/SignInButton";
@@ -17,7 +19,7 @@ import { CaptureStart } from "./CaptureStart";
 import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { CellKey, RecordedWarning } from "./draft";
 import { resumeCapturePath, InspectionEnded, saveHeader } from "./draft";
-import { TreadStepUnknown, useCaptureContext } from "./captureContext";
+import { captureContextKey, TreadStepUnknown, useCaptureContext } from "./captureContext";
 import { attemptSend, heldBy, listOutbox, submitDraft } from "./outbox";
 import { flushPhotos } from "./photoQueue";
 import { mayCarry } from "./sendRules";
@@ -254,6 +256,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     needsTask,
     resumedDraft,
   });
+  const client = useQueryClient();
   const faults = useStorageFaults();
   const resumedStartedAt = lifecycle.resumedStartedAt ?? undefined;
   const motive = useCaptureContext(vehicleId, resumedStartedAt, draftLoaded);
@@ -287,6 +290,8 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     !lifecycle.otherDriverHeld &&
     (resumedDraft === null || gate.kind === "resume");
   useUnitSummary(working ? (contexts ?? null) : null, draft, setDraft);
+  const motiveFailure = failureSoFar(motive);
+  const reloadMotive = () => void askNow(client, captureContextKey(vehicleId, resumedStartedAt));
   const vehicleStale = motive.isError && motive.data !== undefined;
   const vehicleRefused =
     vehicleStale && captureAnswer(motive.error, "this vehicle").kind === "refused";
@@ -390,7 +395,10 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         afterFault={outcome.afterFault}
       />
     );
-  } else if (!draftLoaded || (heldMotive === undefined && motive.isPending)) {
+  } else if (
+    !draftLoaded ||
+    (heldMotive === undefined && motive.isPending && motiveFailure === null)
+  ) {
     body = <p className="cap-wait">Loading…</p>;
   } else if (lifecycle.otherDriverHeld) {
     body = (
@@ -471,12 +479,12 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   } else if (!shownMotive || (screen === "start" && vehicleRefused)) {
     body = (
       <LoadFailure
-        error={motive.error}
+        error={motiveFailure}
         refused="this vehicle"
         loading="this vehicle"
         saved={false}
         reloadLabel="Reload vehicle"
-        onReload={() => void motive.refetch()}
+        onReload={reloadMotive}
       />
     );
   } else if (screen === "start") {
@@ -494,7 +502,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
             copyAt={Math.min(...failedAt)}
             reloadLabel={vehicleStale ? "Reload vehicle" : "Reload rig"}
             onReload={() => {
-              if (vehicleStale) void motive.refetch();
+              if (vehicleStale) reloadMotive();
               refetchStaleMembers();
             }}
           />

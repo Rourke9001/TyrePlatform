@@ -1,3 +1,5 @@
+import { onlineManager } from "@tanstack/react-query";
+
 import { ApiError } from "./apiError";
 import { TimedOut } from "./deadline";
 
@@ -25,8 +27,13 @@ export function answerOf(error: unknown): Answer {
   return error.status >= 500 && error.code === null ? "no answer" : "failed";
 }
 
+export function unreached(error: unknown): boolean {
+  return error instanceof TimedOut || error instanceof TypeError || codeOf(error) === "not_renewed";
+}
+
 export function askOnce(failures: number, error: unknown): boolean {
-  return failures === 0 && codeOf(error) === "token_refused";
+  const neverLeft = unreached(error) && !onlineManager.isOnline();
+  return failures === 0 && (neverLeft || codeOf(error) === "token_refused");
 }
 
 export function askAgain(failures: number, error: unknown): boolean {
@@ -36,7 +43,12 @@ export function askAgain(failures: number, error: unknown): boolean {
 }
 
 export function saidAtOnce(error: unknown): boolean {
-  return error instanceof TimedOut || codeOf(error) === "not_renewed";
+  const noOtherTryComes = error !== null && !onlineManager.isOnline();
+  return noOtherTryComes || error instanceof TimedOut || codeOf(error) === "not_renewed";
+}
+
+export function failureSoFar<E>(read: { error: E | null; failureReason: E | null }): E | null {
+  return saidAtOnce(read.failureReason) ? read.failureReason : read.error;
 }
 
 export function unsetSetting(error: unknown): string | null {

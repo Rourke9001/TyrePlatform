@@ -1,3 +1,4 @@
+import type { Rig } from "../../api/combinations";
 import type {
   FitmentHistoryRow,
   OpenFitment,
@@ -6,7 +7,8 @@ import type {
   UnitOdometerReading,
   UnitPosition,
 } from "../../api/units";
-import type { UnitTrip } from "../../api/trips";
+import type { TripUnit, UnitTrip } from "../../api/trips";
+import type { Vehicle } from "../../api/vehicles";
 import { diagramSide } from "../../domain/side";
 import {
   conditionLabel,
@@ -17,8 +19,10 @@ import {
 import { formatCount, formatMm } from "../../format/numbers";
 import { formatTreadAge } from "../../format/treadAge";
 import type { DiagramPosition, DiagramUnit } from "../../ui/AxleDiagram";
+import type { SelectOption } from "../../ui/Select";
 import type { UnitLabels } from "../../units/units";
 import type { PositionState } from "./condition.view";
+import { isRetired } from "./vocabulary";
 
 function occupantOf(position: UnitPosition): string {
   return position.fitment?.displayCode ?? "empty";
@@ -61,6 +65,37 @@ export function tripSummary(unit: Unit, state: UnitTrip): string {
       : `Pulled by ${state.pulledBy.fleetNumber}, not on a trip.`;
   }
   return state.trip !== null ? `Driver: ${state.trip.driver.displayName}` : "Not on a trip.";
+}
+
+export function openRigOf(unitId: string, rigs: Rig[]): Rig | undefined {
+  return rigs.find((r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unitId));
+}
+
+export function coupledTo(unitId: string, rigs: Rig[]): TripUnit[] {
+  return openRigOf(unitId, rigs)?.members.filter((m) => m.vehicleId !== unitId) ?? [];
+}
+
+export function trailersFor(
+  unitId: string,
+  rigs: Rig[] | null,
+  units: Vehicle[] | null,
+  added: TripUnit[],
+): SelectOption[] {
+  if (rigs === null || units === null) return [];
+  const heldBy = new Map(
+    rigs
+      .filter((r) => r.effectiveTo === null && r.motiveVehicleId !== unitId)
+      .flatMap((r) => r.members.map((m) => [m.vehicleId, r.motiveFleetNumber] as const)),
+  );
+  const taken = new Set([...coupledTo(unitId, rigs), ...added].map((t) => t.vehicleId));
+  return units
+    .filter((v) => v.unitKind === "TRAILER" && !isRetired(v.status) && !taken.has(v.id))
+    .map((v) => {
+      const holder = heldBy.get(v.id);
+      return holder === undefined
+        ? { value: v.id, label: v.fleetNumber }
+        : { value: v.id, label: `${v.fleetNumber}, coupled to ${holder}`, disabled: true };
+    });
 }
 
 function acrossVehicle(position: UnitPosition): number {

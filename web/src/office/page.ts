@@ -2,6 +2,7 @@ import { notifyManager, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 
 import { saidAtOnce } from "../api/answerOf";
+import { askNow } from "../api/fetchNow";
 import { allowFreshTokenAgain } from "../api/token";
 import type { TroubleInHand } from "./words";
 
@@ -87,9 +88,7 @@ export function pageStore(client: QueryClient): PageStore {
   const askOne = async (read: string) => {
     const query = client.getQueryCache().get(read);
     if (query === undefined) return;
-    const one = { queryKey: query.queryKey, exact: true };
-    void client.cancelQueries(one, { silent: true });
-    const asked = client.refetchQueries(one);
+    const asked = askNow(client, query.queryKey);
     pressIs(read, { asking: true, still: presses.get(read)?.still ?? false });
     const stopWatching = client.getQueryCache().subscribe((event) => {
       if (event.query !== query || !saidAtOnce(query.state.fetchFailureReason)) return;

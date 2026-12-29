@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { TreadStepUnknown } from "../capture/captureContext";
-import { answerOf, askAgain, askOnce, saidAtOnce, unsetSetting } from "./answerOf";
+import { withoutSignal } from "../test/withoutSignal";
+import { answerOf, askAgain, askOnce, saidAtOnce, unreached, unsetSetting } from "./answerOf";
 import { ApiError, type ErrorCode } from "./apiError";
 import { apiGet } from "./client";
 import { TimedOut } from "./deadline";
@@ -80,6 +81,15 @@ describe("askOnce", () => {
     expect(askOnce(0, refused(500, "internal"))).toBe(false);
     expect(askOnce(0, new TypeError("Failed to fetch"))).toBe(false);
   });
+
+  it("asks a slow read again after a request that never left for want of signal", async () => {
+    await withoutSignal(() => {
+      expect(askOnce(0, new TypeError("Failed to fetch"))).toBe(true);
+      expect(askOnce(1, new TypeError("Failed to fetch"))).toBe(false);
+      expect(askOnce(0, refused(500, "internal"))).toBe(false);
+      return Promise.resolve();
+    });
+  });
 });
 
 describe("saidAtOnce", () => {
@@ -90,6 +100,29 @@ describe("saidAtOnce", () => {
     expect(saidAtOnce(new TypeError("Failed to fetch"))).toBe(false);
     expect(saidAtOnce(refused(500, "internal"))).toBe(false);
     expect(saidAtOnce(null)).toBe(false);
+  });
+
+  it("names every failure without signal, because no later try comes by itself", async () => {
+    await withoutSignal(() => {
+      expect(saidAtOnce(new TypeError("Failed to fetch"))).toBe(true);
+      expect(saidAtOnce(refused(500, "internal"))).toBe(true);
+      expect(saidAtOnce(null)).toBe(false);
+      return Promise.resolve();
+    });
+  });
+});
+
+describe("unreached", () => {
+  it.each([
+    ["a request that never left", new TypeError("Failed to fetch"), true],
+    ["a request cut off at its limit", new TimedOut("request"), true],
+    ["a renewal that found no answer", refused(503, "not_renewed"), true],
+    ["a gateway's own 502", refused(502), false],
+    ["a 500 of the API's own", refused(500, "internal"), false],
+    ["a web page where JSON should be", new SyntaxError("Unexpected token <"), false],
+    ["nothing", null, false],
+  ])("%s", (_, error, never) => {
+    expect(unreached(error)).toBe(never);
   });
 });
 

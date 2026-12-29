@@ -1,7 +1,8 @@
-import { onlineManager } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 import {
@@ -10,10 +11,14 @@ import {
   renderWithActor,
   requestedUrl,
   respond,
+  signedInAs,
   testQueryClient,
 } from "../test/fixtures";
 import { expectNothingForbiddenSpoken } from "../test/spoken";
+import { offTheNetwork } from "../test/withoutSignal";
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
+import { ActorContext, type ActorState } from "../auth/actorContext";
+import { PageReads } from "../office/PageReads";
 import { formatTenantDate } from "../time/tenantTime";
 import * as outbox from "../capture/outbox";
 import { clearDraft, db, saveUnits, startDraft } from "../capture/draft";
@@ -73,6 +78,26 @@ const ok = (body: unknown): Answer => ({ status: 200, body });
 
 function renderHome() {
   return renderWithActor(<DriverHome />, { withRouter: true });
+}
+
+function renderWithoutAccount() {
+  const client = testQueryClient();
+  const page = (actor: ActorState) => (
+    <QueryClientProvider client={client}>
+      <ActorContext value={actor}>
+        <MemoryRouter>
+          <PageReads>
+            <DriverHome />
+          </PageReads>
+        </MemoryRouter>
+      </ActorContext>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(page({ status: "loading" }));
+  return {
+    signIn: () =>
+      rerender(page(signedInAs({ displayName: "Sipho Ndlovu", timezone: "Africa/Johannesburg" }))),
+  };
 }
 
 function hrefOf(name: string | RegExp): string | null {
@@ -260,47 +285,81 @@ describe("a task whose inspection is on this phone", () => {
     },
   );
 
-  it("is not offered when it is due by the end of the tenant's day of the inspection, and is from the next day", async () => {
+  const reading = {
+    vehicle_id: "t1",
+    position_id: "p1",
+    tyre_id: null,
+    pressure_kpa: null,
+    pressure_temperature: "UNKNOWN" as const,
+    damage_flag: false,
+    damage_type: null,
+    note: null,
+    tyre_differs: false,
+    treads: [9, 9, 9],
+    granularity_mm: 1,
+    seconds: 5,
+    warnings: [],
+  };
+  const readT1At = async (submittedAt: string) => {
     await db.open();
     await db.table("outbox").put(
       heldInspection("held-1", {
-        payload: {
-          submitted_at: "2026-12-06T22:30:00Z",
-          readings: [
-            {
-              vehicle_id: "t1",
-              position_id: "p1",
-              tyre_id: null,
-              pressure_kpa: null,
-              pressure_temperature: "UNKNOWN",
-              damage_flag: false,
-              damage_type: null,
-              note: null,
-              tyre_differs: false,
-              treads: [9, 9, 9],
-              granularity_mm: 1,
-              seconds: 5,
-              warnings: [],
-            },
-          ],
-        },
+        payload: { submitted_at: submittedAt, readings: [reading] },
       }),
     );
-    stub(
-      ok([
-        task({ id: "same-day", ...T1, dueAt: "2026-12-07T21:59:59Z" }),
-        task({ id: "next-day", ...T1, dueAt: "2026-12-08T21:59:59Z" }),
-      ]),
-      ok({ trip: null }),
-    );
+  };
+  const sameDay = task({ id: "same-day", ...T1, dueAt: "2026-12-07T21:59:59Z" });
+  const nextDay = task({ id: "next-day", ...T1, dueAt: "2026-12-08T21:59:59Z" });
+  const offered = (name: RegExp) =>
+    screen.queryAllByRole("link", { name }).map((link) => link.getAttribute("href"));
+
+  it("is not offered when it is due by the end of the tenant's day of the inspection, and is from the next day", async () => {
+    await readT1At("2026-12-06T22:30:00Z");
+    stub(ok([sameDay, nextDay]), ok({ trip: null }));
     renderHome();
 
     await screen.findAllByRole("link", { name: /^T1,/ });
-    await waitFor(() =>
-      expect(
-        screen.getAllByRole("link", { name: /^T1,/ }).map((link) => link.getAttribute("href")),
-      ).toEqual(["/capture/t1?taskId=next-day"]),
-    );
+    await waitFor(() => expect(offered(/^T1,/)).toEqual(["/capture/t1?taskId=next-day"]));
+  });
+
+  describe.each([
+    ["23:30", "2026-12-07T21:30:00Z"],
+    ["00:30", "2026-12-06T22:30:00Z"],
+  ])("sent off at %s, while the account and its zone are not there", (_, submittedAt) => {
+    it("is not offered, whatever day it is due, until the zone says which day that was", async () => {
+      await readT1At(submittedAt);
+      stub(ok([task({ id: "other", ...H1 }), sameDay, nextDay]), ok(onTrip([T1])));
+      const { signIn } = renderWithoutAccount();
+      await screen.findByRole("link", { name: /^H1,/ });
+      await waitFor(() => expect(offered(/^T1,/)).toEqual([]));
+      expect(screen.getByText("T1")).toBeInTheDocument();
+      signIn();
+      expect(offered(/^T1,/)).toEqual(["/capture/t1?taskId=next-day"]);
+    });
+
+    it("does not say that nothing is due", async () => {
+      await readT1At(submittedAt);
+      stub(ok([sameDay]), ok(onTrip([T1])));
+      const { signIn } = renderWithoutAccount();
+      await screen.findByText("T1");
+      await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
+      await waitFor(() => expect(offered(/^T1,/)).toEqual([]));
+      expect(screen.queryByText("Nothing due.")).toBeNull();
+      signIn();
+      expect(screen.getByText("Nothing due.")).toBeInTheDocument();
+    });
+
+    it("goes from the list when it is sent, and comes back if the server still has it", async () => {
+      const client = testQueryClient();
+      const { queryKey } = myTasksQuery();
+      client.setQueryData(queryKey, [task({ id: "other", ...H1 }), sameDay, nextDay]);
+      const { payload } = heldInspection("sent-1", {
+        payload: { submitted_at: submittedAt, readings: [reading] },
+      });
+      await takeAnsweredTasksOff(client, payload, null);
+      expect(client.getQueryData<MyTask[]>(queryKey)?.map((t) => t.id)).toEqual(["other"]);
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true);
+    });
   });
 });
 
@@ -582,19 +641,16 @@ describe("the install hint (TYRE-154)", () => {
   });
 
   it("stays hidden while there is no signal to read the lists with", async () => {
-    onlineManager.setOnline(false);
-    try {
-      lists();
-      asIPhone();
+    lists();
+    asIPhone();
+    await offTheNetwork(async () => {
       renderHome();
       await screen.findByText("We will load your trip when it is back.");
       await act(() => Promise.resolve());
 
       expect(read).not.toHaveBeenCalled();
       noHint();
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    });
   });
 
   it("waits for the lists before it shows", async () => {
@@ -795,11 +851,9 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
 
   it("says at once that there is no signal, keeps Continue and offers no install", async () => {
     await hold();
-    const client = testQueryClient();
-    onlineManager.setOnline(false);
-    try {
-      lists();
-      renderWithActor(<DriverHome />, { withRouter: true, client });
+    lists();
+    await offTheNetwork(async () => {
+      renderWithActor(<DriverHome />, { withRouter: true });
 
       expect(
         await screen.findByText("We will load your inspections when it is back."),
@@ -807,12 +861,9 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
       expect(screen.getByText("We will load your trip when it is back.")).toBeInTheDocument();
       expect(await screen.findByRole("link", { name: "Continue H1" })).toBeInTheDocument();
       expect(screen.queryByRole("button")).toBeNull();
-      act(() => onlineManager.setOnline(true));
-      expect(await taskRow()).toBeInTheDocument();
-      expect(screen.queryByText(/signal/)).toBeNull();
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    });
+    expect(await taskRow()).toBeInTheDocument();
+    expect(screen.queryByText(/signal/)).toBeNull();
   });
 
   it("paints no task row before the draft read has settled", async () => {
@@ -888,6 +939,19 @@ describe("Today's heading", () => {
     expect(screen.getByRole("region", { name: "Morning, Sipho" })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
     expectNothingForbiddenSpoken(container, /morning, sipho/);
+  });
+
+  it("has no greeting and no date until the tenant's zone is known", async () => {
+    stub(ok([]), ok({ trip: null }));
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 22, 30));
+    const { signIn } = renderWithoutAccount();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("My inspections");
+    expect(screen.queryByText(/December/)).toBeNull();
+    signIn();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Morning, Sipho");
+    expect(screen.getByText("Friday 11 December")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
   });
 
   it("reads the day and the greeting again when the driver comes back to the page", async () => {

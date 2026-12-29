@@ -2,6 +2,8 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
+import { failureSoFar } from "../api/answerOf";
+import { askNow } from "../api/fetchNow";
 import { useActor } from "../auth/actorContext";
 import type { CaptureContext } from "./captureContext";
 import { captureContextKey, captureContextQuery, draftContextQuery } from "./captureContext";
@@ -104,14 +106,18 @@ export function useRigComposition({
     .map((id, i) => units?.get(id) ?? memberQueries[i].data)
     .filter((c): c is CaptureContext => c !== undefined);
   const contexts = loaded.length === memberIds.length && memberIds.length > 0 ? loaded : null;
-  const membersError =
-    memberQueries.find((q, i) => q.isError && q.data === undefined && !units?.has(memberIds[i]))
-      ?.error ?? null;
+  const failedMembers = memberQueries.flatMap((q, i) => {
+    const error = q.data === undefined ? failureSoFar(q) : null;
+    return error === null ? [] : [{ id: memberIds[i], error }];
+  });
+  const membersError = failedMembers.find(({ id }) => !units?.has(id))?.error ?? null;
   const membersRefreshing = memberQueries.some(
     (q) => q.data !== undefined && q.isStale && q.isFetching,
   );
   const refetchMembers = () => {
-    for (const q of memberQueries) if (q.isError && q.data === undefined) void q.refetch();
+    for (const { id } of failedMembers) {
+      void askNow(client, captureContextKey(id, resumedStartedAt));
+    }
   };
 
   const staleMembers = memberQueries.flatMap((q, i) =>

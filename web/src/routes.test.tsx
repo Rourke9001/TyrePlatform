@@ -333,7 +333,7 @@ describe("who may open a page", () => {
 
 describe("the first page on a phone that knows its person", () => {
   const slowDown = () => respond(429, { code: "rate_limited", message: "slow down" });
-  const GREETING = /^(Morning|Afternoon|Evening)$/;
+  const PAGE_NAME = "My inspections";
   const DRIVER = actor(["CaptureInspection"]);
   const MANAGER = actor(["CaptureInspection", "ViewFleet"]);
   const SILENT: [string, () => Response | Promise<Response>, boolean][] = [
@@ -369,7 +369,7 @@ describe("the first page on a phone that knows its person", () => {
   it.each(SILENT)("opens a driver's own page when the account %s", async (_, account, signal) => {
     await openedBy("oid-a", DRIVER);
     openFirstPage(account, signal);
-    expect(screen.getByRole("heading", { level: 1, name: GREETING })).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1, name: PAGE_NAME })).toBeVisible();
     expect(screen.queryByText(/your account/)).toBeNull();
     if (signal) expect(await screen.findByText("You are not on a trip.")).toBeVisible();
     await titleIs("My inspections, Sandbox Fleet");
@@ -413,7 +413,7 @@ describe("the first page on a phone that knows its person", () => {
   it("opens the first page for a driver who is now a manager, once the account has said so", async () => {
     await openedBy("oid-a", DRIVER);
     openFirstPage(() => respond(200, MANAGER));
-    expect(screen.getByRole("heading", { level: 1, name: GREETING })).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1, name: PAGE_NAME })).toBeVisible();
     await waitFor(() => expect(lastKnownToStartOnMy()).toBe(false));
     cleanup();
     openFirstPage(never);

@@ -7,6 +7,7 @@ import { UnitTaskList } from "./UnitTaskList";
 import { ActorContext } from "../../auth/actorContext";
 import type { UnitTask } from "../../api/tasks";
 import type { Driver } from "../../api/trips";
+import { PageReads } from "../../office/PageReads";
 import { requestedUrl, respond, sentBody, signedInAs, testQueryClient } from "../../test/fixtures";
 
 function task(overrides: Partial<UnitTask> & { id: string }): UnitTask {
@@ -42,7 +43,9 @@ function renderList(capabilities: string[] = ["ViewFleet"]) {
   return render(
     <ActorContext.Provider value={signedInAs({ capabilities })}>
       <QueryClientProvider client={testQueryClient()}>
-        <UnitTaskList unitId="u9" />
+        <PageReads>
+          <UnitTaskList unitId="u9" />
+        </PageReads>
       </QueryClientProvider>
     </ActorContext.Provider>,
   );
@@ -141,6 +144,15 @@ describe("the unit's open inspections", () => {
     expect(screen.queryByRole("button", { name: /nominate/i })).toBeNull();
   });
 
+  it("asks for no drivers while a trip holds every row", async () => {
+    stub(() => [task({ id: "t1" })]);
+    renderList(["ViewFleet", "ManageAssignments"]);
+
+    await rowOf("Sandbox Driver");
+    const asked = vi.mocked(fetch).mock.calls.map(([input]) => requestedUrl(input));
+    expect(asked).toEqual(["/api/vehicles/u9/inspection-tasks"]);
+  });
+
   it("nominates a driver for a row no trip holds, and reads the list again", async () => {
     let nominated = false;
     stub(
@@ -232,11 +244,11 @@ describe("the unit's open inspections", () => {
     renderList();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The open inspections could not be loaded.",
+      "We could not load the open inspections.",
     );
 
     stub(() => [task({ id: "t1" })]);
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByText("Sandbox Driver");
   });
 });

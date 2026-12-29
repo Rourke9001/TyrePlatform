@@ -7,6 +7,7 @@ import { ScheduleInspectionForm } from "./ScheduleInspectionForm";
 import { ActorContext } from "../../auth/actorContext";
 import type { UnitTask } from "../../api/tasks";
 import type { Driver, UnitTrip } from "../../api/trips";
+import { PageReads } from "../../office/PageReads";
 import {
   requestedUrl,
   respond,
@@ -64,7 +65,9 @@ function renderForm() {
   return render(
     <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet", "ManageAssignments"] })}>
       <QueryClientProvider client={testQueryClient()}>
-        <ScheduleInspectionForm unit={UNIT} />
+        <PageReads>
+          <ScheduleInspectionForm unit={UNIT} />
+        </PageReads>
       </QueryClientProvider>
     </ActorContext.Provider>,
   );
@@ -210,11 +213,9 @@ describe("scheduling an inspection", () => {
     });
     renderForm();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The driver list could not be loaded.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the drivers.");
     fail = false;
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("option", { name: "Sandbox Driver" });
   });
 });

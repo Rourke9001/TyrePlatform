@@ -8,9 +8,20 @@ import { ActorContext } from "../../auth/actorContext";
 import { operatingGroupsKey } from "./queryKeys";
 import { getDevTenantId } from "../../api/devTenant";
 import type { OperatingGroup, Unit } from "../../api/units";
-import { type FakeServer, fakeServer, held, ok, refuse } from "../../test/fakeServer";
-import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
+import { PageReads } from "../../office/PageReads";
+import { firstPageReads, theRigs } from "../../office/reads";
+import {
+  type Answer,
+  dropped,
+  type FakeServer,
+  fakeServer,
+  held,
+  ok,
+  refuse,
+} from "../../test/fakeServer";
+import { renderWithActor, signedInAs, testQueryClient, unit } from "../../test/fixtures";
 import { keptWhole } from "../../test/keptWhole";
+import { RigList } from "../rigs/RigList";
 
 const DEPOTS = [
   { id: "d1", name: "Alrode", type: "WORKSHOP" },
@@ -41,7 +52,9 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
   return render(
     <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
       <QueryClientProvider client={client}>
-        <UnitEditForm unit={u} />
+        <PageReads>
+          <UnitEditForm unit={u} readAt={1} />
+        </PageReads>
       </QueryClientProvider>
     </ActorContext.Provider>,
   );
@@ -115,6 +128,53 @@ describe("editing a unit's description", () => {
     expect(server.sent(SAVE)).toEqual([{ fleetNumber: "HORSE-2", registration: "SBX999GP" }]);
   });
 
+  it("a new fleet number stands on Rigs too, also when Rigs was read a moment ago", async () => {
+    const READ_RIGS = "GET /api/combinations";
+    const rigOf = (fleetNumber: string) => [
+      {
+        id: "r1",
+        motiveVehicleId: "u9",
+        motiveFleetNumber: fleetNumber,
+        effectiveFrom: "2026-08-01T06:00:00Z",
+        effectiveTo: null,
+        members: [
+          { vehicleId: "u9", fleetNumber, sequence: 1, descriptor: null, unitKind: "HORSE" },
+        ],
+      },
+    ];
+    server.now(READ_RIGS, ok(rigOf("HORSE-1")));
+    const client = testQueryClient();
+    await client.query(theRigs());
+    const user = userEvent.setup();
+    const { unmount } = renderForm({}, client);
+    const fleetNumber = await screen.findByRole("textbox", { name: "Fleet number" });
+    await user.clear(fleetNumber);
+    await user.type(fleetNumber, "HORSE-2");
+    server.now(READ_RIGS, ok(rigOf("HORSE-2")));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("The unit was saved.");
+    unmount();
+
+    renderWithActor(<RigList />, { client, withRouter: true });
+    expect(await screen.findByRole("link", { name: "HORSE-2" })).toBeInTheDocument();
+  });
+
+  it("a save marks what the first page reads as out of date, so that it asks for the new number", async () => {
+    const client = testQueryClient();
+    const reads = firstPageReads();
+    for (const key of reads) client.setQueryData([...key, "read"], "HORSE-1");
+    const user = userEvent.setup();
+    renderForm({}, client);
+    const fleetNumber = await screen.findByRole("textbox", { name: "Fleet number" });
+    await user.clear(fleetNumber);
+    await user.type(fleetNumber, "HORSE-2");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("The unit was saved.");
+    for (const key of reads) {
+      expect(client.getQueryState([...key, "read"])?.isInvalidated, String(key[0])).toBe(true);
+    }
+  });
+
   it("drops the standing confirmation when the next save sends nothing", async () => {
     const user = userEvent.setup();
     renderForm();
@@ -179,18 +239,20 @@ describe("editing a unit's description", () => {
   it("never sends a field it was not edited in, even after the read moved on", async () => {
     const user = userEvent.setup();
     const client = testQueryClient();
-    const tree = (u: Unit) => (
+    const tree = (u: Unit, readAt: number) => (
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <UnitEditForm unit={u} />
+          <PageReads>
+            <UnitEditForm unit={u} readAt={readAt} />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>
     );
     const loaded = unit({ id: "u9", registration: "SBX001GP", description: "Long haul" });
-    const { rerender } = render(tree(loaded));
+    const { rerender } = render(tree(loaded, 1));
     await screen.findByRole("textbox", { name: "Fleet number" });
 
-    rerender(tree({ ...loaded, registration: "SBX999GP" }));
+    rerender(tree({ ...loaded, registration: "SBX999GP" }, 2));
 
     const description = screen.getByRole("textbox", { name: "Description" });
     await user.clear(description);
@@ -201,22 +263,18 @@ describe("editing a unit's description", () => {
     expect(server.sent(SAVE)).toEqual([{ description: "Short haul" }]);
   });
 
-  it("says the depot list is loading, and offers a retry when it failed", async () => {
+  it("says that the depots are loading, and offers Try again when they failed", async () => {
     server.now(READ_DEPOTS, held().answer);
     const { unmount } = renderForm();
-    const picker = await screen.findByRole("combobox", { name: "Home depot" });
-    expect(within(picker).getByRole("option", { name: "None" }).hasAttribute("disabled")).toBe(
-      false,
-    );
-    expect(within(picker).getByRole("option", { name: "Loading…" }).hasAttribute("disabled")).toBe(
-      true,
-    );
+    expect(await screen.findByText("Loading the depots…")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Home depot" })).toBeNull();
     unmount();
 
     server.now(READ_DEPOTS, refuse(500, "internal", "boom"));
     renderForm();
-    expect(await screen.findByRole("heading", { name: "Depots didn't load" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(await screen.findByText("We could not load the depots.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Home depot" })).toBeNull();
   });
 
   it("says so rather than sending an empty edit when nothing changed", async () => {
@@ -227,6 +285,172 @@ describe("editing a unit's description", () => {
 
     expect(server.sent(SAVE)).toEqual([]);
     expect(screen.getByRole("alert").textContent).toContain("Nothing has changed");
+  });
+});
+
+describe("a truck that is read again under the form", () => {
+  const LOADED = unit({
+    id: "u9",
+    registration: "SBX001GP",
+    description: "Long haul",
+    tags: ["night"],
+  });
+  const NEWER = { ...LOADED, registration: "SBX777GP", tags: ["night", "hazchem"] };
+
+  function renderOver(server: Record<string, Answer | Answer[]> = {}) {
+    const client = testQueryClient();
+    const sent = fakeServer({
+      [READ_DEPOTS]: ok(DEPOTS),
+      [READ_GROUPS]: ok([]),
+      [SAVE]: ok(NEWER),
+      ...server,
+    });
+    const tree = (u: Unit, readAt: number) => (
+      <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
+        <QueryClientProvider client={client}>
+          <PageReads>
+            <UnitEditForm unit={u} readAt={readAt} />
+          </PageReads>
+        </QueryClientProvider>
+      </ActorContext.Provider>
+    );
+    const { rerender } = render(tree(LOADED, 1));
+    return {
+      server: sent,
+      user: userEvent.setup(),
+      box: (name: string) => screen.getByRole("textbox", { name }),
+      save: () => userEvent.click(screen.getByRole("button", { name: "Save changes" })),
+      readAgain: (u: Unit, readAt = 2) => rerender(tree(u, readAt)),
+    };
+  }
+
+  it.each(["before", "after"])(
+    "keeps a colleague's tag beside one typed %s that read, and sends nothing that nobody typed",
+    async (when) => {
+      const { server, user, box, save, readAgain } = renderOver();
+      const typed = () => user.type(box("Tags"), ", long haul");
+      if (when === "before") await typed();
+      readAgain(NEWER);
+      expect(box("Registration")).toHaveValue("SBX777GP");
+      if (when === "after") await typed();
+
+      await save();
+      await screen.findByText("The unit was saved.");
+      expect(server.sent(SAVE)).toEqual([{ tags: ["night", "hazchem", "long haul"] }]);
+    },
+  );
+
+  it("takes off the tag that was taken out of the box, and no other", async () => {
+    const { server, user, box, save, readAgain } = renderOver();
+    await user.clear(box("Tags"));
+    await user.type(box("Tags"), "reefer");
+    readAgain(NEWER);
+    await save();
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ tags: ["hazchem", "reefer"] }]);
+  });
+
+  it("a box typed in and put back follows the newest read, and is not sent", async () => {
+    const { server, user, box, save, readAgain } = renderOver();
+    await user.type(box("Registration"), "X{Backspace}");
+    readAgain(NEWER);
+    expect(box("Registration")).toHaveValue("SBX777GP");
+    await user.type(box("Registration"), "X{Backspace}");
+    await user.type(box("Description"), " east");
+    await save();
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ description: "Long haul east" }]);
+  });
+
+  it("words typed while a save runs stay, in another box and in the same one", async () => {
+    const reply = held();
+    const { server, user, box, save, readAgain } = renderOver({
+      [SAVE]: [reply.answer, ok(NEWER)],
+    });
+    await user.type(box("Description"), " east");
+    await user.type(box("Body type"), "Flat deck");
+    await save();
+    await user.type(box("Description"), " coast");
+    await user.type(box("Unit descriptor"), "Long");
+    const answer = { ...LOADED, description: "Long haul east", bodyType: "Flat deck" };
+    reply.settle(ok(answer));
+    await screen.findByText("The unit was saved.");
+    expect(box("Description")).toHaveValue("Long haul east coast");
+    expect(box("Unit descriptor")).toHaveValue("Long");
+    expect(box("Body type")).toHaveValue("Flat deck");
+
+    readAgain({ ...answer, bodyType: "Curtain side" });
+    expect(box("Body type")).toHaveValue("Curtain side");
+    await save();
+    await waitFor(() =>
+      expect(server.sent(SAVE)[1]).toEqual({
+        description: "Long haul east coast",
+        unitDescriptor: "Long",
+      }),
+    );
+  });
+
+  it("a box put back while its save runs is sent back by the next save", async () => {
+    const reply = held();
+    const { server, user, box, save } = renderOver({ [SAVE]: [reply.answer, ok(LOADED)] });
+    await user.type(box("Description"), "s");
+    await save();
+    await user.type(box("Description"), "{Backspace}");
+    reply.settle(ok({ ...LOADED, description: "Long hauls" }));
+    await screen.findByText("The unit was saved.");
+    expect(box("Description")).toHaveValue("Long haul");
+    await save();
+    await waitFor(() => expect(server.sent(SAVE)[1]).toEqual({ description: "Long haul" }));
+  });
+
+  it("keeps a colleague's tag that came while the save ran and more was typed", async () => {
+    const reply = held();
+    const { server, user, box, save } = renderOver({ [SAVE]: [reply.answer, ok(LOADED)] });
+    await user.type(box("Tags"), ", long haul");
+    await save();
+    await user.type(box("Tags"), ", reefer");
+    reply.settle(ok({ ...LOADED, tags: ["night", "hazchem", "long haul"] }));
+    await screen.findByText("The unit was saved.");
+    await save();
+    await waitFor(() =>
+      expect(server.sent(SAVE)[1]).toEqual({ tags: ["night", "hazchem", "long haul", "reefer"] }),
+    );
+  });
+
+  it("a save whose answer was lost is sent again, and never called nothing", async () => {
+    const { server, user, box, save, readAgain } = renderOver({ [SAVE]: [dropped, ok(NEWER)] });
+    await user.type(box("Description"), " east");
+    await save();
+    expect(await screen.findByRole("alert")).toHaveTextContent("The unit could not be saved.");
+    readAgain({ ...LOADED, description: "Long haul east" });
+    expect(box("Description")).toHaveValue("Long haul east");
+    await save();
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([
+      { description: "Long haul east" },
+      { description: "Long haul east" },
+    ]);
+  });
+
+  it("asks nothing about a box that a colleague emptied too", async () => {
+    const { server, user, box, save, readAgain } = renderOver();
+    await user.clear(box("Registration"));
+    readAgain({ ...LOADED, registration: null });
+    await save();
+    await screen.findByText("The unit was saved.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(server.sent(SAVE)).toEqual([{ registration: "" }]);
+  });
+
+  it("the question names what the newest read holds", async () => {
+    const { user, box, save, readAgain } = renderOver();
+    await user.clear(box("Registration"));
+    readAgain(NEWER);
+    await save();
+    const question = screen.getByRole("dialog");
+    expect(question).toHaveTextContent("RegistrationSBX777GP");
+    readAgain({ ...NEWER, registration: "SBX888GP" }, 3);
+    expect(question).toHaveTextContent("RegistrationSBX888GP");
   });
 });
 
@@ -474,13 +698,11 @@ describe("the operating group", () => {
     expect(screen.queryByRole("combobox", { name: "Operating group" })).toBeNull();
   });
 
-  it("offers its own retry when the groups fail to load, and keeps the depot field", async () => {
+  it("offers its own Try again when the groups fail to load, and keeps the depot field", async () => {
     serve().now(READ_GROUPS, refuse(500, "internal", "boom"));
     renderForm();
-    expect(
-      await screen.findByRole("heading", { name: "Operating groups didn't load" }),
-    ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry the operating groups" })).toBeTruthy();
+    expect(await screen.findByText("We could not load the operating groups.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Home depot" })).toBeTruthy();
   });
 });

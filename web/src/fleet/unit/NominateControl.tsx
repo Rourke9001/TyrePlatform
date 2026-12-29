@@ -2,9 +2,10 @@ import { useState, type FormEvent } from "react";
 
 import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { nominate } from "../../api/tasks";
+import type { Driver } from "../../api/trips";
 import { Button } from "../../ui/Button";
 import { useFormMutation } from "../useFormMutation";
-import { DriverPicker } from "./DriverPicker";
+import { DriverSelect } from "./DriverPicker";
 import { unitTasksKey } from "./queryKeys";
 
 const NOMINATE_WORDING: RefusalWording = {
@@ -16,10 +17,12 @@ const NOMINATE_WORDING: RefusalWording = {
 export function NominateControl({
   taskId,
   unitId,
+  drivers,
   label = "Driver",
 }: {
   taskId: string;
   unitId: string;
+  drivers: Driver[];
   label?: string;
 }) {
   const [userId, setUserId] = useState("");
@@ -37,12 +40,13 @@ export function NominateControl({
 
   return (
     <form className="unit-form unit-form--row" onSubmit={submit}>
-      <DriverPicker
+      <DriverSelect
         id={`nominate-${taskId}`}
         label={label}
         value={userId}
         onChange={setUserId}
         placeholder="Choose…"
+        drivers={drivers}
       />
       <Button variant="primary" type="submit" disabled={userId === "" || nomination.isPending}>
         {nomination.isPending ? "Nominating…" : "Nominate"}
