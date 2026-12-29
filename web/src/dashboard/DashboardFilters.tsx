@@ -2,7 +2,7 @@ import { use, useEffect, useEffectEvent, useState, type ReactNode } from "react"
 import { UNSAFE_NavigationContext, useLocation } from "react-router";
 
 import type { DashboardParams } from "../api/dashboard";
-import type { Depot } from "../api/units";
+import { type Depot, isDepotOrStore } from "../api/units";
 import { useActor } from "../auth/actorContext";
 import { absenceLabel } from "../domain/vocabulary";
 import { Field } from "../ui/Field";
@@ -10,8 +10,6 @@ import { TextInput } from "../ui/TextInput";
 import { PERIOD_SETTLE_MS, settlePeriod } from "./dashboardParams";
 import { FilterBar } from "./FilterBar";
 import { FilterSelect } from "./FilterSelect";
-
-const FILTER_DEPOT_TYPES = new Set(["DEPOT", "STORE"]);
 
 function historyKey(routerHistory: object): string | null {
   if (!("location" in routerHistory)) return null;
@@ -50,7 +48,7 @@ export function DashboardFilters({
   const options = [
     { value: "", label: depotScoped ? "All my depots" : "All depots" },
     ...(depots ?? [])
-      .filter((d) => FILTER_DEPOT_TYPES.has(d.type))
+      .filter(isDepotOrStore)
       .filter((d) => !depotScoped || mine.has(d.id))
       .map((d) => ({ value: d.id, label: d.name })),
   ];

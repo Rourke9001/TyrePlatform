@@ -63,7 +63,7 @@
   "invalid_submission": {
     "source": "go",
     "httpStatus": 422,
-    "meaning": "a request field Go refuses before the database sees it (missing, unparseable, too long, not a field of the request, or a homeDepotId outside a depot-scoped creator's depots), with Go's own message naming the field (ADR-0013); or a Postgres integrity class (23502, 23503 or 23514) or data exception (any SQLSTATE in class 22) canned so no constraint or table name reaches the wire"
+    "meaning": "a request field Go refuses before the database sees it (missing, unparseable, too long, not a field of the request, an edit of a unit that does not say what its fields showed, a homeDepotId outside a depot-scoped creator's depots, or, as a unit's new choice, a closed operating group or axle layout or anything but an active depot or store), with Go's own message naming the field (ADR-0013); or a Postgres integrity class (23502, 23503 or 23514) or data exception (any SQLSTATE in class 22) canned so no constraint or table name reaches the wire"
   },
   "photo_too_large": {
     "source": "go",
@@ -144,6 +144,11 @@
     "source": "go",
     "httpStatus": 503,
     "meaning": "40P01: two writes met each other's row locks in opposite orders and the database rolled this one back; the same request lands on a retry, so it is a 503 the capture outbox retries, never a 409 it parks (ADR-0009)"
+  },
+  "unit_changed": {
+    "source": "go",
+    "httpStatus": 409,
+    "meaning": "an edit of a unit names a field that no longer holds what the request's seen says it showed, and does not already hold what was sent either. Nothing is saved. The detail names those fields in changed, and unit is the unit as it stands"
   },
   "TY001": {
     "source": "db",

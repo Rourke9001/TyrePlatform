@@ -22,9 +22,9 @@ export const ok =
 export const noContent: Answer = () => respondNoContent();
 
 export const refuse =
-  (status: number, code: string, message: string): Answer =>
+  (status: number, code: string, message: string, detail?: unknown): Answer =>
   () =>
-    respond(status, { code, message });
+    respond(status, { code, message, detail });
 
 export const dropped: Answer = () => Promise.reject(new TypeError("Failed to fetch"));
 

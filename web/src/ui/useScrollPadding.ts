@@ -16,10 +16,7 @@ export function useScrollPadding(
     if (!active || el === null || typeof ResizeObserver === "undefined") return;
     const html = document.documentElement;
     const property = `--covered-${edge}`;
-    const cover = () => {
-      const height = el.getBoundingClientRect().height;
-      html.style.setProperty(property, `calc(${height}px + var(--space-2))`);
-    };
+    const cover = () => html.style.setProperty(property, `${el.getBoundingClientRect().height}px`);
     covers.add(cover);
     cover();
     const observer = new ResizeObserver(cover);

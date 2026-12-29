@@ -77,6 +77,10 @@ an inspection, is judged by that unit.
 A refusal is `code` and `message` (ADR-0012). `api/internal/httpapi/refusal_codes.json` lists every
 code, its status and what it means.
 
+An edit of a unit sends `seen`: what each field it changes showed when the person began. The API
+locks the unit and compares. If somebody changed one of those fields since, nothing is saved
+(`unit_changed`). Tags are merged instead.
+
 ## Exceptions
 
 `app.reading_findings` holds the rules about a tyre, and `app.v_exception` lists what they find in

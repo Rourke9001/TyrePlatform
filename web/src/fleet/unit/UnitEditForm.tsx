@@ -1,10 +1,20 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
 
+import { ApiError } from "../../api/client";
 import { getDevTenantId } from "../../api/devTenant";
-import type { RefusalWording } from "../../api/refusal";
-import { patchUnit, type Unit, type UnitPatch } from "../../api/units";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
+import {
+  type Depot,
+  isDepotOrStore,
+  type OperatingGroup,
+  patchUnit,
+  type Unit,
+  unitChanged,
+} from "../../api/units";
 import { Load } from "../../office/Load";
 import { theDepots, theOperatingGroups } from "../../office/reads";
+import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
@@ -16,34 +26,66 @@ import { useFocusInvalid } from "../../ui/useFocusInvalid";
 import { Whole } from "../../ui/Whole";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
-import { rigsKey, unitKey, vehiclesKey } from "./queryKeys";
-import { operatingGroupChoices } from "./unit.view";
+import { depotsKey, operatingGroupsKey, rigsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { placeChoices } from "./unit.view";
 import {
+  afterOvertaken,
   afterSaving,
   boxesOf,
-  changesIn,
-  shownIn,
-  typedIn,
   type Box,
+  type Changes,
+  changesIn,
+  LABELS,
+  overtakenWords,
+  shownIn,
   type Typed,
+  typedIn,
 } from "./unitEdits";
 
 const EDIT_WORDING: RefusalWording = {
-  speakable: ["fleet_number_taken"],
+  speakable: ["fleet_number_taken", "unit_changed"],
   forbidden: "You do not have permission to edit this unit.",
   fallback: "The unit could not be saved. Try again, or call support if it keeps happening.",
 };
 
 const NOTHING_CHANGED = "Nothing has changed, so nothing was saved.";
+const NO_FLEET_NUMBER = "Enter the fleet number.";
 
-export function UnitEditForm({ unit, readAt }: { unit: Unit; readAt: number }) {
+interface Press extends Changes {
+  typed: Typed;
+  at: Element | null;
+}
+
+interface UnitEditFormProps {
+  unit: Unit;
+  readAt: number;
+}
+
+export function UnitEditForm(props: UnitEditFormProps) {
+  return (
+    <Load of={theDepots()} beside quietWhileLoading>
+      {(depots) => (
+        <Load of={theOperatingGroups()} beside quietWhileLoading>
+          {(groups) => <Details {...props} depots={depots ?? []} groups={groups ?? []} />}
+        </Load>
+      )}
+    </Load>
+  );
+}
+
+function Details({
+  unit,
+  readAt,
+  depots,
+  groups,
+}: UnitEditFormProps & { depots: Depot[]; groups: OperatingGroup[] }) {
   const tenantKey = getDevTenantId() ?? "default";
   const saveButton = useRef<HTMLButtonElement>(null);
   const focusInvalid = useFocusInvalid();
   const [typed, setTyped] = useState<Typed>({});
   const [fleetNumberMissing, setFleetNumberMissing] = useState(false);
-  const [refusal, setRefusal] = useState("");
-  const [asking, setAsking] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [asking, setAsking] = useState<Changes | null>(null);
   const [saved, setSaved] = useState<Unit | null>(null);
   const [lastReadAt, setLastReadAt] = useState(readAt);
   if (readAt !== lastReadAt) {
@@ -52,45 +94,88 @@ export function UnitEditForm({ unit, readAt }: { unit: Unit; readAt: number }) {
   }
   const newest = saved ?? unit;
   const boxes = boxesOf(newest);
-  const { body, sent, emptied } = changesIn(typed, boxes);
+  const depotChoices = placeChoices(
+    depots,
+    newest.homeDepotId,
+    newest.homeDepotName,
+    depots.filter(isDepotOrStore),
+  );
+  const groupChoices = placeChoices(groups, newest.operatingGroupId, newest.operatingGroupName);
   const shown = (box: Box) => shownIn(typed, boxes, box);
   const type = (box: Box) => (e: { target: { value: string } }) => {
     const { value } = e.target;
     setTyped((now) => typedIn(now, boxes, box, value));
   };
+  const field = (box: Box, error = overtakenWords(typed, box)) => ({ label: LABELS[box], error });
 
+  const stillWaits = (press: Press) => document.activeElement === press.at && typed === press.typed;
+  const leadToTheLine = () => {
+    saveButton.current?.focus();
+    saveButton.current?.scrollIntoView({ block: "nearest" });
+  };
+
+  const queryClient = useQueryClient();
+  const readElsewhere = [unitKey(unit.id), vehiclesKey(tenantKey), rigsKey(tenantKey)];
   const save = useFormMutation({
-    mutate: (changes: { body: UnitPatch; sent: Typed }) =>
-      patchUnit(unit.id, changes.body).then((answer) => ({ answer, sent: changes.sent })),
-    invalidate: [unitKey(unit.id), vehiclesKey(tenantKey), rigsKey(tenantKey)],
-    onSuccess: ({ answer, sent: done }) => {
+    mutate: (press: Press) => patchUnit(unit.id, press.edits).then((answer) => ({ answer, press })),
+    invalidate: readElsewhere,
+    onSuccess: ({ answer, press }) => {
       setSaved(answer);
-      setTyped((now) => afterSaving(now, done));
-      setAsking(false);
+      setTyped((now) => afterSaving(now, press.sent));
+      setAsking(null);
+      if (asking === null && stillWaits(press)) leadToTheLine();
+    },
+    onError: (error, press) => {
+      if (error instanceof ApiError && [409, 422].includes(error.status)) {
+        const lists = [depotsKey(tenantKey), operatingGroupsKey(tenantKey)];
+        for (const queryKey of [...readElsewhere, ...lists]) {
+          void queryClient.invalidateQueries({ queryKey });
+        }
+      }
+      const now = unitChanged(error);
+      if (now === null) {
+        if (asking === null && stillWaits(press)) leadToTheLine();
+        return;
+      }
+      const overtaken = afterOvertaken(typed, now);
+      const words = now.changed.map((box) => overtakenWords(overtaken, box, LABELS[box]));
+      setSaved(now.unit);
+      setTyped((latest) => afterOvertaken(latest, now));
+      setRefusal(words.filter(Boolean).join(" ") || null);
+      setAsking(null);
+      if (stillWaits(press) && saveButton.current) focusInvalid(saveButton.current);
     },
   });
+  const press = (changes: Changes) =>
+    save.submit({ ...changes, typed, at: document.activeElement });
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (shown("fleetNumber").trim() === "") {
       setFleetNumberMissing(true);
-      setRefusal("");
+      setRefusal(null);
       save.reset();
       focusInvalid(e.currentTarget);
       return;
     }
-    if (Object.keys(body).length === 0) {
+    const changes = changesIn(typed, boxes);
+    if (Object.keys(changes.edits).length === 0) {
       setRefusal(NOTHING_CHANGED);
-      return;
-    }
-    setRefusal("");
-    if (emptied.length > 0) {
       save.reset();
-      setAsking(true);
+      leadToTheLine();
       return;
     }
-    save.submit({ body, sent });
+    setRefusal(null);
+    if (changes.emptied.length > 0) {
+      save.reset();
+      setAsking(changes);
+      return;
+    }
+    press(changes);
   }
+
+  const answered = save.error === null ? null : refusalMessage(save.error, EDIT_WORDING);
+  const notSaved = refusal ?? (fleetNumberMissing ? NO_FLEET_NUMBER : answered);
 
   return (
     <Card title="Details" padding="md">
@@ -105,10 +190,7 @@ export function UnitEditForm({ unit, readAt }: { unit: Unit; readAt: number }) {
       </p>
 
       <form className="unit-form" onSubmit={submit} noValidate>
-        <Field
-          label="Fleet number"
-          error={fleetNumberMissing ? "Enter the fleet number." : undefined}
-        >
+        <Field {...field("fleetNumber", fleetNumberMissing ? NO_FLEET_NUMBER : undefined)}>
           <TextInput
             id="unit-fleet-number"
             mono
@@ -121,7 +203,7 @@ export function UnitEditForm({ unit, readAt }: { unit: Unit; readAt: number }) {
           />
         </Field>
 
-        <Field label="Registration">
+        <Field {...field("registration")}>
           <TextInput
             id="unit-registration"
             mono
@@ -130,7 +212,7 @@ export function UnitEditForm({ unit, readAt }: { unit: Unit; readAt: number }) {
           />
         </Field>
 
-        <Field label="Description">
+        <Field {...field("description")}>
           <TextInput
             id="unit-description"
             value={shown("description")}
@@ -138,11 +220,11 @@ export function UnitEditForm({ unit, readAt }: { unit: Unit; readAt: number }) {
           />
         </Field>
 
-        <Field label="Body type">
+        <Field {...field("bodyType")}>
           <TextInput id="unit-body-type" value={shown("bodyType")} onChange={type("bodyType")} />
         </Field>
 
-        <Field label="Unit descriptor">
+        <Field {...field("unitDescriptor")}>
           <TextInput
             id="unit-descriptor"
             value={shown("unitDescriptor")}
@@ -151,58 +233,46 @@ export function UnitEditForm({ unit, readAt }: { unit: Unit; readAt: number }) {
         </Field>
 
         <Load of={theDepots()}>
-          {(depots) => (
-            <Field label="Home depot">
+          {() => (
+            <Field {...field("homeDepotId")}>
               <Select
                 id="unit-home-depot"
                 value={shown("homeDepotId")}
                 onChange={type("homeDepotId")}
-                options={[
-                  { value: "", label: "None" },
-                  ...depots.map((d) => ({ value: d.id, label: d.name })),
-                ]}
+                options={depotChoices}
               />
             </Field>
           )}
         </Load>
 
         <Load of={theOperatingGroups()}>
-          {(groups) => {
-            const choices = operatingGroupChoices(
-              groups,
-              newest.operatingGroupId,
-              newest.operatingGroupName,
-            );
-            return (
-              choices !== null && (
-                <Field label="Operating group">
-                  <Select
-                    id="unit-operating-group"
-                    value={shown("operatingGroupId")}
-                    onChange={type("operatingGroupId")}
-                    options={choices}
-                  />
-                </Field>
-              )
-            );
-          }}
+          {() =>
+            (groupChoices.length > 1 || typed.operatingGroupId !== undefined) && (
+              <Field {...field("operatingGroupId")}>
+                <Select
+                  id="unit-operating-group"
+                  value={shown("operatingGroupId")}
+                  onChange={type("operatingGroupId")}
+                  options={groupChoices}
+                />
+              </Field>
+            )
+          }
         </Load>
 
-        <Field label="Tags">
+        <Field label={LABELS.tags}>
           <TextInput id="unit-tags" value={shown("tags")} onChange={type("tags")} />
         </Field>
 
-        <Button ref={saveButton} variant="primary" type="submit" disabled={save.isPending}>
-          {save.isPending ? "Saving…" : "Save changes"}
+        <Button ref={saveButton} variant="primary" type="submit" loading={save.isPending}>
+          Save changes
         </Button>
+        <Banner tone="success" title={save.isSuccess ? "The unit was saved." : null} />
+        <Banner tone="critical" title={asking === null ? notSaved : null} />
       </form>
 
-      {save.isSuccess && refusal === "" && <p role="status">The unit was saved.</p>}
-      {refusal !== "" && <p role="alert">{refusal}</p>}
-      {!asking && <RefusalAlert error={save.error} wording={EDIT_WORDING} />}
-
       <ConfirmDialog
-        open={asking}
+        open={asking !== null}
         title={
           <>
             Remove details from <Whole>{unit.fleetNumber}</Whole>?
@@ -212,12 +282,12 @@ export function UnitEditForm({ unit, readAt }: { unit: Unit; readAt: number }) {
         keep="Go back"
         busy={save.isPending}
         refusal={<RefusalAlert error={save.error} wording={EDIT_WORDING} />}
-        onConfirm={() => save.submit({ body, sent })}
-        onClose={() => setAsking(false)}
+        onConfirm={() => asking !== null && press(asking)}
+        onClose={() => setAsking(null)}
         returnTo={saveButton}
       >
         <p>These boxes are empty now. Saving removes what they held:</p>
-        <KeyValue items={emptied} />
+        <KeyValue items={asking?.emptied ?? []} />
       </ConfirmDialog>
     </Card>
   );

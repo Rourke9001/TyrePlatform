@@ -353,14 +353,27 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		path  string
-		table string
+		thing string
+		wrote string
 		body  func(horse, trailer, driver uuid.UUID) string
 	}{
-		{"starting a trip", "/api/trips", "app.trip", func(horse, _, driver uuid.UUID) string {
+		{"starting a trip", "/api/trips", "unit", "app.trip WHERE", func(horse, _, driver uuid.UUID) string {
 			return startTripBody(horse, driver)
 		}},
-		{"creating a rig", "/api/combinations", "app.combination", func(horse, trailer, _ uuid.UUID) string {
+		{"creating a rig", "/api/combinations", "unit", "app.combination WHERE", func(horse, trailer, _ uuid.UUID) string {
 			return fmt.Sprintf(`{"motiveVehicleId":%q,"towed":[{"vehicleId":%q}]}`, horse, trailer)
+		}},
+		{"setting its status", "/api/vehicles/{unit}/status", "unit", "app.vehicle WHERE status = 'PARKED' AND", func(_, _, _ uuid.UUID) string {
+			return `{"status":"PARKED"}`
+		}},
+		{"scheduling its inspection", "/api/vehicles/{unit}/inspection-tasks", "unit", "app.inspection_task WHERE", func(_, _, _ uuid.UUID) string {
+			return `{}`
+		}},
+		{"recording its odometer", "/api/vehicles/{unit}/odometer-readings", "unit", "app.vehicle_odometer_reading WHERE", func(_, _, _ uuid.UUID) string {
+			return odometerBody("2026-01-15", 55000)
+		}},
+		{"voiding its inspection", "/api/inspections/{inspection}/void", "inspection", "app.inspection WHERE state = 'VOIDED' AND", func(_, _, _ uuid.UUID) string {
+			return `{"reason":"wrong unit"}`
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -372,6 +385,11 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 			driver := plantUser(t, ctx, admin, tenantID, auth.RoleDriver)
 			horse := plantHomedUnit(t, ctx, admin, tenantID, "HORSE", &mine)
 			trailer := plantHomedUnit(t, ctx, admin, tenantID, "TRAILER", &mine)
+			var inspection uuid.UUID
+			require.NoError(t, admin.QueryRow(ctx,
+				`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
+				 VALUES ($1, $2, $3, $4, now(), now(), 1000) RETURNING id`,
+				tenantID, horse, driver, uuid.New()).Scan(&inspection))
 
 			move, err := admin.Begin(ctx)
 			require.NoError(t, err)
@@ -381,17 +399,18 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 
 			done := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
-				done <- post(t, h, tt.path, tenantID.String(), manager.String(), tt.body(horse, trailer, driver))
+				path := strings.NewReplacer("{unit}", horse.String(), "{inspection}", inspection.String()).Replace(tt.path)
+				done <- post(t, h, path, tenantID.String(), manager.String(), tt.body(horse, trailer, driver))
 			}()
 			awaitWaiterOn(t, ctx, admin, move)
 			require.NoError(t, move.Commit(ctx))
 
 			rec := <-done
 			require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
-			require.Equal(t, "no such unit in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
+			require.Equal(t, "no such "+tt.thing+" in this fleet", decodeRefusal(t, rec.Body.Bytes()).Message)
 			var rows int
 			require.NoError(t, admin.QueryRow(ctx,
-				`SELECT count(*) FROM `+tt.table+` WHERE tenant_id = $1`, tenantID).Scan(&rows))
+				`SELECT count(*) FROM `+tt.wrote+` tenant_id = $1`, tenantID).Scan(&rows))
 			require.Zero(t, rows)
 		})
 	}

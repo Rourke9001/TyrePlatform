@@ -2,7 +2,6 @@ import type { Rig } from "../../api/combinations";
 import type {
   FitmentHistoryRow,
   OpenFitment,
-  OperatingGroup,
   Unit,
   UnitOdometerReading,
   UnitPosition,
@@ -151,18 +150,20 @@ export function diagramUnit(unit: Unit, states?: Map<string, PositionState>): Di
   };
 }
 
-export function operatingGroupChoices(
-  groups: OperatingGroup[],
+export function placeChoices(
+  open: { id: string; name: string }[],
   heldId: string | null,
   heldName: string | null,
-): { value: string; label: string }[] | null {
-  if (groups.length === 0 && heldId === null) return null;
+  offered = open,
+): { value: string; label: string }[] {
   const choices = [
     { value: "", label: "None" },
-    ...groups.map((g) => ({ value: g.id, label: g.name })),
+    ...offered.map((p) => ({ value: p.id, label: p.name })),
   ];
-  if (heldId !== null && !groups.some((g) => g.id === heldId)) {
-    choices.push({ value: heldId, label: `${heldName ?? heldId} (inactive)` });
+  if (heldId !== null && !offered.some((p) => p.id === heldId)) {
+    const name = heldName ?? heldId;
+    const isOpen = open.some((p) => p.id === heldId);
+    choices.push({ value: heldId, label: isOpen ? name : `${name} (closed)` });
   }
   return choices;
 }

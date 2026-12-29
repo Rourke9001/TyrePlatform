@@ -120,6 +120,10 @@ dl.unit-panel-facts {
   width: min(100%, 24rem);
 }
 
+.unit-form > .tr-btn {
+  scroll-margin-bottom: min(9rem, 30vh);
+}
+
 .unit-form.unit-form--row {
   display: flex;
   flex-wrap: wrap;

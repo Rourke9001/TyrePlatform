@@ -47,6 +47,7 @@ const (
 	codeTyreAlreadyFitted   = "tyre_already_fitted"
 	codeObservationResolved = "observation_resolved"
 	codeConcurrentChange    = "concurrent_change"
+	codeUnitChanged         = "unit_changed"
 
 	codePhotoTooLarge         = "photo_too_large"
 	codePhotoNotJPEG          = "photo_not_jpeg"
@@ -79,6 +80,8 @@ const (
 	msgTyreAlreadyFitted   = "that tyre is already fitted elsewhere; remove it first"
 	msgObservationResolved = "someone has already applied or dismissed that report; refresh the list"
 	msgConcurrentChange    = "another change to the same records landed at the same moment; try again"
+	msgUnitChanged         = "This unit was changed after you began, so nothing was saved. Look at it again, then save what you still want."
+	msgPageBeforeUpdate    = "The app is being updated. Nothing was saved. Copy what you typed and load the page again. If you see this again, wait a few minutes."
 
 	msgPhotoTooLarge         = "the photograph is larger than 1 MiB"
 	msgPhotoNotJPEG          = "the body is not a JPEG"

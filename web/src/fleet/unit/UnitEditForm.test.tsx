@@ -1,11 +1,11 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UnitEditForm } from "./UnitEditForm";
 import { ActorContext } from "../../auth/actorContext";
-import { operatingGroupsKey } from "./queryKeys";
+import { depotsKey, operatingGroupsKey, unitKey } from "./queryKeys";
 import { getDevTenantId } from "../../api/devTenant";
 import type { OperatingGroup, Unit } from "../../api/units";
 import { PageReads } from "../../office/PageReads";
@@ -25,8 +25,8 @@ import { keptWhole } from "../../test/keptWhole";
 import { RigList } from "../rigs/RigList";
 
 const DEPOTS = [
-  { id: "d1", name: "Alrode", type: "WORKSHOP" },
-  { id: "d2", name: "Isando", type: "WORKSHOP" },
+  { id: "d1", name: "Alrode", type: "DEPOT" },
+  { id: "d2", name: "Isando", type: "STORE" },
 ];
 
 const READ_DEPOTS = "GET /api/depots";
@@ -41,7 +41,7 @@ function serve(groups: OperatingGroup[] = []): FakeServer {
   });
 }
 
-function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQueryClient()) {
+function formOf(overrides: Partial<Unit>, client: QueryClient, readAt = 1) {
   const u = unit({
     id: "u9",
     fleetNumber: "HORSE-1",
@@ -50,15 +50,19 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
     homeDepotId: "d1",
     ...overrides,
   });
-  return render(
+  return (
     <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
       <QueryClientProvider client={client}>
         <PageReads>
-          <UnitEditForm unit={u} readAt={1} />
+          <UnitEditForm unit={u} readAt={readAt} />
         </PageReads>
       </QueryClientProvider>
-    </ActorContext.Provider>,
+    </ActorContext.Provider>
   );
+}
+
+function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQueryClient()) {
+  return render(formOf(overrides, client));
 }
 
 describe("editing a unit's description", () => {
@@ -98,7 +102,9 @@ describe("editing a unit's description", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([{ registration: "SBX999GP" }]);
+    expect(server.sent(SAVE)).toEqual([
+      { registration: "SBX999GP", seen: { registration: "SBX001GP" } },
+    ]);
   });
 
   it.each([
@@ -119,14 +125,22 @@ describe("editing a unit's description", () => {
     await waitFor(() => expect(fleetNumber).toHaveFocus());
     expect(fleetNumber).toHaveAccessibleDescription("Enter the fleet number.");
     expect(fleetNumber).toBeInvalid();
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter the fleet number.");
     expect(server.sent(SAVE)).toEqual([]);
 
     await user.clear(fleetNumber);
     await user.type(fleetNumber, "HORSE-2");
     expect(fleetNumber).toBeValid();
+    expect(screen.queryByText("Enter the fleet number.")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("The unit was saved.")).toBeInTheDocument();
-    expect(server.sent(SAVE)).toEqual([{ fleetNumber: "HORSE-2", registration: "SBX999GP" }]);
+    expect(server.sent(SAVE)).toEqual([
+      {
+        fleetNumber: "HORSE-2",
+        registration: "SBX999GP",
+        seen: { fleetNumber: "HORSE-1", registration: "SBX001GP" },
+      },
+    ]);
   });
 
   it("a new fleet number stands on Rigs too, also when Rigs was read a moment ago", async () => {
@@ -191,6 +205,7 @@ describe("editing a unit's description", () => {
 
   it("sends a field edited back to what it held before the last save", async () => {
     const user = userEvent.setup();
+    server.now(SAVE, ok(unit({ description: "Short haul" })));
     renderForm();
     const description = await screen.findByRole("textbox", { name: "Description" });
 
@@ -205,8 +220,8 @@ describe("editing a unit's description", () => {
 
     await waitFor(() =>
       expect(server.sent(SAVE)).toEqual([
-        { description: "Short haul" },
-        { description: "Long haul" },
+        { description: "Short haul", seen: { description: "Long haul" } },
+        { description: "Long haul", seen: { description: "Short haul" } },
       ]),
     );
   });
@@ -218,10 +233,10 @@ describe("editing a unit's description", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([{ homeDepotId: "" }]);
+    expect(server.sent(SAVE)).toEqual([{ homeDepotId: "", seen: { homeDepotId: "d1" } }]);
   });
 
-  it("splits tags on commas and sends the whole replacement list", async () => {
+  it("splits tags on commas, and sends the list with the one it was typed over", async () => {
     const user = userEvent.setup();
     renderForm({ tags: ["Reefer"] });
     const tags = await screen.findByRole("textbox", { name: "Tags" });
@@ -231,7 +246,9 @@ describe("editing a unit's description", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([{ tags: ["Reefer", "Long haul"] }]);
+    expect(server.sent(SAVE)).toEqual([
+      { tags: ["Reefer", "Long haul"], seen: { tags: ["Reefer"] } },
+    ]);
   });
 
   it("never sends a field it was not edited in, even after the read moved on", async () => {
@@ -258,7 +275,9 @@ describe("editing a unit's description", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([{ description: "Short haul" }]);
+    expect(server.sent(SAVE)).toEqual([
+      { description: "Short haul", seen: { description: "Long haul" } },
+    ]);
   });
 
   it("says that the depots are loading, and offers Try again when they failed", async () => {
@@ -322,9 +341,16 @@ describe("a truck that is read again under the form", () => {
     };
   }
 
-  it.each(["before", "after"])(
-    "keeps a colleague's tag beside one typed %s that read, and sends nothing that nobody typed",
-    async (when) => {
+  it.each([
+    { when: "before", tags: ["night", "long haul"], seen: { tags: ["night"] } },
+    {
+      when: "after",
+      tags: ["night", "hazchem", "long haul"],
+      seen: { tags: ["night", "hazchem"] },
+    },
+  ])(
+    "says which tags the box held when one was typed $when that read, and sends no other field",
+    async ({ when, tags, seen }) => {
       const { server, user, box, save, readAgain } = renderOver();
       const typed = () => user.type(box("Tags"), ", long haul");
       if (when === "before") await typed();
@@ -334,18 +360,18 @@ describe("a truck that is read again under the form", () => {
 
       await save();
       await screen.findByText("The unit was saved.");
-      expect(server.sent(SAVE)).toEqual([{ tags: ["night", "hazchem", "long haul"] }]);
+      expect(server.sent(SAVE)).toEqual([{ tags, seen }]);
     },
   );
 
-  it("takes off the tag that was taken out of the box, and no other", async () => {
+  it("leaves a tag that it never showed for the server to keep", async () => {
     const { server, user, box, save, readAgain } = renderOver();
     await user.clear(box("Tags"));
     await user.type(box("Tags"), "reefer");
     readAgain(NEWER);
     await save();
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([{ tags: ["hazchem", "reefer"] }]);
+    expect(server.sent(SAVE)).toEqual([{ tags: ["reefer"], seen: { tags: ["night"] } }]);
   });
 
   it("a box typed in and put back follows the newest read, and is not sent", async () => {
@@ -357,7 +383,9 @@ describe("a truck that is read again under the form", () => {
     await user.type(box("Description"), " east");
     await save();
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([{ description: "Long haul east" }]);
+    expect(server.sent(SAVE)).toEqual([
+      { description: "Long haul east", seen: { description: "Long haul" } },
+    ]);
   });
 
   it("words typed while a save runs stay, in another box and in the same one", async () => {
@@ -384,6 +412,7 @@ describe("a truck that is read again under the form", () => {
       expect(server.sent(SAVE)[1]).toEqual({
         description: "Long haul east coast",
         unitDescriptor: "Long",
+        seen: { description: "Long haul east", unitDescriptor: "" },
       }),
     );
   });
@@ -398,10 +427,15 @@ describe("a truck that is read again under the form", () => {
     await screen.findByText("The unit was saved.");
     expect(box("Description")).toHaveValue("Long haul");
     await save();
-    await waitFor(() => expect(server.sent(SAVE)[1]).toEqual({ description: "Long haul" }));
+    await waitFor(() =>
+      expect(server.sent(SAVE)[1]).toEqual({
+        description: "Long haul",
+        seen: { description: "Long hauls" },
+      }),
+    );
   });
 
-  it("keeps a colleague's tag that came while the save ran and more was typed", async () => {
+  it("a tag typed while a save runs is sent over the tags of that save", async () => {
     const reply = held();
     const { server, user, box, save } = renderOver({ [SAVE]: [reply.answer, ok(LOADED)] });
     await user.type(box("Tags"), ", long haul");
@@ -411,7 +445,10 @@ describe("a truck that is read again under the form", () => {
     await screen.findByText("The unit was saved.");
     await save();
     await waitFor(() =>
-      expect(server.sent(SAVE)[1]).toEqual({ tags: ["night", "hazchem", "long haul", "reefer"] }),
+      expect(server.sent(SAVE)[1]).toEqual({
+        tags: ["night", "long haul", "reefer"],
+        seen: { tags: ["night", "long haul"] },
+      }),
     );
   });
 
@@ -424,10 +461,8 @@ describe("a truck that is read again under the form", () => {
     expect(box("Description")).toHaveValue("Long haul east");
     await save();
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([
-      { description: "Long haul east" },
-      { description: "Long haul east" },
-    ]);
+    const sent = { description: "Long haul east", seen: { description: "Long haul" } };
+    expect(server.sent(SAVE)).toEqual([sent, sent]);
   });
 
   it("asks nothing about a box that a colleague emptied too", async () => {
@@ -437,11 +472,11 @@ describe("a truck that is read again under the form", () => {
     await save();
     await screen.findByText("The unit was saved.");
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(server.sent(SAVE)).toEqual([{ registration: "" }]);
+    expect(server.sent(SAVE)).toEqual([{ registration: "", seen: { registration: "SBX001GP" } }]);
   });
 
-  it("the question names what the newest read held at the press, and stays as it is", async () => {
-    const { user, box, save, readAgain } = renderOver();
+  it("a yes sends what the question showed at the press, also when a read came after it", async () => {
+    const { server, user, box, save, readAgain } = renderOver();
     await user.clear(box("Registration"));
     readAgain(NEWER);
     await save();
@@ -453,9 +488,208 @@ describe("a truck that is read again under the form", () => {
 
     await user.click(within(question).getByRole("button", { name: "Go back" }));
     await save();
-    expect(screen.getByRole("dialog", { name: "Remove details from HORSE-9?" })).toHaveTextContent(
-      "RegistrationSBX888GP",
+    const again = screen.getByRole("dialog", { name: "Remove details from HORSE-9?" });
+    expect(again).toHaveTextContent("RegistrationSBX888GP");
+    readAgain({ ...NEWER, registration: "SBX999GP" }, 4);
+    await user.click(within(again).getByRole("button", { name: "Remove and save" }));
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ registration: "", seen: { registration: "SBX888GP" } }]);
+  });
+});
+
+describe("a field that somebody else changed after typing began", () => {
+  const LOADED = unit({
+    id: "u9",
+    registration: "SBX001GP",
+    description: "Long haul",
+    bodyType: "Tautliner",
+    unitDescriptor: "Horse A",
+    homeDepotId: "d1",
+    homeDepotName: "Alrode",
+    operatingGroupId: "g1",
+    operatingGroupName: "Eastern",
+  });
+  const GROUPS = [
+    { id: "g1", name: "Eastern" },
+    { id: "g2", name: "Northern" },
+  ];
+  const overtaken = (changed: string[], now: Partial<Unit>) =>
+    refuse(409, "unit_changed", "This unit was changed after you began, so nothing was saved.", {
+      changed,
+      unit: { ...LOADED, ...now },
+    });
+  const changedTo = (words: string) =>
+    `This was changed to "${words}" after you began, so nothing was saved. Save again to replace it with yours.`;
+  const EMPTIED =
+    "This was emptied after you began, so nothing was saved. Save again to put yours in.";
+
+  function open(answers: Answer | Answer[]) {
+    const server = fakeServer({
+      [READ_DEPOTS]: ok(DEPOTS),
+      [READ_GROUPS]: ok(GROUPS),
+      [SAVE]: answers,
+    });
+    const client = testQueryClient();
+    renderForm(LOADED, client);
+    return { server, client, user: userEvent.setup() };
+  }
+  const box = (name: string) => screen.getByRole("textbox", { name });
+  const save = () => userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  async function type(name: string, text: string) {
+    await userEvent.clear(box(name));
+    if (text !== "") await userEvent.type(box(name), text);
+  }
+
+  it("says what stands there now at the field, keeps the typed words, and replaces it on the next press", async () => {
+    const { server, client } = open([
+      overtaken(["description"], { description: "Brakes fail", registration: "SBX777GP" }),
+      ok({ ...LOADED, description: "Long haul east", bodyType: "Flat deck" }),
+    ]);
+    client.setQueryData(unitKey("u9"), LOADED);
+    await type("Description", "Long haul east");
+    await type("Body type", "Flat deck");
+    await save();
+
+    await waitFor(() => expect(box("Description")).toHaveFocus());
+    expect(box("Description")).toHaveAccessibleDescription(changedTo("Brakes fail"));
+    expect(box("Description")).toHaveValue("Long haul east");
+    expect(box("Body type")).toHaveValue("Flat deck");
+    expect(box("Body type")).toBeValid();
+    expect(box("Registration")).toHaveValue("SBX777GP");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      changedTo("Brakes fail").replace("This", "Description"),
     );
+    expect(screen.queryByText("The unit was saved.")).toBeNull();
+    expect(client.getQueryState(unitKey("u9"))?.isInvalidated).toBe(true);
+
+    await save();
+    await screen.findByText("The unit was saved.");
+    expect(box("Description")).toBeValid();
+    const typed = { description: "Long haul east", bodyType: "Flat deck" };
+    expect(server.sent(SAVE)).toEqual([
+      { ...typed, seen: { description: "Long haul", bodyType: "Tautliner" } },
+      { ...typed, seen: { description: "Brakes fail", bodyType: "Tautliner" } },
+    ]);
+  });
+
+  it.each([
+    {
+      name: "Registration",
+      field: "registration",
+      now: { registration: "SBX777GP" },
+      said: changedTo("SBX777GP"),
+    },
+    { name: "Body type", field: "bodyType", now: { bodyType: null }, said: EMPTIED },
+    {
+      name: "Unit descriptor",
+      field: "unitDescriptor",
+      now: { unitDescriptor: "Horse B" },
+      said: changedTo("Horse B"),
+    },
+    {
+      name: "Fleet number",
+      field: "fleetNumber",
+      now: { fleetNumber: "HORSE-9" },
+      said: changedTo("HORSE-9"),
+    },
+  ])("$name says what somebody made of it", async ({ name, field, now, said }) => {
+    open(overtaken([field], now));
+    await type(name, "Mine");
+    await save();
+    await waitFor(() => expect(box(name)).toHaveAccessibleDescription(said));
+    expect(box(name)).toHaveValue("Mine");
+  });
+
+  it.each([
+    {
+      name: "Home depot",
+      field: "homeDepotId",
+      pick: "d2",
+      now: { homeDepotId: "d3", homeDepotName: "Durban" },
+      said: changedTo("Durban"),
+    },
+    {
+      name: "Operating group",
+      field: "operatingGroupId",
+      pick: "g2",
+      now: { operatingGroupId: null, operatingGroupName: null },
+      said: changedTo("None"),
+    },
+  ])("$name says it by name, and keeps the choice", async ({ name, field, pick, now, said }) => {
+    open(overtaken([field], now));
+    const picker = await screen.findByRole("combobox", { name });
+    await userEvent.selectOptions(picker, pick);
+    await save();
+    await waitFor(() => expect(picker).toHaveFocus());
+    expect(picker).toHaveAccessibleDescription(said);
+    expect(picker).toHaveValue(pick);
+  });
+
+  it("closes the question of Remove details, and asks again with what stands there now", async () => {
+    const { server, user } = open([
+      overtaken(["description"], { description: "Brakes fail" }),
+      ok({ ...LOADED, description: null }),
+    ]);
+    await type("Description", "");
+    await save();
+    const yes = () => user.click(screen.getByRole("button", { name: "Remove and save" }));
+    await yes();
+    await waitFor(() => expect(box("Description")).toHaveFocus());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(box("Description")).toHaveAccessibleDescription(changedTo("Brakes fail"));
+
+    await save();
+    expect(screen.getByRole("dialog")).toHaveTextContent("DescriptionBrakes fail");
+    await yes();
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([
+      { description: "", seen: { description: "Long haul" } },
+      { description: "", seen: { description: "Brakes fail" } },
+    ]);
+  });
+
+  it("leaves the focus with somebody who types on, and keeps every word", async () => {
+    const reply = held();
+    const { user } = open(reply.answer);
+    await type("Description", "Long haul east");
+    await save();
+    await user.click(box("Unit descriptor"));
+    await user.keyboard("B");
+    reply.settle(overtaken(["description"], { description: "Brakes fail" }));
+    await waitFor(() => expect(box("Description")).toBeInvalid());
+    expect(screen.getByRole("alert")).toHaveTextContent('Description was changed to "Brakes fail"');
+    await user.keyboard("C");
+    expect(box("Unit descriptor")).toHaveValue("Horse ABC");
+    expect(box("Description")).toHaveValue("Long haul east");
+  });
+
+  it("a box that was put back while the save ran shows the newer words, and the page says why", async () => {
+    const reply = held();
+    const { user } = open(reply.answer);
+    await user.type(box("Description"), "s");
+    await save();
+    await user.type(box("Description"), "{Backspace}");
+    reply.settle(overtaken(["description"], { description: "Brakes fail" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This unit was changed after you began, so nothing was saved.",
+    );
+    expect(box("Description")).toHaveValue("Brakes fail");
+    expect(box("Description")).toBeValid();
+  });
+
+  it("a save that then fails for another reason says that too", async () => {
+    open([
+      overtaken(["description"], { description: "Brakes fail" }),
+      refuse(500, "internal", "boom"),
+    ]);
+    await type("Description", "Long haul east");
+    await save();
+    await waitFor(() => expect(box("Description")).toBeInvalid());
+    await save();
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("The unit could not be saved."),
+    );
+    expect(screen.getByRole("button", { name: "Save changes" })).toHaveFocus();
   });
 });
 
@@ -509,7 +743,13 @@ describe("a save that empties a box", () => {
 
     expect(await screen.findByText("The unit was saved.")).toBeTruthy();
     expect(saves()).toBe(1);
-    expect(server.sent(SAVE)).toEqual([{ registration: "SBX999GP", description: "" }]);
+    expect(server.sent(SAVE)).toEqual([
+      {
+        registration: "SBX999GP",
+        description: "",
+        seen: { registration: "SBX001GP", description: "Long haul" },
+      },
+    ]);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save changes" }));
 
@@ -558,7 +798,9 @@ describe("a save that empties a box", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     expect(await screen.findByText("The unit was saved.")).toBeTruthy();
-    expect(server.sent(SAVE)).toEqual([{ registration: "SBX999GP" }]);
+    expect(server.sent(SAVE)).toEqual([
+      { registration: "SBX999GP", seen: { registration: "SBX001GP" } },
+    ]);
   });
 
   it("stays open while it saves, and says in the dialog that the save failed", async () => {
@@ -577,8 +819,7 @@ describe("a save that empties a box", () => {
     expect(saves()).toBe(1);
 
     reply.settle(refuse(500, "internal", "boom"));
-    const said = await screen.findByRole("alert");
-    expect(dialog.contains(said)).toBe(true);
+    const said = await within(dialog).findByRole("alert");
     expect(said.textContent).toContain("The unit could not be saved");
 
     await user.click(within(dialog).getByRole("button", { name: "Go back" }));
@@ -632,7 +873,9 @@ describe("the operating group", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([{ operatingGroupId: "g1" }]);
+    expect(server.sent(SAVE)).toEqual([
+      { operatingGroupId: "g1", seen: { operatingGroupId: "g2" } },
+    ]);
   });
 
   it("sends an empty string to clear the group", async () => {
@@ -643,7 +886,7 @@ describe("the operating group", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([{ operatingGroupId: "" }]);
+    expect(server.sent(SAVE)).toEqual([{ operatingGroupId: "", seen: { operatingGroupId: "g2" } }]);
   });
 
   it("keeps a retired group selected and sends nothing for it when another field changes", async () => {
@@ -652,7 +895,7 @@ describe("the operating group", () => {
     renderForm({ operatingGroupId: "g0", operatingGroupName: "Old routes" });
     const picker = await screen.findByRole("combobox", { name: "Operating group" });
     expect((picker as HTMLSelectElement).value).toBe("g0");
-    expect(within(picker).getByRole("option", { name: "Old routes (inactive)" })).toBeTruthy();
+    expect(within(picker).getByRole("option", { name: "Old routes (closed)" })).toBeTruthy();
 
     const description = screen.getByRole("textbox", { name: "Description" });
     await user.clear(description);
@@ -660,7 +903,9 @@ describe("the operating group", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await screen.findByText("The unit was saved.");
-    expect(server.sent(SAVE)).toEqual([{ description: "Short haul" }]);
+    expect(server.sent(SAVE)).toEqual([
+      { description: "Short haul", seen: { description: "Long haul" } },
+    ]);
   });
 
   it("shows the field for a retired group when the tenant has no active one", async () => {
@@ -671,7 +916,7 @@ describe("the operating group", () => {
       within(picker)
         .getAllByRole("option")
         .map((o) => o.textContent),
-    ).toEqual(["None", "Old routes (inactive)"]);
+    ).toEqual(["None", "Old routes (closed)"]);
   });
 
   it("sends only the next change after a group was saved", async () => {
@@ -691,7 +936,10 @@ describe("the operating group", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() =>
-      expect(server.sent(SAVE)).toEqual([{ operatingGroupId: "g1" }, { registration: "SBX999GP" }]),
+      expect(server.sent(SAVE)).toEqual([
+        { operatingGroupId: "g1", seen: { operatingGroupId: "g2" } },
+        { registration: "SBX999GP", seen: { registration: "SBX001GP" } },
+      ]),
     );
   });
 
@@ -709,5 +957,280 @@ describe("the operating group", () => {
     expect(await screen.findByText("We could not load the operating groups.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Home depot" })).toBeTruthy();
+  });
+});
+
+describe("a depot or an operating group that has closed", () => {
+  const GROUPS = [{ id: "g1", name: "Eastern" }];
+  const HOME = { homeDepotId: "d1", homeDepotName: "Alrode" };
+  const PLACES = [
+    {
+      name: "Home depot",
+      field: "homeDepotId",
+      held: { homeDepotId: "d9", homeDepotName: "Durban" },
+      own: "d9",
+      other: "d2",
+      words: "Durban (closed)",
+    },
+    {
+      name: "Operating group",
+      field: "operatingGroupId",
+      held: { operatingGroupId: "g9", operatingGroupName: "Coastal" },
+      own: "g9",
+      other: "g1",
+      words: "Coastal (closed)",
+    },
+  ];
+  const tenant = getDevTenantId() ?? "default";
+  const box = (name: string) => screen.getByRole("textbox", { name });
+  const save = () => userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  it.each(PLACES)(
+    "$name shows the unit's own one by name, and another field saves without it",
+    async ({ name, held: own, words }) => {
+      const server = serve(GROUPS);
+      renderForm(own);
+      const picker = await screen.findByRole("combobox", { name });
+      expect(picker).toHaveDisplayValue(words);
+      await userEvent.type(box("Body type"), "Flat deck");
+      await save();
+      await screen.findByText("The unit was saved.");
+      expect(server.sent(SAVE)).toEqual([{ bodyType: "Flat deck", seen: { bodyType: "" } }]);
+    },
+  );
+
+  it.each(PLACES)(
+    "$name lets the person go back to it, which changes nothing",
+    async ({ name, held: own, own: ownId, other }) => {
+      const server = serve(GROUPS);
+      renderForm(own);
+      const picker = await screen.findByRole("combobox", { name });
+      await userEvent.selectOptions(picker, other);
+      await userEvent.selectOptions(picker, ownId);
+      await save();
+      expect(screen.getByRole("alert")).toHaveTextContent("Nothing has changed");
+      expect(server.sent(SAVE)).toEqual([]);
+    },
+  );
+
+  it("a depot that closes after it was chosen stays in the box by name, and is sent for the server to refuse", async () => {
+    const server = serve();
+    const client = testQueryClient();
+    const refused = "Isando is not an active depot or store";
+    server.now(SAVE, [refuse(422, "invalid_submission", refused), ok(unit())]);
+    renderForm(HOME, client);
+    const picker = await screen.findByRole("combobox", { name: "Home depot" });
+    await userEvent.selectOptions(picker, "d2");
+    await userEvent.type(box("Description"), " east");
+    server.now(READ_DEPOTS, ok([DEPOTS[0]]));
+    await act(() => client.refetchQueries({ queryKey: depotsKey(tenant) }));
+    await waitFor(() => expect(picker).toHaveDisplayValue("Isando (no longer listed)"));
+    await save();
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(refused));
+    expect(picker).toHaveDisplayValue("Isando (no longer listed)");
+    expect(box("Description")).toHaveValue("Long haul east");
+
+    await userEvent.selectOptions(picker, "d1");
+    expect(within(picker).queryByRole("option", { name: /Isando/ })).toBeNull();
+    await save();
+    await screen.findByText("The unit was saved.");
+    const description = { description: "Long haul east", seen: { description: "Long haul" } };
+    expect(server.sent(SAVE)).toEqual([
+      {
+        description: "Long haul east",
+        homeDepotId: "d2",
+        seen: { description: "Long haul", homeDepotId: "d1" },
+      },
+      description,
+    ]);
+  });
+
+  it("the only group, closed after it was chosen, stays with its box, and is sent", async () => {
+    const server = serve(GROUPS);
+    const client = testQueryClient();
+    renderForm({}, client);
+    const picker = await screen.findByRole("combobox", { name: "Operating group" });
+    await userEvent.selectOptions(picker, "g1");
+    server.now(READ_GROUPS, ok([]));
+    await act(() => client.refetchQueries({ queryKey: operatingGroupsKey(tenant) }));
+    await waitFor(() => expect(picker).toHaveDisplayValue("Eastern (no longer listed)"));
+    await save();
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ operatingGroupId: "g1", seen: { operatingGroupId: "" } }]);
+    await userEvent.selectOptions(picker, "");
+    expect(picker).toHaveFocus();
+    expect(picker).toHaveDisplayValue("None");
+  });
+});
+
+describe("the depots that a unit may be given", () => {
+  const RETREADER = { id: "d7", name: "Retread Co", type: "RETREADER" };
+  const ROADSIDE = { id: "d8", name: "Roadside", type: "BREAKDOWN_SUPPLIER" };
+  const names = (picker: HTMLElement) =>
+    within(picker)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+
+  it("are depots and stores only", async () => {
+    serve().now(READ_DEPOTS, ok([...DEPOTS, RETREADER, ROADSIDE]));
+    renderForm();
+    const picker = await screen.findByRole("combobox", { name: "Home depot" });
+    expect(names(picker)).toEqual(["None", "Alrode", "Isando"]);
+  });
+
+  it("a unit that already stands at another kind shows it by name, and keeps it", async () => {
+    const server = serve();
+    server.now(READ_DEPOTS, ok([...DEPOTS, RETREADER, ROADSIDE]));
+    renderForm({ homeDepotId: "d8", homeDepotName: "Roadside" });
+    const picker = await screen.findByRole("combobox", { name: "Home depot" });
+    expect(picker).toHaveDisplayValue("Roadside");
+    expect(names(picker)).toEqual(["None", "Alrode", "Isando", "Roadside"]);
+    await userEvent.type(screen.getByRole("textbox", { name: "Body type" }), "Flat deck");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ bodyType: "Flat deck", seen: { bodyType: "" } }]);
+  });
+});
+
+describe("where the answer to a press is said", () => {
+  const button = () => screen.getByRole("button", { name: "Save changes" });
+  const box = (name: string) => screen.getByRole("textbox", { name });
+  const theirs = unit({ id: "u9", registration: "SBX001GP", description: "Brakes fail" });
+  const ENDINGS = [
+    { ending: "saved", answer: ok(unit()), role: "status", words: "The unit was saved." },
+    {
+      ending: "overtaken by a colleague",
+      answer: refuse(409, "unit_changed", "This unit was changed.", {
+        changed: ["description"],
+        unit: theirs,
+      }),
+      role: "alert",
+      words: 'Description was changed to "Brakes fail" after you began, so nothing was saved.',
+    },
+    {
+      ending: "refused",
+      answer: refuse(409, "fleet_number_taken", "a unit with that fleet number already exists"),
+      role: "alert",
+      words: "a unit with that fleet number already exists",
+    },
+    {
+      ending: "failed",
+      answer: refuse(500, "internal", "boom"),
+      role: "alert",
+      words: "The unit could not be saved.",
+    },
+    { ending: "unanswered", answer: dropped, role: "alert", words: "The unit could not be saved." },
+  ];
+
+  it.each(ENDINGS)(
+    "$ending: in a line that was there before it, also for somebody who types on",
+    async ({ answer, role, words }) => {
+      const server = serve();
+      const reply = held();
+      server.now(SAVE, reply.answer);
+      renderForm();
+      const line = await screen.findByRole(role);
+      expect(line).toBeEmptyDOMElement();
+      await userEvent.type(box("Description"), " east");
+      await userEvent.click(button());
+      await userEvent.type(box("Tags"), "night");
+      reply.settle(answer);
+      await waitFor(() => expect(line).toHaveTextContent(words));
+      expect(line).toBeInTheDocument();
+      expect(box("Tags")).toHaveFocus();
+    },
+  );
+
+  it.each(ENDINGS)(
+    "$ending: the focus never drops from a person who waits",
+    async ({ ending, answer, role, words }) => {
+      const server = serve();
+      const reply = held();
+      server.now(SAVE, reply.answer);
+      renderForm();
+      await userEvent.type(await screen.findByRole("textbox", { name: "Description" }), " east");
+      await userEvent.click(button());
+      expect(button()).toHaveFocus();
+      expect(button()).toBeEnabled();
+      expect(button()).toHaveAttribute("aria-busy", "true");
+      reply.settle(answer);
+      await waitFor(() => expect(screen.getByRole(role)).toHaveTextContent(words));
+      const at = ending === "overtaken by a colleague" ? box("Description") : button();
+      await waitFor(() => expect(at).toHaveFocus());
+    },
+  );
+
+  it.each(
+    ENDINGS.slice(0, 2).flatMap((ending) => [
+      { ...ending, order: "before" },
+      { ...ending, order: "after" },
+    ]),
+  )(
+    "$ending: a letter typed just $order the answer, with nothing drawn between them, is kept",
+    async ({ answer, role, words, order }) => {
+      const reply = held();
+      serve().now(SAVE, reply.answer);
+      const client = testQueryClient();
+      client.setQueryData(unitKey("u9"), theirs);
+      renderForm({}, client);
+      await userEvent.type(await screen.findByRole("textbox", { name: "Description" }), " east");
+      await userEvent.click(button());
+
+      const typeALetter = () =>
+        fireEvent.change(box("Description"), { target: { value: "Long haul east!" } });
+      const takeTheAnswer = async () => {
+        const taken = () => client.getQueryState(unitKey("u9"))?.isInvalidated === true;
+        reply.settle(answer);
+        for (let turn = 0; turn < 100 && !taken(); turn++) await Promise.resolve();
+        expect(taken()).toBe(true);
+        expect(button()).toHaveAttribute("aria-busy", "true");
+      };
+      await act(async () => {
+        if (order === "before") typeALetter();
+        await takeTheAnswer();
+        if (order === "after") typeALetter();
+      });
+
+      await waitFor(() => expect(screen.getByRole(role)).toHaveTextContent(words));
+      expect(box("Description")).toHaveValue("Long haul east!");
+      expect(button()).not.toHaveAttribute("aria-busy");
+    },
+  );
+
+  it("Enter in a box leads to the button, where the answer stands", async () => {
+    serve().now(SAVE, refuse(500, "internal", "boom"));
+    renderForm();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Fleet number" }), "2{Enter}");
+    await waitFor(() => expect(button()).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent("The unit could not be saved.");
+  });
+
+  it("brings the button and its line into view for a person who waits, and moves nothing for one who went on", async () => {
+    const shown = vi.spyOn(Element.prototype, "scrollIntoView");
+    const server = serve();
+    const reply = held();
+    server.now(SAVE, [refuse(500, "internal", "boom"), reply.answer]);
+    renderForm();
+    await userEvent.type(await screen.findByRole("textbox", { name: "Description" }), " east");
+    await userEvent.click(button());
+    await waitFor(() => expect(shown.mock.contexts).toEqual([button()]));
+
+    await userEvent.click(button());
+    await userEvent.type(box("Tags"), "night");
+    reply.settle(refuse(500, "internal", "boom"));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("The unit could not be saved."),
+    );
+    expect(shown).toHaveBeenCalledTimes(1);
+    shown.mockRestore();
+  });
+
+  it("stands below the button, so that a second press lands on the button again", async () => {
+    serve();
+    renderForm();
+    await screen.findByRole("option", { name: "Alrode" });
+    for (const line of [screen.getByRole("status"), screen.getByRole("alert")]) {
+      expect(button().compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
   });
 });

@@ -7,6 +7,7 @@ import { loadEnv } from "vite";
 import config from "../playwright.production.config";
 import { stubIdentityProvider, type IdpSettings } from "./idp";
 import { TEST_API_ORIGIN, stubProductionApi } from "./productionApi";
+import { throughAServer } from "./serverThatHangs";
 
 const webOrigin = new URL(config.use?.baseURL ?? "").origin;
 const env = loadEnv("production", resolve(dirname(fileURLToPath(import.meta.url)), ".."), "VITE_");
@@ -549,6 +550,53 @@ test("a production bundle without config.json says so, calls no API and keeps it
   const box = await page.getByRole("button", { name: "Try again" }).boundingBox();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect(violations).toEqual([]);
+});
+
+test(
+  "one press opens the app when its settings never answered before",
+  everyEngine,
+  async ({ page }) => {
+    let hangs = true;
+    const settingsHang = (path: string) => hangs && path === "/config.json";
+    await throughAServer(webOrigin, settingsHang, async (origin) => {
+      await page.goto(`${origin}/`, { waitUntil: "commit" });
+      const tryAgain = page.getByRole("button", { name: "Try again" });
+      await expect(tryAgain).toBeVisible({ timeout: 15_000 });
+      await tryAgain.click();
+      await expect(tryAgain).toHaveCount(0);
+      await expect(tryAgain).toBeVisible({ timeout: 15_000 });
+      hangs = false;
+      await tryAgain.click();
+      await expect(page.getByRole("button", { name: "Email me a sign-in code" })).toBeVisible();
+    });
+  },
+);
+
+test("a text field that Tab reaches stands whole in the window", everyEngine, async ({ page }) => {
+  await signInAsAdmin(page);
+  await page.setViewportSize({ width: 390, height: 420 });
+  await page.goto("/admin/users/new");
+  const last = page.getByLabel("Staff number");
+  await expect(last).toBeVisible();
+  const hidden = () =>
+    page.evaluate(() => {
+      const field = document.activeElement;
+      if (!(field instanceof HTMLInputElement)) return null;
+      const { top, bottom } = field.getBoundingClientRect();
+      const bar = document.querySelector("header")?.getBoundingClientRect().bottom ?? 0;
+      return Math.max(bar - top, bottom - window.innerHeight, 0);
+    });
+  const seen = new Set<string>();
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let presses = 0; presses < 12; presses++) {
+      await page.keyboard.press(key);
+      if ((await hidden()) === null) continue;
+      seen.add(`${key} ${await page.evaluate(() => document.activeElement?.id ?? "")}`);
+      await expect.poll(hidden).toBe(0);
+    }
+    await last.focus();
+  }
+  expect(seen.size).toBeGreaterThan(4);
 });
 
 test("the web-app manifest and every icon are served as files, not as the app", async ({

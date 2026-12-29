@@ -57,6 +57,11 @@
   color: var(--ok);
 }
 
+.tr-banner__title,
+.tr-banner__body {
+  overflow-wrap: anywhere;
+}
+
 .tr-banner__title {
   font-weight: 700;
   line-height: 22px;

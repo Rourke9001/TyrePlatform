@@ -149,6 +149,11 @@ function RotateFields({
     );
   }
 
+  function targetOf(positionId: string): string {
+    const target = targets[positionId] ?? "";
+    return targetsFor(destinationOf(positionId)).some((p) => p.id === target) ? target : "";
+  }
+
   const touched = new Set([unit.id, ...chosen.map((p) => destinationOf(p.id))]);
   const involved = rigUnits.filter((u) => touched.has(u.id));
   const perUnit = involved.length > 1;
@@ -162,10 +167,9 @@ function RotateFields({
     }
     const moves: RotationMove[] = [];
     for (const position of chosen) {
-      const target = targets[position.id] ?? "";
+      const target = targetOf(position.id);
       const tread = (treads[position.id] ?? "").trim();
-      const offerable = targetsFor(destinationOf(position.id)).some((p) => p.id === target);
-      if (target === "" || tread === "" || position.fitment === null || !offerable) {
+      if (target === "" || tread === "" || position.fitment === null) {
         setRefused(INCOMPLETE);
         return;
       }
@@ -259,7 +263,7 @@ function RotateFields({
                   <Field label={`Target for ${p.code}`}>
                     <Select
                       id={`rotate-target-${p.id}`}
-                      value={targets[p.id] ?? ""}
+                      value={targetOf(p.id)}
                       onChange={(e) => setTargets({ ...targets, [p.id]: e.target.value })}
                       options={[
                         { value: "", label: "Choose…" },

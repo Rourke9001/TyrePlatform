@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost } from "./client";
+import { ApiError, apiGet, apiPatch, apiPost } from "./client";
 import type { UnitKind } from "./vehicles";
 
 export interface OpenFitment {
@@ -64,6 +64,7 @@ export interface Unit {
   configurationId: string;
   configurationName: string;
   homeDepotId: string | null;
+  homeDepotName: string | null;
   operatingGroupId: string | null;
   operatingGroupName: string | null;
   tyresFitted: number | null;
@@ -126,6 +127,8 @@ export interface Depot {
   name: string;
   type: DepotType;
 }
+
+export const isDepotOrStore = ({ type }: Depot) => type === "DEPOT" || type === "STORE";
 
 export function fetchUnit(id: string): Promise<Unit> {
   return apiGet<Unit>(`/api/vehicles/${id}`);
@@ -221,19 +224,38 @@ export function rotateTyres(unitId: string, body: Rotation): Promise<RotationRes
   return apiPost<RotationResult>(`/api/vehicles/${unitId}/rotations`, body);
 }
 
-export interface UnitPatch {
-  fleetNumber?: string;
-  registration?: string;
-  description?: string;
-  bodyType?: string;
-  unitDescriptor?: string;
-  homeDepotId?: string;
-  operatingGroupId?: string;
-  tags?: string[];
+export interface UnitDetails {
+  fleetNumber: string;
+  registration: string;
+  description: string;
+  bodyType: string;
+  unitDescriptor: string;
+  homeDepotId: string;
+  operatingGroupId: string;
+  tags: string[];
 }
 
-export function patchUnit(id: string, body: UnitPatch): Promise<Unit> {
-  return apiPatch<Unit>(`/api/vehicles/${id}`, body);
+export type UnitEdits = {
+  [Field in keyof UnitDetails]?: { seen: UnitDetails[Field]; to: UnitDetails[Field] };
+};
+
+export function patchUnit(id: string, edits: UnitEdits): Promise<Unit> {
+  const fields = Object.entries(edits);
+  return apiPatch<Unit>(`/api/vehicles/${id}`, {
+    ...Object.fromEntries(fields.map(([field, { to }]) => [field, to])),
+    seen: Object.fromEntries(fields.map(([field, { seen }]) => [field, seen])),
+  });
+}
+
+export interface UnitChanged {
+  changed: (keyof UnitDetails)[];
+  unit: Unit;
+}
+
+export function unitChanged(error: unknown): UnitChanged | null {
+  return error instanceof ApiError && error.code === "unit_changed"
+    ? (error.detail as UnitChanged)
+    : null;
 }
 
 export function checkOdometerReading(

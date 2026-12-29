@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -19,25 +18,37 @@ func unitSource(a auth.Actor) string {
 	return `app.v_depot_vehicle`
 }
 
-// FOR SHARE keeps the unit in the actor's depots until the write commits. FOR UPDATE
-// could deadlock with a write that locks a tyre before its unit.
+type unitLock string
+
+const (
+	lockForShare       unitLock = "FOR SHARE"
+	lockForNoKeyUpdate unitLock = "FOR NO KEY UPDATE"
+	lockForUpdate      unitLock = "FOR UPDATE"
+)
+
+// FOR UPDATE could deadlock with a write that locks a tyre before its unit.
 func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
 	if a.Scope() == auth.ScopeTenant {
 		return nil
 	}
-	var locked uuid.UUID
-	err := tx.QueryRow(ctx,
-		`SELECT v.id FROM app.vehicle v
-		  WHERE v.id = $1
-		    AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
-		  FOR SHARE OF v`, vehicleID).Scan(&locked)
-	if errors.Is(err, pgx.ErrNoRows) {
+	return lockReachableUnit(ctx, tx, a, vehicleID, lockForShare, notFound)
+}
+
+// The first check keeps a request from waiting for a unit outside the actor's depots.
+// Postgres does not run it again after a wait, so a second statement does.
+func lockReachableUnit(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, lock unitLock, notFound string) error {
+	locked, err := tx.Exec(ctx, `
+		SELECT FROM app.vehicle v
+		 WHERE v.id = $1
+		   AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
+		   `+string(lock)+` OF v`, vehicleID)
+	if err != nil {
+		return fmt.Errorf("locking unit %s: %w", vehicleID, err)
+	}
+	if locked.RowsAffected() == 0 {
 		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
 	}
-	if err != nil {
-		return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
-	}
-	return nil
+	return checkUnitInScope(ctx, tx, a, vehicleID, notFound)
 }
 
 // For a write that locks several units in id order, where locking one of them

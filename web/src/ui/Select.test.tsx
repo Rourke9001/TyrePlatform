@@ -48,6 +48,25 @@ describe("Select", () => {
     expect(screen.getByRole("combobox", { name: "Rule" })).toHaveValue("");
   });
 
+  it("keeps what was chosen, by its name, when it leaves the list", () => {
+    const props = { "aria-label": "Severity", onChange: vi.fn(), value: "WARNING" };
+    const { rerender } = render(<Select {...props} options={options} />);
+    rerender(<Select {...props} options={[options[0]]} />);
+    const select = screen.getByRole("combobox", { name: "Severity" });
+    expect(select).toHaveValue("WARNING");
+    expect(select).toHaveDisplayValue("Warning (no longer listed)");
+
+    rerender(<Select {...props} options={options} />);
+    expect(select).toHaveDisplayValue("Warning");
+    rerender(<Select {...props} value="CRITICAL" options={[options[0]]} />);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Critical"]);
+  });
+
+  it("never shows its first choice for a value that is not in the list", () => {
+    render(<Select aria-label="Severity" value="OLD" onChange={vi.fn()} options={options} />);
+    expect(screen.getByRole("combobox")).toHaveDisplayValue("Not listed");
+  });
+
   it("flags its frame when invalid", () => {
     render(<Select aria-label="Rule" options={options} aria-invalid size="glove" />);
     const frame = screen.getByRole("combobox", { name: "Rule" }).parentElement;

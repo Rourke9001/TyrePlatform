@@ -195,6 +195,7 @@ export function unit(overrides: Partial<Unit> = {}): Unit {
     configurationId: "c1",
     configurationName: "6x4 horse",
     homeDepotId: null,
+    homeDepotName: null,
     operatingGroupId: null,
     operatingGroupName: null,
     tyresFitted: null,

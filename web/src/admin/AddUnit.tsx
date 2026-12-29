@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
-import { createUnit, type CreatedUnit, type UnitKind } from "../api/admin";
+import { type AxleConfiguration, createUnit, type CreatedUnit, type UnitKind } from "../api/admin";
 import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { getDevTenantId } from "../api/devTenant";
 import { vehiclesKey } from "../fleet/unit/queryKeys";
@@ -32,6 +32,15 @@ const CREATE_WORDING: RefusalWording = {
 };
 
 export function AddUnit() {
+  return (
+    <section aria-labelledby="add-unit-heading" className="adm-page tr-stack">
+      <PageHeader title="Add a unit" headingId="add-unit-heading" />
+      <Load of={theAxleLayouts()}>{(layouts) => <AddUnitForm layouts={layouts} />}</Load>
+    </section>
+  );
+}
+
+function AddUnitForm({ layouts }: { layouts: AxleConfiguration[] }) {
   const tenantKey = getDevTenantId() ?? "default";
   const client = useQueryClient();
 
@@ -39,6 +48,7 @@ export function AddUnit() {
   const [registration, setRegistration] = useState("");
   const [unitKind, setUnitKind] = useState<UnitKind | "">("");
   const [configurationId, setConfigurationId] = useState("");
+  if (configurationId === "" && layouts.length > 0) setConfigurationId(layouts[0].id);
   const [added, setAdded] = useState<CreatedUnit | null>(null);
 
   const create = useMutation({
@@ -53,92 +63,83 @@ export function AddUnit() {
     },
   });
 
-  function submit(e: FormEvent, layout: string) {
+  function submit(e: FormEvent) {
     e.preventDefault();
     if (unitKind === "") return;
     setAdded(null);
     create.mutate({
       fleetNumber,
       registration: registration === "" ? undefined : registration,
-      configurationId: layout,
+      configurationId,
       unitKind,
     });
   }
 
+  if (configurationId === "") {
+    return (
+      <EmptyState kind="nothing yet" icon={TruckIcon} title="No axle layouts yet">
+        A unit cannot be added without one.
+      </EmptyState>
+    );
+  }
+
   return (
-    <section aria-labelledby="add-unit-heading" className="adm-page tr-stack">
-      <PageHeader title="Add a unit" headingId="add-unit-heading" />
+    <>
+      <Card>
+        <form className="tr-stack" onSubmit={submit}>
+          <Field label="Fleet number">
+            <TextInput
+              id="fleetNumber"
+              mono
+              value={fleetNumber}
+              onChange={(e) => setFleetNumber(e.target.value)}
+              required
+            />
+          </Field>
 
-      <Load of={theAxleLayouts()}>
-        {(layouts) => {
-          if (layouts.length === 0) {
-            return (
-              <EmptyState kind="nothing yet" icon={TruckIcon} title="No axle layouts yet">
-                A unit cannot be added without one.
-              </EmptyState>
-            );
-          }
-          const layout = layouts.find((c) => c.id === configurationId) ?? layouts[0];
-          return (
-            <Card>
-              <form className="tr-stack" onSubmit={(e) => submit(e, layout.id)}>
-                <Field label="Fleet number">
-                  <TextInput
-                    id="fleetNumber"
-                    mono
-                    value={fleetNumber}
-                    onChange={(e) => setFleetNumber(e.target.value)}
-                    required
-                  />
-                </Field>
+          <Field label="Registration">
+            <TextInput
+              id="registration"
+              mono
+              value={registration}
+              onChange={(e) => setRegistration(e.target.value)}
+            />
+          </Field>
 
-                <Field label="Registration">
-                  <TextInput
-                    id="registration"
-                    mono
-                    value={registration}
-                    onChange={(e) => setRegistration(e.target.value)}
-                  />
-                </Field>
+          <Field label="Unit kind">
+            <Select
+              id="unitKind"
+              value={unitKind}
+              onChange={(e) => setUnitKind(e.target.value as UnitKind)}
+              required
+              options={[{ value: "", label: "Choose…" }, ...KINDS]}
+            />
+          </Field>
 
-                <Field label="Unit kind">
-                  <Select
-                    id="unitKind"
-                    value={unitKind}
-                    onChange={(e) => setUnitKind(e.target.value as UnitKind)}
-                    required
-                    options={[{ value: "", label: "Choose…" }, ...KINDS]}
-                  />
-                </Field>
+          <Field label="Axle configuration">
+            <Select
+              id="configurationId"
+              value={configurationId}
+              onChange={(e) => setConfigurationId(e.target.value)}
+              required
+              options={layouts.map((c) => ({
+                value: c.id,
+                label: `${c.name} (${c.code} v${String(c.version)})`,
+              }))}
+            />
+          </Field>
 
-                <Field label="Axle configuration">
-                  <Select
-                    id="configurationId"
-                    value={layout.id}
-                    onChange={(e) => setConfigurationId(e.target.value)}
-                    required
-                    options={layouts.map((c) => ({
-                      value: c.id,
-                      label: `${c.name} (${c.code} v${String(c.version)})`,
-                    }))}
-                  />
-                </Field>
-
-                <div>
-                  <Button variant="primary" type="submit" disabled={create.isPending}>
-                    {create.isPending ? "Adding…" : "Add unit"}
-                  </Button>
-                </div>
-              </form>
-            </Card>
-          );
-        }}
-      </Load>
-
+          <div>
+            <Button variant="primary" type="submit" disabled={create.isPending}>
+              {create.isPending ? "Adding…" : "Add unit"}
+            </Button>
+          </div>
+        </form>
+      </Card>
       {create.isError && (
         <Banner tone="critical" title={refusalMessage(create.error, CREATE_WORDING)} />
       )}
       {added && <p role="status">{added.fleetNumber} was added.</p>}
-    </section>
+    </>
   );
 }

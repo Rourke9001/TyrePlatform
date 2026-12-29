@@ -372,8 +372,8 @@ describe("what the truck page says of its reads", () => {
       const trip = await card("Trip");
       await userEvent.selectOptions(within(trip).getByLabelText("Driver"), "d1");
       expect(within(trip).getByRole("button", { name: "Start trip" })).toBeEnabled();
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        /^You have no signal\.What you see was read at \d\d:\d\d\.$/,
+      expect(screen.getAllByRole("alert").map((line) => line.textContent)).toContainEqual(
+        expect.stringMatching(/^You have no signal\.What you see was read at \d\d:\d\d\.$/),
       );
     });
   });
@@ -424,7 +424,9 @@ describe("what the truck page says of its reads", () => {
     expect(await screen.findByRole("textbox", { name: "Registration" })).toHaveValue("SBX777GP");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("The unit was saved.");
-    expect(server.sent("PATCH /api/vehicles/u9")).toEqual([{ description: "Bull bar" }]);
+    expect(server.sent("PATCH /api/vehicles/u9")).toEqual([
+      { description: "Bull bar", seen: { description: "" } },
+    ]);
 
     server.now(TRUCK, ok({ ...HORSE, registration: "SBX888GP" }));
     await act(() => client.refetchQueries({ queryKey: unitKey("u9") }));

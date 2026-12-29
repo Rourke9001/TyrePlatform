@@ -43,11 +43,9 @@ beforeEach(() => {
   };
   const real = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((el, pseudo) => {
-    const covered = parseFloat(
-      document.documentElement.style.getPropertyValue("--covered-bottom").replace("calc(", ""),
-    );
+    const covered = document.documentElement.style.getPropertyValue("--covered-bottom");
     return el === document.documentElement
-      ? ({ scrollPaddingTop: "64px", scrollPaddingBottom: `${covered}px` } as CSSStyleDeclaration)
+      ? ({ scrollPaddingTop: "64px", scrollPaddingBottom: covered } as CSSStyleDeclaration)
       : real(el, pseudo);
   });
 });

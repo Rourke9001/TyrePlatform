@@ -388,7 +388,7 @@ COMMIT;
 Expect the new name, active, beside the tenant's others. A name the
 tenant already has is refused (`operating_group_tenant_id_name_key`) and
 nothing is written. A group is retired by setting `active` to false, never
-deleted (DR-014). A unit keeps a retired group, shown as "(inactive)" on
+deleted (DR-014). A unit keeps a retired group, shown as "(closed)" on
 its form, until someone clears it.
 
 ## Load or reset the demonstration tenant (staging only)

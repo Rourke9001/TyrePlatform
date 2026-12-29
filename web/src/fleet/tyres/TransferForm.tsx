@@ -4,7 +4,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { ApiError } from "../../api/apiError";
 import { getDevTenantId } from "../../api/devTenant";
 import { transferTyre, type Tyre } from "../../api/tyres";
-import type { Depot } from "../../api/units";
+import { type Depot, isDepotOrStore } from "../../api/units";
 import type { RefusalWording } from "../../api/refusal";
 import { Load } from "../../office/Load";
 import { theDepots } from "../../office/reads";
@@ -124,9 +124,7 @@ export function TransferForm({
         <Load of={theDepots()} beside>
           {(depots) => {
             if (depots === null) return null;
-            const choices = depots.filter(
-              (d) => (d.type === "DEPOT" || d.type === "STORE") && d.id !== tyre.depotId,
-            );
+            const choices = depots.filter((d) => isDepotOrStore(d) && d.id !== tyre.depotId);
             if (choices.length === 0) {
               return (
                 <p role="status" className="fleet-note">

@@ -6,6 +6,7 @@ export interface UseFormMutationOptions<TVars, TResult> {
   mutate: (vars: TVars) => Promise<TResult>;
   invalidate: QueryKey[];
   onSuccess?: (result: TResult) => void;
+  onError?: (error: Error, vars: TVars) => void;
 }
 
 export interface UseFormMutationResult<TVars, TResult> {
@@ -31,6 +32,7 @@ export function useFormMutation<TVars, TResult>(
       }
       options.onSuccess?.(result);
     },
+    onError: options.onError,
   });
 
   return {

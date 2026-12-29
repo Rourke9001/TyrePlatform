@@ -30,15 +30,17 @@ export function createRuntimeConfig(
   fetchFn: (input: string, init: RequestInit) => Promise<Response>,
 ): RuntimeConfig {
   let origin: string | null = dev ? "" : null;
+  let cache: RequestCache = "default";
   return {
     async load() {
       if (origin !== null) return;
       const bound = deadline("config.json");
       try {
-        const res = await bound.within(fetchFn("/config.json", { signal: bound.signal }));
+        const res = await bound.within(fetchFn("/config.json", { cache, signal: bound.signal }));
         if (!res.ok) throw new RuntimeConfigError(`config.json answered ${res.status}`);
         origin = parseApiOrigin(await bound.within(res.json()));
       } catch (error) {
+        cache = "reload";
         if (error instanceof RuntimeConfigError) throw error;
         throw new RuntimeConfigError("config.json could not be read", { cause: error });
       } finally {

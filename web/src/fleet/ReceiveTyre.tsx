@@ -6,7 +6,7 @@ import { formatMoney, useCurrency } from "../api/money";
 import type { PriceEstimate } from "../api/receipts";
 import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { receiveTyres, type NewTyres, type ReceivedTyre } from "../api/tyres";
-import type { Depot } from "../api/units";
+import { type Depot, isDepotOrStore } from "../api/units";
 import { useActor } from "../auth/actorContext";
 import { Load, type Loadable, type Reading } from "../office/Load";
 import { firstPageReads, theDepots, theListPrice, theTyreCatalogue } from "../office/reads";
@@ -118,7 +118,7 @@ function ReceiveForm({
   const ready = catalogue !== null && sizes.length > 0 && newTyrePatterns(catalogue, "").length > 0;
 
   const depots = (allDepots ?? [])
-    .filter((d) => d.type === "DEPOT" || d.type === "STORE")
+    .filter(isDepotOrStore)
     .sort((a, b) => byNaturalCode(a.name, b.name));
   const ownDepots = depots.filter((d) => actor?.depots.includes(d.id) === true);
   if (depotChoice === null && ownDepots.length === 1) setDepotChoice(ownDepots[0].id);

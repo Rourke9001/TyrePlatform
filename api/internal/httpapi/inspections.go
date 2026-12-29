@@ -53,14 +53,14 @@ func voidInspection(s *store.Store, pass exceptionPass) http.HandlerFunc {
 	}
 }
 
-// FOR SHARE keeps these units in the actor's depots until the void commits.
-// Locking in id order avoids a deadlock with other writes that lock several
-// units.
+// FOR SHARE keeps these units in the actor's depots until the void commits, in
+// id order against deadlocks. Postgres does not check the depot again after a
+// wait, so each locked unit is asked for again.
 func lockInspectionInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, inspectionID uuid.UUID) error {
 	if a.Scope() == auth.ScopeTenant {
 		return nil
 	}
-	tag, err := tx.Exec(ctx, `
+	rows, err := tx.Query(ctx, `
 		SELECT v.id FROM app.vehicle v
 		 WHERE v.id IN (SELECT ui.vehicle_id FROM app.v_unit_inspection ui WHERE ui.inspection_id = $1)
 		   AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
@@ -69,8 +69,14 @@ func lockInspectionInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, inspect
 	if err != nil {
 		return fmt.Errorf("resolving the units of inspection %s: %w", inspectionID, err)
 	}
-	if tag.RowsAffected() == 0 {
-		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: "no such inspection in this fleet"}}
+	locked, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return fmt.Errorf("resolving the units of inspection %s: %w", inspectionID, err)
 	}
-	return nil
+	for _, unit := range locked {
+		if in, err := unitInScope(ctx, tx, a, unit); err != nil || in {
+			return err
+		}
+	}
+	return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: "no such inspection in this fleet"}}
 }

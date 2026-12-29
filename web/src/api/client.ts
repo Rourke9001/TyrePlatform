@@ -8,14 +8,21 @@ export { ApiError } from "./apiError";
 
 export const AUTH_HEADER = "Authorization";
 
-function refusal(text: string): { code: ErrorCode | null; message: string | null } {
-  const none = { code: null, message: null };
+interface Refusal {
+  code: ErrorCode | null;
+  message: string | null;
+  detail: unknown;
+}
+
+function refusal(text: string): Refusal {
+  const none = { code: null, message: null, detail: null };
   try {
     const body: unknown = JSON.parse(text);
     if (typeof body !== "object" || body === null) return none;
     return {
       code: "code" in body && typeof body.code === "string" ? (body.code as ErrorCode) : null,
       message: "message" in body && typeof body.message === "string" ? body.message : null,
+      detail: "detail" in body ? body.detail : null,
     };
   } catch {
     return none;
@@ -61,6 +68,7 @@ async function send<T>(method: string, path: string, init: SendInit = {}): Promi
       fetch(apiUrl(path), {
         method,
         headers,
+        cache: "no-store",
         signal: bound.signal,
         ...(bytes !== undefined
           ? { body: bytes.data }
@@ -75,8 +83,9 @@ async function send<T>(method: string, path: string, init: SendInit = {}): Promi
         if (who.accessToken !== null && recordRefusal(who.accessToken)) throw authUnavailable();
         throw new ApiError(401, `${method} ${path} failed: 401`, "token_refused");
       }
-      const { code, message } = refusal(await bound.within(res.text()));
-      throw new ApiError(res.status, message ?? `${method} ${path} failed: ${res.status}`, code);
+      const { code, message, detail } = refusal(await bound.within(res.text()));
+      const said = message ?? `${method} ${path} failed: ${res.status}`;
+      throw new ApiError(res.status, said, code, detail);
     }
     if (res.status === 204) {
       return undefined as unknown as T;

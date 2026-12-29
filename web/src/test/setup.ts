@@ -31,4 +31,5 @@ import { TestMediaQueryList } from "./media";
 if (typeof window !== "undefined") {
   (window as { matchMedia?: Window["matchMedia"] }).matchMedia ??= (query) =>
     new TestMediaQueryList(query, false);
+  (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
 }

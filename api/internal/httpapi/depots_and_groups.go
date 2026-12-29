@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -91,4 +93,33 @@ func listOperatingGroups(s *store.Store) http.HandlerFunc {
 		}
 		writeJSON(ctx, w, out)
 	}
+}
+
+func refuseUnlessDepotOrStore(ctx context.Context, tx pgx.Tx, id string) error {
+	return refuseUnless(ctx, tx, "active AND type IN ('DEPOT', 'STORE')", "app.depot", id, "depot or store")
+}
+
+func refuseClosedGroup(ctx context.Context, tx pgx.Tx, id string) error {
+	return refuseUnless(ctx, tx, "active", "app.operating_group", id, "operating group")
+}
+
+func refuseClosedLayout(ctx context.Context, tx pgx.Tx, id string) error {
+	return refuseUnless(ctx, tx, "active", "app.axle_configuration", id, "axle layout")
+}
+
+func refuseUnless(ctx context.Context, tx pgx.Tx, choosable, table, id, kind string) error {
+	var name string
+	err := tx.QueryRow(ctx,
+		`SELECT name FROM `+table+` WHERE id = NULLIF($1, '')::uuid AND NOT (`+choosable+`)`, id).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("checking %s %s: %w", kind, id, err)
+	}
+	return refusalError{refusal{
+		status:  http.StatusUnprocessableEntity,
+		code:    codeInvalidSubmission,
+		message: name + " is not an active " + kind,
+	}}
 }

@@ -4,7 +4,7 @@ import { SearchInput } from "../SearchInput";
 import { Select } from "../Select";
 import { TextArea } from "../TextArea";
 import { TextInput } from "../TextInput";
-import { ChoiceDemo } from "./forms.demo";
+import { ChoiceDemo, LostChoiceDemo } from "./forms.demo";
 import type { GallerySection } from "./types";
 
 const rules = [
@@ -29,6 +29,7 @@ export const section: GallerySection = {
       <Field label="Rule">
         <Select options={rules} placeholder="Any rule" defaultValue="" />
       </Field>
+      <LostChoiceDemo />
       <Field label="Name, while it saves">
         <TextInput readOnly defaultValue="New Driver" />
       </Field>

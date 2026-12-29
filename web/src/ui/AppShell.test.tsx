@@ -317,7 +317,7 @@ describe("AppShell", () => {
     try {
       const { unmount } = renderShell();
       act(() => layout.resize());
-      expect(html.style.getPropertyValue("--covered-top")).toBe("calc(117px + var(--space-2))");
+      expect(html.style.getPropertyValue("--covered-top")).toBe("117px");
       unmount();
       expect(html.style.getPropertyValue("--covered-top")).toBe("");
     } finally {

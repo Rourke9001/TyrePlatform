@@ -149,6 +149,14 @@ func createVehicle(s *store.Store) http.HandlerFunc {
 					}}
 				}
 			}
+			if err := refuseClosedLayout(ctx, tx, ins.configurationID.String()); err != nil {
+				return err
+			}
+			if ins.homeDepotID != nil {
+				if err := refuseUnlessDepotOrStore(ctx, tx, ins.homeDepotID.String()); err != nil {
+					return err
+				}
+			}
 			var id uuid.UUID
 			err := tx.QueryRow(ctx,
 				`INSERT INTO app.vehicle

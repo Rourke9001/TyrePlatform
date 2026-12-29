@@ -51,7 +51,7 @@ describe("a production build", () => {
     vi.useRealTimers();
   });
 
-  it("fetches config.json once in the default cache mode, then prefixes every path", async () => {
+  it("fetches config.json once, from the preload in the page, then prefixes every path", async () => {
     const fetchFn = answering(200, CONFIG);
     const config = createRuntimeConfig(false, fetchFn);
     await config.load();
@@ -59,7 +59,7 @@ describe("a production build", () => {
     const [input, init] = fetchFn.mock.calls[0];
     expect(input).toBe("/config.json");
     expect(init.signal).toBeInstanceOf(AbortSignal);
-    expect(init).not.toHaveProperty("cache");
+    expect(init.cache).toBe("default");
     expect(config.apiUrl("/api/me")).toBe("https://api.example.test/api/me");
   });
 
@@ -77,15 +77,21 @@ describe("a production build", () => {
     await expect(config.load()).rejects.toBeInstanceOf(RuntimeConfigError);
   });
 
-  it("fetches again after a failure", async () => {
+  it("fetches past the browser's cache after a failure, where a preload that hangs would hold it", async () => {
     const fetchFn = vi
       .fn<FetchFn>()
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
       .mockResolvedValueOnce(new Response(CONFIG, { status: 200 }));
     const config = createRuntimeConfig(false, fetchFn);
     await expect(config.load()).rejects.toBeInstanceOf(RuntimeConfigError);
+    await expect(config.load()).rejects.toBeInstanceOf(RuntimeConfigError);
     await config.load();
-    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(fetchFn.mock.calls.map(([, init]) => init.cache)).toEqual([
+      "default",
+      "reload",
+      "reload",
+    ]);
     expect(config.apiUrl("/api/me")).toBe("https://api.example.test/api/me");
   });
 

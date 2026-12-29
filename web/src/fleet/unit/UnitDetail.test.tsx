@@ -641,6 +641,10 @@ describe("the unit screen", () => {
   });
 
   describe("when the unit cannot be read again", () => {
+    const NOT_CHECKED = "We could not check this truck.";
+    const theNotice = () =>
+      screen.getAllByRole("alert").find((line) => line.textContent.startsWith(NOT_CHECKED));
+
     async function typeThenRefresh(answer: Response) {
       const user = userEvent.setup();
       const unitReads = vi.fn<() => Response | Promise<Response>>(() => respond(200, UNIT));
@@ -661,7 +665,8 @@ describe("the unit screen", () => {
     it("keeps the page and what was typed, says so, and reads it again on Check again", async () => {
       const { user, box, unitReads } = await typeThenRefresh(respond(500, {}));
 
-      expect(await screen.findByRole("alert")).toHaveTextContent(
+      await screen.findByText(NOT_CHECKED);
+      expect(theNotice()).toHaveTextContent(
         /^We could not check this truck\.The server could not be reached\. What you see was read at \d\d:\d\d\./,
       );
       expect(screen.getByRole("heading", { name: "HORSE-1" })).toBeInTheDocument();
@@ -671,7 +676,7 @@ describe("the unit screen", () => {
 
       unitReads.mockReturnValue(respond(200, UNIT));
       await user.click(screen.getByRole("button", { name: "Check again" }));
-      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      await waitFor(() => expect(screen.queryByText(NOT_CHECKED)).toBeNull());
       expect(screen.getByRole("heading", { name: "HORSE-1" })).toHaveFocus();
       expect(box).toHaveValue("Bull bar");
     });
@@ -684,7 +689,7 @@ describe("the unit screen", () => {
       await user.type(box, " fitted");
       land(respond(200, UNIT));
 
-      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      await waitFor(() => expect(screen.queryByText(NOT_CHECKED)).toBeNull());
       expect(box).toHaveFocus();
       expect(box).toHaveValue("Bull bar fitted");
     });

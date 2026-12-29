@@ -1,12 +1,9 @@
 package httpapi
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"net/http"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"tyreplatform/api/internal/auth"
@@ -108,10 +105,7 @@ func recordOdometerReading(s *store.Store) http.HandlerFunc {
 			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			if err := checkUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {
-				return err
-			}
-			if err := lockUnitForOdometer(ctx, tx, a, vehicleID); err != nil {
+			if err := lockReachableUnit(ctx, tx, a, vehicleID, lockForNoKeyUpdate, "no such unit in this fleet"); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx,
@@ -125,20 +119,4 @@ func recordOdometerReading(s *store.Store) http.HandlerFunc {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}
-}
-
-func lockUnitForOdometer(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID) error {
-	var locked uuid.UUID
-	err := tx.QueryRow(ctx,
-		`SELECT v.id FROM app.vehicle v
-		  WHERE v.id = $1
-		    AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
-		  FOR NO KEY UPDATE OF v`, vehicleID).Scan(&locked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: "no such unit in this fleet"}}
-	}
-	if err != nil {
-		return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
-	}
-	return nil
 }

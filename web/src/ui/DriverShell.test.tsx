@@ -133,7 +133,7 @@ describe("DriverShell", () => {
         <DriverShell footer={<button type="button">Submit</button>}>Body</DriverShell>,
       );
       act(() => layout.resize());
-      expect(html.style.getPropertyValue("--covered-bottom")).toBe("calc(96px + var(--space-2))");
+      expect(html.style.getPropertyValue("--covered-bottom")).toBe("96px");
       unmount();
       expect(html.style.getPropertyValue("--covered-bottom")).toBe("");
     } finally {
@@ -151,7 +151,7 @@ describe("DriverShell", () => {
         </DriverShell>,
       );
       act(() => layout.resize());
-      expect(html.style.getPropertyValue("--covered-top")).toBe("calc(64px + var(--space-2))");
+      expect(html.style.getPropertyValue("--covered-top")).toBe("64px");
       unmount();
       expect(html.style.getPropertyValue("--covered-top")).toBe("");
     } finally {

@@ -171,12 +171,17 @@ describe("adding a unit", () => {
     expect(await screen.findByRole("option", { name: /Horse 6x4/ })).toBeInTheDocument();
   });
 
-  it("offers no form while there is no axle layout", async () => {
-    fakeServer({ "GET /api/axle-configurations": ok([]) });
-    renderScreen();
+  it("offers no form until there is an axle layout", async () => {
+    const server = fakeServer({ "GET /api/axle-configurations": ok([]) });
+    const client = testQueryClient();
+    renderWithActor(<AddUnit />, { client });
     expect(await screen.findByRole("heading", { name: "No axle layouts yet" })).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+
+    server.now("GET /api/axle-configurations", ok(CONFIGS));
+    await act(() => client.refetchQueries());
+    expect(await screen.findByLabelText(/axle configuration/i)).toHaveValue("c1");
   });
 
   const TWO = [...CONFIGS, { ...CONFIGS[0], id: "c2", code: "HORSE_4X2", name: "Horse 4x2" }];
@@ -199,27 +204,35 @@ describe("adding a unit", () => {
     expect(screen.getByLabelText(/axle configuration/i)).toHaveValue("c2");
   });
 
-  it("sends the layout that the box shows, also when the chosen one is gone", async () => {
-    const server = fakeServer({
-      "GET /api/axle-configurations": ok(TWO),
-      "POST /api/vehicles": ok({ id: "v1", fleetNumber: "H99", registration: null }),
-    });
-    const client = testQueryClient();
-    renderWithActor(<AddUnit />, { client });
-    const layout = await screen.findByLabelText(/axle configuration/i);
-    expect(layout).toHaveValue("c1");
-    await userEvent.selectOptions(layout, "c2");
-    await userEvent.type(screen.getByLabelText(/fleet number/i), "H99");
-    await userEvent.selectOptions(screen.getByLabelText(/unit kind/i), "HORSE");
-    server.now("GET /api/axle-configurations", ok(CONFIGS));
-    await act(() => client.refetchQueries());
-    await waitFor(() => expect(layout).toHaveValue("c1"));
-    await userEvent.click(screen.getByRole("button", { name: /add unit/i }));
-    await screen.findByRole("status");
-    expect(server.sent("POST /api/vehicles")).toEqual([
-      { fleetNumber: "H99", configurationId: "c1", unitKind: "HORSE" },
-    ]);
-  });
+  it.each([
+    { how: "chosen", picked: "c2", left: CONFIGS, shown: "Horse 4x2 (HORSE_4X2 v1)" },
+    { how: "filled in by itself", picked: null, left: [TWO[1]], shown: "Horse 6x4 (HORSE_6X4 v1)" },
+    { how: "chosen, with none left", picked: "c2", left: [], shown: "Horse 4x2 (HORSE_4X2 v1)" },
+  ])(
+    "keeps a layout, $how, when it closes, and never adds the unit on another",
+    async ({ picked, left, shown }) => {
+      const refused = "Horse is not an active axle layout";
+      const server = fakeServer({
+        "GET /api/axle-configurations": ok(TWO),
+        "POST /api/vehicles": refuse(422, "invalid_submission", refused),
+      });
+      const client = testQueryClient();
+      renderWithActor(<AddUnit />, { client });
+      const layout = await screen.findByLabelText(/axle configuration/i);
+      expect(layout).toHaveValue("c1");
+      if (picked !== null) await userEvent.selectOptions(layout, picked);
+      await userEvent.type(screen.getByLabelText(/fleet number/i), "H99");
+      await userEvent.selectOptions(screen.getByLabelText(/unit kind/i), "HORSE");
+      server.now("GET /api/axle-configurations", ok(left));
+      await act(() => client.refetchQueries());
+      await waitFor(() => expect(layout).toHaveDisplayValue(`${shown} (no longer listed)`));
+      await userEvent.click(screen.getByRole("button", { name: /add unit/i }));
+      expect(await screen.findByText(refused)).toBeVisible();
+      expect(server.sent("POST /api/vehicles")).toEqual([
+        { fleetNumber: "H99", configurationId: picked ?? "c1", unitKind: "HORSE" },
+      ]);
+    },
+  );
 
   it("reports a refused library rather than rendering an empty picker", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(403, { code: "forbidden", message: "no" }));
