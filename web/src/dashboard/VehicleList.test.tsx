@@ -81,7 +81,6 @@ describe("the unit list", () => {
     renderList();
 
     expect(await screen.findByRole("heading", { name: "No units yet" })).toBeTruthy();
-    expect(screen.getByText(/Add one from/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Add a unit" }).getAttribute("href")).toBe(
       "/admin/units/new",
     );
@@ -142,8 +141,26 @@ describe("tyres fitted on the unit list", () => {
 
     await user.clear(search);
     await user.type(search, "NOTHING");
-    expect(await screen.findByRole("heading", { name: "No matches" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Nothing matches" })).toBeTruthy();
+    expect(screen.getByText('"NOTHING" may be hiding the rest.')).toBeVisible();
     expect(screen.getByText("Tyres fitted 17 of 20 (85%)")).toBeTruthy();
+  });
+
+  it("clears a search that matches nothing from the keyboard, and starts again at the heading", async () => {
+    const user = userEvent.setup();
+    stubFetch(ROWS);
+    renderList();
+    const search = await screen.findByRole("searchbox", {
+      name: "Search units by fleet number or registration",
+    });
+    await screen.findByText("2 units");
+    await user.type(search, "NOTHING");
+    screen.getByRole("button", { name: "Clear it" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(await screen.findByText("2 units")).toBeVisible();
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("heading", { level: 1, name: "Units" })).toHaveFocus();
   });
 
   it("shows no figure at all when no unit is counted", async () => {

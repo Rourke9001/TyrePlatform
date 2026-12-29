@@ -66,7 +66,7 @@ export function DashboardPanels({ body, depot, canClearDepotFilter }: DashboardP
               columns={inflationColumns}
               rows={inflation.rows}
               rowKey={(b) => b.key}
-              empty={<EmptyState title={absenceLabel("noReadingsInPeriod")} />}
+              empty={<EmptyState kind="nothing to do" title={absenceLabel("noReadingsInPeriod")} />}
             />
           </>
         )}
@@ -110,7 +110,7 @@ export function DashboardPanels({ body, depot, canClearDepotFilter }: DashboardP
             rowKey={(s) => s.key}
             loading={spares.isPending}
             empty={
-              <EmptyState title={absenceLabel("noSpares")}>
+              <EmptyState kind="nothing to do" title={absenceLabel("noSpares")}>
                 {absenceLabel("noSparesBody")}
               </EmptyState>
             }

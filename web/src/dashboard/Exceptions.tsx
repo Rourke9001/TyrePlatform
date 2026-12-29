@@ -131,7 +131,7 @@ export default function Exceptions() {
             loading={list.isPending}
             cardHeadingLevel={2}
             empty={
-              <EmptyState title={absenceLabel(emptyTitle)} headingLevel={2}>
+              <EmptyState kind="nothing to do" title={absenceLabel(emptyTitle)} headingLevel={2}>
                 {absenceLabel(emptyBody)}
               </EmptyState>
             }

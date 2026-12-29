@@ -10,6 +10,7 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState } from "../../ui/EmptyState";
+import { ListIcon } from "../../ui/icons/List";
 import { useUnitLabels } from "../../units/units";
 import { inspectionMark, odometerCell, voidedText } from "./inspection.view";
 import { useUnitInspections } from "./inspections.data";
@@ -89,7 +90,14 @@ export function UnitInspectionList({ unitId }: { unitId: string }) {
             rows={list.data.pages.flatMap((page) => page.inspections)}
             rowKey={(row) => row.inspectionId}
             rowHeaderKey="when"
-            empty={<EmptyState className="unit-empty" title="No inspections yet." />}
+            empty={
+              <EmptyState
+                kind="nothing yet"
+                icon={ListIcon}
+                className="unit-empty"
+                title="No inspections yet."
+              />
+            }
           />
           {list.hasNextPage && (
             <div className="unit-inspection-more">

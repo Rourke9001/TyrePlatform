@@ -11,6 +11,7 @@ import { Badge } from "../../ui/Badge";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
+import { TyreIcon } from "../../ui/icons/Tyre";
 import { PageHeader } from "../../ui/PageHeader";
 import { Skeleton } from "../../ui/Skeleton";
 import { Timeline } from "../../ui/Timeline";
@@ -47,6 +48,8 @@ export function TyreHistoryPage({ tyreId }: { tyreId: string }) {
       <section className="fleet-page tr-stack">
         <PageHeader title="Tyre" back={BACK} />
         <EmptyState
+          kind="nothing yet"
+          icon={TyreIcon}
           headingLevel={2}
           title="No such tyre in this fleet."
           action={<Link to="/fleet/tyres">Back to tyres</Link>}
@@ -93,7 +96,12 @@ function HistoryView({ record }: { record: TyreHistoryRecord }) {
         back={BACK}
       />
       {items.length === 0 ? (
-        <EmptyState headingLevel={2} title="Nothing is recorded for this tyre yet." />
+        <EmptyState
+          kind="nothing yet"
+          icon={TyreIcon}
+          headingLevel={2}
+          title="Nothing is recorded for this tyre yet."
+        />
       ) : (
         <Timeline
           aria-label="Tyre history"

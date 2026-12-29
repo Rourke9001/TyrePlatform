@@ -96,7 +96,11 @@ export default function AtRisk() {
             loading={list.isPending}
             cardHeadingLevel={2}
             empty={
-              <EmptyState title={absenceLabel("noTyresAtRisk")} headingLevel={2}>
+              <EmptyState
+                kind="nothing to do"
+                title={absenceLabel("noTyresAtRisk")}
+                headingLevel={2}
+              >
                 {absenceLabel("noTyresAtRiskBody")}
               </EmptyState>
             }

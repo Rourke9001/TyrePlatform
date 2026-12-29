@@ -3648,9 +3648,12 @@ describe("after an inspection is submitted", () => {
   }, 15000);
 
   it("the first list read, begun before the send, gives way to one that begins after it", async () => {
-    await db
-      .table("outbox")
-      .put(heldInspection("held-1", { nextAttemptAt: 0, payload: { task_id: "k1" } }));
+    await db.table("outbox").put(
+      heldInspection("held-1", {
+        nextAttemptAt: Date.now() + 60_000,
+        payload: { task_id: "k1" },
+      }),
+    );
     const { api, landings } = holdListReads();
     renderApp(undefined, testQueryClient(), "/my");
     await waitFor(() => expect(landings).toHaveLength(1));

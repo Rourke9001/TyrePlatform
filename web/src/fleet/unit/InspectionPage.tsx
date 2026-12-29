@@ -16,6 +16,8 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState } from "../../ui/EmptyState";
+import { ListIcon } from "../../ui/icons/List";
+import { TyreIcon } from "../../ui/icons/Tyre";
 import { KeyValue } from "../../ui/KeyValue";
 import { PageHeader } from "../../ui/PageHeader";
 import { TreadText } from "../../ui/TreadText";
@@ -49,6 +51,8 @@ export function InspectionPage({ unitId, inspectionId }: { unitId: string; inspe
   if (gone) {
     return (
       <EmptyState
+        kind="nothing yet"
+        icon={ListIcon}
         headingLevel={2}
         title="This inspection is not on this unit."
         action={<Link to={`/fleet/units/${unitId}`}>Back to the unit</Link>}
@@ -375,7 +379,13 @@ function InspectionBody({
           rows={warnings}
           rowKey={(w) => w.key}
           rowHeaderKey="warning"
-          empty={<EmptyState className="unit-empty" title="No warnings were recorded." />}
+          empty={
+            <EmptyState
+              kind="nothing to do"
+              className="unit-empty"
+              title="No warnings were recorded."
+            />
+          }
         />
       </Card>
 
@@ -386,7 +396,14 @@ function InspectionBody({
           rows={inspectionRows(detail)}
           rowKey={(r) => (r.kind === "reading" ? r.reading.positionId : r.spare.positionId)}
           rowHeaderKey="position"
-          empty={<EmptyState className="unit-empty" title="No positions were read on this unit." />}
+          empty={
+            <EmptyState
+              kind="nothing yet"
+              icon={TyreIcon}
+              className="unit-empty"
+              title="No positions were read on this unit."
+            />
+          }
         />
       </Card>
 

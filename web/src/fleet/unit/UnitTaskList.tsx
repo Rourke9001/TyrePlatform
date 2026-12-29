@@ -38,7 +38,7 @@ export function UnitTaskList({ unitId }: { unitId: string }) {
 
       {tasks.isSuccess &&
         (tasks.data.length === 0 ? (
-          <EmptyState className="unit-empty" title="No open inspections." />
+          <EmptyState kind="nothing to do" className="unit-empty" title="No open inspections." />
         ) : (
           <TableScroll label="Open inspections table">
             <table className="unit-table">

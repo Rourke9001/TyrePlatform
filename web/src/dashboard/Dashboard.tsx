@@ -6,6 +6,7 @@ import { useTenantInstant } from "../time/tenantTime";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
+import { TyreIcon } from "../ui/icons/Tyre";
 import { PageHeader } from "../ui/PageHeader";
 import { useDashboard, useRefreshDashboard } from "./dashboard.data";
 import { dashboardLede } from "./dashboard.view";
@@ -70,7 +71,13 @@ export default function Dashboard() {
             canClearDepotFilter={params.depot !== undefined && actor?.scope === "TENANT"}
           />
           {dashboard.data.estate.tyreCount === 0 && (
-            <EmptyState title={absenceLabel("noTyres")} headingLevel={2} className="overview-wide">
+            <EmptyState
+              kind="nothing yet"
+              icon={TyreIcon}
+              title={absenceLabel("noTyres")}
+              headingLevel={2}
+              className="overview-wide"
+            >
               {absenceLabel("noTyresBody")}
             </EmptyState>
           )}

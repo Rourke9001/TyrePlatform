@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
 import { fetchOnboardingProgress, fetchVehicles } from "../api/vehicles";
 import { getDevTenantId } from "../api/devTenant";
 import { useCan } from "../auth/actorContext";
@@ -11,7 +10,6 @@ import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { EmptyState } from "../ui/EmptyState";
 import { ListRow } from "../ui/ListRow";
-import { SearchIcon } from "../ui/icons/Search";
 import { TruckIcon } from "../ui/icons/Truck";
 import { PageHeader } from "../ui/PageHeader";
 import { SearchInput } from "../ui/SearchInput";
@@ -75,14 +73,14 @@ export function VehicleList() {
       )}
 
       {vehicles.isSuccess && vehicles.data.length === 0 && (
-        <EmptyState icon={TruckIcon} title="No units yet" headingLevel={2}>
-          {canManage ? (
-            <p>
-              Add one from <Link to="/admin/units/new">Add a unit</Link>.
-            </p>
-          ) : (
-            <p>Ask someone who manages assets to add the first one.</p>
-          )}
+        <EmptyState
+          kind="nothing yet"
+          icon={TruckIcon}
+          title="No units yet"
+          headingLevel={2}
+          action={canManage && <Button to="/admin/units/new">Add a unit</Button>}
+        >
+          {!canManage && "Ask someone who manages assets to add the first one."}
         </EmptyState>
       )}
 
@@ -101,6 +99,7 @@ export function VehicleList() {
       {vehicles.isSuccess && vehicles.data.length > 0 && (
         <VehicleRows
           query={query}
+          onClear={() => setQuery("")}
           rows={searchVehicles(vehicles.data, query)}
           total={vehicles.data.length}
         />
@@ -113,19 +112,21 @@ function VehicleRows({
   rows,
   total,
   query,
+  onClear,
 }: {
   rows: ReturnType<typeof searchVehicles>;
   total: number;
   query: string;
+  onClear: () => void;
 }) {
   if (rows.length === 0) {
     return (
-      <EmptyState icon={SearchIcon} title="No matches" headingLevel={2}>
-        <p>
-          No fleet number or registration contains "{query.trim()}". Clear the search to see all{" "}
-          {total} units.
-        </p>
-      </EmptyState>
+      <EmptyState
+        kind="nothing matches"
+        hiding={[`"${query.trim()}"`]}
+        onClear={onClear}
+        headingLevel={2}
+      />
     );
   }
   return (

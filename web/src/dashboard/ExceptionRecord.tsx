@@ -13,6 +13,7 @@ import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { EmptyState } from "../ui/EmptyState";
+import { AlertIcon } from "../ui/icons/Alert";
 import { PageHeader } from "../ui/PageHeader";
 import { PhotoShelf } from "../fleet/PhotoShelf";
 import { AssignControl } from "./AssignControl";
@@ -49,6 +50,8 @@ export default function ExceptionRecord({ exceptionId }: { exceptionId: string }
       <div className="analytics-page">
         <PageHeader title="Exception" back={BACK} />
         <EmptyState
+          kind="nothing yet"
+          icon={AlertIcon}
           headingLevel={2}
           title="No such exception in this fleet."
           action={<Link to="/exceptions">Back to exceptions</Link>}
