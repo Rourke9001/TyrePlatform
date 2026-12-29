@@ -10,6 +10,9 @@ import {
 import { formatMm, formatPct, plural } from "../format/numbers";
 import { onOneLine } from "../format/onOneLine";
 import { formatTreadAge } from "../format/treadAge";
+import { hidingDepot } from "./dashboardParams";
+
+export const ASSIGNED_TO_ME = "Assigned to me";
 
 export interface Option {
   value: string;
@@ -66,6 +69,23 @@ export function exceptionsLede(
   parts.push(onOneLine(judgedAtLabel(judgedAt)));
   if (depot !== undefined) parts.push(`at ${depotName ?? absenceLabel("unnamedDepot")}`);
   return parts.join(", ");
+}
+
+export function whatHidesExceptions(
+  { severity, rule, state, depot, assignee }: ExceptionsParams,
+  depotName: string | undefined,
+): string[] {
+  return [
+    ...hidingDepot(depot, depotName),
+    ...(severity === undefined ? [] : [severityLabel(severity)]),
+    ...(rule === undefined ? [] : [rule]),
+    ...(state === "closed" ? [exceptionStateLabel("CLOSED")] : []),
+    ...(assignee === "me" ? [ASSIGNED_TO_ME] : []),
+  ];
+}
+
+export function nothingHidden({ state }: ExceptionsParams): ExceptionsParams {
+  return state === "all" ? { state } : {};
 }
 
 export function statusOptions(): Option[] {

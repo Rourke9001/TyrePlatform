@@ -272,6 +272,7 @@ const ABSENCE_LABELS = {
   noExceptionsBody: "The configured rules have raised nothing in this view.",
   unassigned: "Nobody",
   unnamedDepot: "one depot",
+  hidingDepot: "One depot",
   unlistedDepot: "Depot not listed",
 } as const;
 

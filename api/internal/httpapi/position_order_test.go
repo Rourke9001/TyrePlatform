@@ -165,45 +165,47 @@ func TestAListOfTrucksPutsPOS2BeforePOS10(t *testing.T) {
 	require.NoError(t, tx.Commit(ctx))
 	want := []string{"POS2", "POS10", "TRL1"}
 
-	for _, c := range []struct {
-		name, path, field string
-		user              uuid.UUID
-	}{
-		{"money at risk", "/api/valuation/at-risk", "tyres", controller},
-		{"the estate", "/api/valuation/estate?level=VEHICLE", "rows", controller},
-		{"the list of problems", "/api/exceptions", "exceptions", controller},
-		{"tread distribution", "/api/analytics/tread-distribution?level=VEHICLE", "bands", controller},
-		{"wear rate", "/api/analytics/wear-rate", "tyres", controller},
-		{"removal forecast", "/api/analytics/removal-forecast", "tyres", controller},
-		{"units", "/api/vehicles", "", controller},
-		{"open fitments", "/api/fitments?open=true", "", controller},
-		{"a driver's units", "/api/my/vehicles", "", driver},
-		{"the units of an inspection", "/api/vehicles/" + units["POS2"].String() + "/inspections/" + rigSheet.String(), "units", controller},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			rec := get(t, h, c.path, f.Tenant.String(), c.user.String())
-			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			list := json.RawMessage(rec.Body.Bytes())
-			if c.field != "" {
-				var body map[string]json.RawMessage
-				require.NoError(t, json.Unmarshal(list, &body))
-				list = body[c.field]
-			}
-			var rows []struct{ FleetNumber, KeyName string }
-			require.NoError(t, json.Unmarshal(list, &rows))
-			got := []string{}
-			for _, r := range rows {
-				if fleet := r.FleetNumber + r.KeyName; units[fleet] != uuid.Nil {
-					got = append(got, fleet)
+	t.Run("NFR-USE-012 a truck list counts as a person does", func(t *testing.T) {
+		for _, c := range []struct {
+			name, path, field string
+			user              uuid.UUID
+		}{
+			{"money at risk", "/api/valuation/at-risk", "tyres", controller},
+			{"the estate", "/api/valuation/estate?level=VEHICLE", "rows", controller},
+			{"the list of problems", "/api/exceptions", "exceptions", controller},
+			{"tread distribution", "/api/analytics/tread-distribution?level=VEHICLE", "bands", controller},
+			{"wear rate", "/api/analytics/wear-rate", "tyres", controller},
+			{"removal forecast", "/api/analytics/removal-forecast", "tyres", controller},
+			{"units", "/api/vehicles", "", controller},
+			{"open fitments", "/api/fitments?open=true", "", controller},
+			{"a driver's units", "/api/my/vehicles", "", driver},
+			{"the units of an inspection", "/api/vehicles/" + units["POS2"].String() + "/inspections/" + rigSheet.String(), "units", controller},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				rec := get(t, h, c.path, f.Tenant.String(), c.user.String())
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				list := json.RawMessage(rec.Body.Bytes())
+				if c.field != "" {
+					var body map[string]json.RawMessage
+					require.NoError(t, json.Unmarshal(list, &body))
+					list = body[c.field]
 				}
-			}
-			require.Equal(t, want, slices.Compact(got))
-		})
-	}
+				var rows []struct{ FleetNumber, KeyName string }
+				require.NoError(t, json.Unmarshal(list, &rows))
+				got := []string{}
+				for _, r := range rows {
+					if fleet := r.FleetNumber + r.KeyName; units[fleet] != uuid.Nil {
+						got = append(got, fleet)
+					}
+				}
+				require.Equal(t, want, slices.Compact(got))
+			})
+		}
 
-	t.Run("the units a driver saw in a rig", func(t *testing.T) {
-		reports := listReports(t, h, f.Tenant.String(), controller.String())
-		require.Len(t, reports, 1)
-		require.Equal(t, want, reports[0].Observed)
+		t.Run("the units a driver saw in a rig", func(t *testing.T) {
+			reports := listReports(t, h, f.Tenant.String(), controller.String())
+			require.Len(t, reports, 1)
+			require.Equal(t, want, reports[0].Observed)
+		})
 	})
 }

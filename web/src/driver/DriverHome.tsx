@@ -13,6 +13,7 @@ import { Card } from "../ui/Card";
 import { ListRow } from "../ui/ListRow";
 import { useScrollPadding } from "../ui/useScrollPadding";
 import { formatTenantDayLong, tenantHour } from "../time/tenantTime";
+import { useLastShownAt } from "../time/useLastShownAt";
 import { myTripQuery, useTasksToDo, type MyTask, type MyTrip } from "./driver.data";
 import { greeting, homeView, openOnPhone } from "./driver.view";
 import { InstallHint } from "./InstallHint";
@@ -36,22 +37,6 @@ function useHeldDraft(): HeldDraft | null | "reading" {
     };
   }, []);
   return held;
-}
-
-function useLastShownAt(): number {
-  const [lastShownAt, setLastShownAt] = useState(() => Date.now());
-  useEffect(() => {
-    const shown = () => {
-      if (document.visibilityState === "visible") setLastShownAt(Date.now());
-    };
-    document.addEventListener("visibilitychange", shown);
-    window.addEventListener("focus", shown);
-    return () => {
-      document.removeEventListener("visibilitychange", shown);
-      window.removeEventListener("focus", shown);
-    };
-  }, []);
-  return lastShownAt;
 }
 
 const answered = (inHand: unknown, { asking }: Reading, signal: boolean) =>

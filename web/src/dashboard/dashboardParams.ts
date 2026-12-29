@@ -1,4 +1,6 @@
 import type { DashboardParams } from "../api/dashboard";
+import type { Depot } from "../api/units";
+import { absenceLabel } from "../domain/vocabulary";
 
 export function readDashboardParams(search: URLSearchParams): DashboardParams {
   const params: DashboardParams = {};
@@ -45,4 +47,15 @@ export function writeDashboardParams(params: DashboardParams): URLSearchParams {
 export function withDepot(path: string, depot?: string): string {
   if (!depot) return path;
   return `${path}${path.includes("?") ? "&" : "?"}depot=${encodeURIComponent(depot)}`;
+}
+
+export function nameOfDepot(
+  depots: readonly Depot[] | null,
+  depot: string | undefined,
+): string | undefined {
+  return depots?.find((d) => d.id === depot)?.name;
+}
+
+export function hidingDepot(depot: string | undefined, name: string | undefined): string[] {
+  return depot === undefined ? [] : [name ?? absenceLabel("hidingDepot")];
 }

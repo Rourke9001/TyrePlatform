@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 
 import { ActorContext, type ActorState, type AuthFailure } from "../auth/actorContext";
+import type { OnboardingProgress } from "../api/vehicles";
 import type { Me } from "../auth/me";
 import { PageReads } from "../office/PageReads";
 import type {
@@ -549,6 +550,12 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
     },
     ...overrides,
   };
+}
+
+export function onboardingProgress(
+  overrides: Partial<OnboardingProgress> = {},
+): OnboardingProgress {
+  return { unitCount: 2, positionsExpected: 20, tyresFitted: 17, pctFitted: 85, ...overrides };
 }
 
 export function exceptionRow(

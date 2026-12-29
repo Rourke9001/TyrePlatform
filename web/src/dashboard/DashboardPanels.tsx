@@ -1,20 +1,25 @@
 import { Link } from "react-router";
 
-import type { DashboardBody } from "../api/dashboard";
+import type { DashboardBody, DashboardParams } from "../api/dashboard";
 import { absenceLabel, judgedAtLabel } from "../domain/vocabulary";
+import { Load } from "../office/Load";
+import { theSpares } from "../office/reads";
 import { useTenantDate } from "../time/tenantTime";
-import { Banner } from "../ui/Banner";
 import { BandChart } from "../ui/BandChart";
 import { Card } from "../ui/Card";
 import { DataTable, type Column } from "../ui/DataTable";
 import { EmptyState } from "../ui/EmptyState";
+import { TyreIcon } from "../ui/icons/Tyre";
 import { Metric } from "../ui/Metric";
-import { useSpares } from "./dashboard.data";
 import { panelsView, spareRows, type InflationRow, type SpareRowView } from "./dashboard.view";
+import { hidingDepot } from "./dashboardParams";
+import { NothingToShow } from "./NothingToShow";
 
 interface DashboardPanelsProps {
   body: DashboardBody;
-  depot?: string;
+  params: DashboardParams;
+  depotName: string | undefined;
+  onChange: (params: DashboardParams) => void;
   canClearDepotFilter: boolean;
 }
 
@@ -43,15 +48,21 @@ const spareColumns: Column<SpareRowView>[] = [
   { key: "age", header: "Age (days)", align: "right", mono: true, render: (s) => s.age },
 ];
 
-export function DashboardPanels({ body, depot, canClearDepotFilter }: DashboardPanelsProps) {
+export function DashboardPanels({
+  body,
+  params,
+  depotName,
+  onChange,
+  canClearDepotFilter,
+}: DashboardPanelsProps) {
   const formatDate = useTenantDate();
+  const { depot, from, to } = params;
   const { inflation, tread, forecast, wear } = panelsView(
     body,
     depot,
     canClearDepotFilter,
     formatDate,
   );
-  const spares = useSpares(depot);
 
   return (
     <>
@@ -66,7 +77,21 @@ export function DashboardPanels({ body, depot, canClearDepotFilter }: DashboardP
               columns={inflationColumns}
               rows={inflation.rows}
               rowKey={(b) => b.key}
-              empty={<EmptyState kind="nothing to do" title={absenceLabel("noReadingsInPeriod")} />}
+              empty={
+                from !== undefined ? (
+                  <EmptyState
+                    kind="nothing matches"
+                    hiding={["The inflation period"]}
+                    onClear={() => onChange({ depot })}
+                  />
+                ) : (
+                  <EmptyState
+                    kind="nothing yet"
+                    icon={TyreIcon}
+                    title={absenceLabel("noReadingsInPeriod")}
+                  />
+                )
+              }
             />
           </>
         )}
@@ -95,28 +120,37 @@ export function DashboardPanels({ body, depot, canClearDepotFilter }: DashboardP
         </Metric>
       </div>
 
-      <Card
-        title="Spares"
-        description={spares.data ? judgedAtLabel(spares.data.judgedAt) : undefined}
-        className="overview-wide"
-      >
-        {spares.isError ? (
-          <Banner tone="warning" title="The spares list did not load." />
-        ) : (
-          <DataTable
-            caption="Spare tyres"
-            columns={spareColumns}
-            rows={spares.data ? spareRows(spares.data.spares, formatDate) : []}
-            rowKey={(s) => s.key}
-            loading={spares.isPending}
-            empty={
-              <EmptyState kind="nothing to do" title={absenceLabel("noSpares")}>
-                {absenceLabel("noSparesBody")}
-              </EmptyState>
-            }
-          />
+      <Load of={theSpares(depot)} beside quietWhileLoading>
+        {(read) => (
+          <Card
+            title="Spares"
+            description={read === null ? undefined : judgedAtLabel(read.judgedAt)}
+            className="overview-wide"
+          >
+            <Load of={theSpares(depot)} beside>
+              {(body) =>
+                body && (
+                  <DataTable
+                    caption="Spare tyres"
+                    columns={spareColumns}
+                    rows={spareRows(body.spares, formatDate)}
+                    rowKey={(s) => s.key}
+                    empty={
+                      <NothingToShow
+                        hiding={hidingDepot(depot, depotName)}
+                        onClear={() => onChange({ from, to })}
+                        title={absenceLabel("noSpares")}
+                      >
+                        {absenceLabel("noSparesBody")}
+                      </NothingToShow>
+                    }
+                  />
+                )
+              }
+            </Load>
+          </Card>
         )}
-      </Card>
+      </Load>
     </>
   );
 }

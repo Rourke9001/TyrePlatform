@@ -196,9 +196,55 @@ describe("tyres fitted on the unit list", () => {
     });
     renderList();
 
-    expect(await screen.findByText("Tyres fitted could not be loaded.")).toBeTruthy();
+    expect(await screen.findByText("We could not load how many tyres are fitted.")).toBeTruthy();
     expect(screen.getByRole("link", { name: /HORSE-1/ })).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Retry tyres fitted" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Tyres fitted 17 of 20 (85%)")).toBeTruthy();
+  });
+
+  it("asks for the units and the figure together", async () => {
+    const asked: string[] = [];
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
+      asked.push(requestedUrl(input));
+      return new Promise<Response>(() => undefined);
+    });
+    renderList();
+    await waitFor(() =>
+      expect(asked.sort()).toEqual(["/api/onboarding-progress", "/api/vehicles"]),
+    );
+  });
+
+  it("keeps the search and its rows through a refresh that fails", async () => {
+    const user = userEvent.setup();
+    const client = testQueryClient();
+    stubFetch(ROWS);
+    renderList(undefined, client);
+    await screen.findByText("2 units");
+    const search = screen.getByRole("searchbox");
+    await user.type(search, "HORSE-1");
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(respond(500, { code: "internal", message: "no" })),
+    );
+    void client.invalidateQueries();
+    expect(
+      await screen.findByText("We could not check how many tyres are fitted and the units."),
+    ).toBeVisible();
+    expect(screen.getByText("1 of 2 units")).toBeVisible();
+    expect(search).toHaveValue("HORSE-1");
+    expect(search).toHaveFocus();
+  });
+
+  it("says that the units did not load, with one button for them", async () => {
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) =>
+      Promise.resolve(
+        requestedUrl(input) === "/api/vehicles"
+          ? respond(500, { code: "internal", message: "no" })
+          : respond(200, PROGRESS),
+      ),
+    );
+    renderList();
+    expect(await screen.findByText("We could not load the units.")).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    expect(screen.queryByText("No units yet")).toBeNull();
   });
 });

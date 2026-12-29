@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 
 import { ApiError } from "../api/apiError";
 import { getDevTenantId } from "../api/devTenant";
@@ -6,7 +6,6 @@ import {
   acknowledgeException,
   assignException,
   closeException,
-  fetchException,
   markExceptionActioned,
   type ExceptionRecord,
 } from "../api/exceptions";
@@ -20,13 +19,6 @@ import { useFormMutation } from "../fleet/useFormMutation";
 
 function tenantKey(): string {
   return getDevTenantId() ?? "default";
-}
-
-export function useExceptionRecord(id: string) {
-  return useQuery({
-    queryKey: exceptionRecordKey(tenantKey(), id),
-    queryFn: () => fetchException(id),
-  });
 }
 
 export function useExceptionMove(id: string, onDone: () => void) {

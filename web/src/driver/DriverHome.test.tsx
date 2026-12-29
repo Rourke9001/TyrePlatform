@@ -908,4 +908,20 @@ describe("Today's heading", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Morning, Sipho");
     expect(screen.getByText("Friday 11 December")).toBeInTheDocument();
   });
+
+  it("moves to the new day when it begins while the page is in view", async () => {
+    stub(ok([]), ok({ trip: null }));
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 21, 59));
+    renderWithActor(<DriverHome />, {
+      withRouter: true,
+      actor: { displayName: "Sipho Ndlovu", timezone: "Africa/Johannesburg" },
+    });
+    expect(screen.getByText("Thursday 10 December")).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(screen.getByText("Friday 11 December")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
+  });
 });

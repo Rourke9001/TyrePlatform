@@ -125,7 +125,7 @@ test("a controller works a damage exception from raise to close", async ({ page 
 
   await page.goto("/exceptions");
   await expect(page.getByRole("heading", { level: 1, name: "Exceptions" })).toBeVisible();
-  await expect(page.getByText("Loading Exceptions")).toHaveCount(0);
+  await expect(page.getByText("Loading the exceptions…")).toHaveCount(0);
   await expect(unitRow(page)).toHaveCount(0);
   await page.goto("/exceptions?status=closed");
   await expect(unitRow(page)).toHaveCount(1);

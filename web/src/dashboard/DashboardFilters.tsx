@@ -1,12 +1,12 @@
-import { use, useEffect, useEffectEvent, useState } from "react";
+import { use, useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { UNSAFE_NavigationContext, useLocation } from "react-router";
 
 import type { DashboardParams } from "../api/dashboard";
+import type { Depot } from "../api/units";
 import { useActor } from "../auth/actorContext";
 import { absenceLabel } from "../domain/vocabulary";
 import { Field } from "../ui/Field";
 import { TextInput } from "../ui/TextInput";
-import { useDepots } from "./dashboard.data";
 import { PERIOD_SETTLE_MS, settlePeriod } from "./dashboardParams";
 import { FilterBar } from "./FilterBar";
 import { FilterSelect } from "./FilterSelect";
@@ -22,19 +22,20 @@ function historyKey(routerHistory: object): string | null {
 
 interface DashboardFiltersProps {
   params: DashboardParams;
+  depots: readonly Depot[] | null;
+  askingDepots: boolean;
   onChange: (params: DashboardParams) => void;
-  onRefresh: () => void;
-  refreshing: boolean;
+  refresh: ReactNode;
 }
 
 export function DashboardFilters({
   params,
+  depots,
+  askingDepots,
   onChange,
-  onRefresh,
-  refreshing,
+  refresh,
 }: DashboardFiltersProps) {
   const actor = useActor();
-  const depots = useDepots();
   const { navigator: routerHistory } = use(UNSAFE_NavigationContext);
   const shown = useLocation().key;
   const [draft, setDraft] = useState({ from: params.from ?? "", to: params.to ?? "" });
@@ -48,7 +49,7 @@ export function DashboardFilters({
   const mine = new Set(actor?.depots ?? []);
   const options = [
     { value: "", label: depotScoped ? "All my depots" : "All depots" },
-    ...(depots.data ?? [])
+    ...(depots ?? [])
       .filter((d) => FILTER_DEPOT_TYPES.has(d.type))
       .filter((d) => !depotScoped || mine.has(d.id))
       .map((d) => ({ value: d.id, label: d.name })),
@@ -56,7 +57,7 @@ export function DashboardFilters({
   if (params.depot !== undefined && !options.some((o) => o.value === params.depot)) {
     options.push({ value: params.depot, label: absenceLabel("unlistedDepot") });
   }
-  const naming = params.depot !== undefined && depots.isPending;
+  const naming = params.depot !== undefined && depots === null && askingDepots;
 
   const settled = settlePeriod(draft.from, draft.to);
   const nextFrom = settled.kind === "set" ? settled.from : "";
@@ -87,8 +88,8 @@ export function DashboardFilters({
   }, [due, nextFrom, nextTo]);
 
   return (
-    <FilterBar onRefresh={onRefresh} refreshing={refreshing}>
-      <Field label="Depot" hint={depots.isError ? "Depots did not load" : undefined}>
+    <FilterBar refresh={refresh}>
+      <Field label="Depot">
         <FilterSelect
           id="depot"
           value={naming ? "" : (params.depot ?? "")}

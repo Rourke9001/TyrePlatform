@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ExceptionRecord as Record } from "../api/exceptions";
 import { fakeServer, held, ok, refuse } from "../test/fakeServer";
-import { unitKey } from "../fleet/unit/queryKeys";
+import { exceptionRecordKey, unitKey } from "../fleet/unit/queryKeys";
 import {
   exceptionRecord,
   jpegResponse,
@@ -13,6 +13,7 @@ import {
   testQueryClient,
 } from "../test/fixtures";
 import { keptWhole } from "../test/keptWhole";
+import { TEST_TENANT, withTitle } from "../test/routeTitle";
 import { said } from "../test/said";
 import ExceptionRecord from "./ExceptionRecord";
 
@@ -36,6 +37,17 @@ function render(capabilities: string[]) {
 }
 
 describe("ExceptionRecord", () => {
+  it("gives the browser's tab the rule that was broken", async () => {
+    fakeServer({ [READ]: ok(OPEN) });
+    renderWithActor(withTitle("Exception", <ExceptionRecord exceptionId="r1" />), {
+      capabilities: MANAGE,
+      withRouter: true,
+    });
+    await waitFor(() =>
+      expect(document.title).toBe(`Tread below removal threshold (FR-EXC-020), ${TEST_TENANT}`),
+    );
+  });
+
   it("shows the record with no actions to a reader without ManageExceptions", async () => {
     fakeServer({ [READ]: ok({ ...OPEN, moves: [], assignees: null }) });
     render(["ViewFleet"]);
@@ -361,6 +373,31 @@ describe("ExceptionRecord", () => {
     });
   });
 
+  it("keeps the typed note through a failed refresh, and says it in the question", async () => {
+    const user = userEvent.setup();
+    const client = testQueryClient();
+    const server = fakeServer({ [READ]: ok(OPEN) });
+    renderWithActor(<ExceptionRecord exceptionId="r1" />, {
+      capabilities: MANAGE,
+      withRouter: true,
+      client,
+    });
+    await user.click(await screen.findByRole("button", { name: "Close" }));
+    const note = screen.getByRole("textbox", { name: "What was done" });
+    await user.type(note, "turned on the rim");
+    server.now(READ, refuse(500, "internal", "no"));
+    void client.invalidateQueries({ queryKey: exceptionRecordKey("default", "r1") });
+
+    const question = screen.getByRole("dialog");
+    expect(await within(question).findByText("We could not check this exception.")).toBeVisible();
+    expect(note).toHaveValue("turned on the rim");
+    expect(note).toHaveFocus();
+    server.now(READ, ok(OPEN));
+    await user.click(within(question).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByText(/could not check/)).toBeNull());
+    expect(note).toHaveValue("turned on the rim");
+  });
+
   it("says how a closed record closed and offers nothing", async () => {
     const closed: Record = exceptionRecord({
       exception: { state: "CLOSED", open: false, closedAt: "2026-12-06T11:00:00Z" },
@@ -377,13 +414,16 @@ describe("ExceptionRecord", () => {
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   });
 
-  it("says there is no such exception on a 404, with the way back", async () => {
-    fakeServer({ [READ]: refuse(404, "not_found", "no such exception in this fleet") });
+  it("says that an exception was not found, after one request, with the way back", async () => {
+    const server = fakeServer({
+      [READ]: refuse(404, "not_found", "no such exception in this fleet"),
+    });
     render(MANAGE);
     expect(
-      await screen.findByRole("heading", { name: "No such exception in this fleet." }),
+      await screen.findByRole("heading", { level: 1, name: "We could not find this exception." }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to exceptions" })).toHaveAttribute(
+    expect(server.sent(READ)).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Back to Exceptions" })).toHaveAttribute(
       "href",
       "/exceptions",
     );

@@ -1,24 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
-import { ApiError } from "../api/apiError";
 import type { ExceptionRecord as RecordBody } from "../api/exceptions";
 import type { RefusalWording } from "../api/refusal";
 import { absenceLabel, exceptionStateLabel, photoNotReceivedLabel } from "../domain/vocabulary";
 import { RefusalAlert } from "../fleet/RefusalAlert";
+import { Load } from "../office/Load";
+import { exceptionsPlace, thisException } from "../office/reads";
 import { useRecordTitle } from "../shell/pageTitle";
 import { useTenantInstant } from "../time/tenantTime";
 import { Badge } from "../ui/Badge";
-import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
-import { EmptyState } from "../ui/EmptyState";
-import { AlertIcon } from "../ui/icons/Alert";
 import { PageHeader } from "../ui/PageHeader";
 import { PhotoShelf } from "../fleet/PhotoShelf";
 import { AssignControl } from "./AssignControl";
 import { ExceptionNoteDialog } from "./ExceptionNoteDialog";
-import { useExceptionMove, useExceptionRecord } from "./exceptionRecord.data";
+import { useExceptionMove } from "./exceptionRecord.data";
 import {
   can,
   closureText,
@@ -36,48 +34,10 @@ const WORDING: RefusalWording = {
   fallback: "That did not go through. Check your connection and try again.",
 };
 
-const BACK = { label: "Exceptions", to: "/exceptions" };
-
 export default function ExceptionRecord({ exceptionId }: { exceptionId: string }) {
-  const read = useExceptionRecord(exceptionId);
-  const gone = read.error instanceof ApiError && read.error.status === 404;
-  useRecordTitle(!gone && read.data !== undefined ? recordHeading(read.data) : null);
-
-  if (read.isPending) return <p className="clock-note">Loading…</p>;
-
-  if (gone) {
-    return (
-      <div className="analytics-page">
-        <PageHeader title="Exception" back={BACK} />
-        <EmptyState
-          kind="nothing yet"
-          icon={AlertIcon}
-          headingLevel={2}
-          title="No such exception in this fleet."
-          action={<Link to="/exceptions">Back to exceptions</Link>}
-        />
-      </div>
-    );
-  }
-
-  if (read.data === undefined) {
-    return (
-      <div className="analytics-page">
-        <PageHeader title="Exception" back={BACK} />
-        <Banner
-          tone="critical"
-          title="The exception did not load."
-          action={
-            <Button variant="primary" onClick={() => void read.refetch()}>
-              Retry
-            </Button>
-          }
-        />
-      </div>
-    );
-  }
-
-  return <RecordBodyView record={read.data} />;
+  return (
+    <Load of={thisException(exceptionId)}>{(record) => <RecordBodyView record={record} />}</Load>
+  );
 }
 
 type Opened = "action" | "close" | "assign" | null;
@@ -91,6 +51,7 @@ const SAID: Record<Moved, string> = {
 };
 
 function RecordBodyView({ record }: { record: RecordBody }) {
+  useRecordTitle(recordHeading(record));
   const formatInstant = useTenantInstant();
   const [opened, setOpened] = useState<Opened>(null);
   const [said, setSaid] = useState("");
@@ -138,7 +99,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     <div className="analytics-page">
       <PageHeader
         title={recordHeading(record)}
-        back={BACK}
+        back={exceptionsPlace}
         headingRef={heading}
         description={recordSubject(record)}
         actions={

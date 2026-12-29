@@ -13,14 +13,14 @@ const v = (fleetNumber: string, registration: string | null): Vehicle => ({
 });
 
 const fleet = [
-  v("BAC10", "XYZ111GP"),
-  v("BAC2", "ABC222GP"),
   v("BAC1", null),
+  v("BAC2", "ABC222GP"),
+  v("BAC10", "XYZ111GP"),
   v("TRK7", "BAC333GP"),
 ];
 
 describe("searchVehicles", () => {
-  it("sorts fleet numbers naturally, not lexicographically (NFR-USE-012)", () => {
+  it("keeps the server's order", () => {
     expect(searchVehicles(fleet, "").map((x) => x.fleetNumber)).toEqual([
       "BAC1",
       "BAC2",

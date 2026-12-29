@@ -5,15 +5,20 @@ import { lazy, Suspense, type ReactElement } from "react";
 import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { SpareRow } from "../api/dashboard";
 import { getDevTenantId } from "../api/devTenant";
 import { ActorContext } from "../auth/actorContext";
+import { PageReads } from "../office/PageReads";
 import {
   dashboardBody,
+  onboardingProgress,
   renderWithActor,
   requestedUrl,
   respond,
   signedInAs,
+  spareRow,
 } from "../test/fixtures";
+import { fakeServer, held, ok, refuse } from "../test/fakeServer";
 import { expectNoLegalClaim } from "../test/spoken";
 import Dashboard from "./Dashboard";
 import { PERIOD_SETTLE_MS } from "./dashboardParams";
@@ -23,7 +28,9 @@ function renderWithDefaultRetries(ui: ReactElement) {
   return render(
     <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet"] })}>
       <QueryClientProvider client={client}>
-        <MemoryRouter>{ui}</MemoryRouter>
+        <MemoryRouter>
+          <PageReads>{ui}</PageReads>
+        </MemoryRouter>
       </QueryClientProvider>
     </ActorContext.Provider>,
   );
@@ -40,6 +47,9 @@ function stubApi(body = dashboardBody()) {
     }
     if (url.startsWith("/api/depots")) {
       return Promise.resolve(respond(200, [{ id: "d1", name: "Johannesburg", type: "DEPOT" }]));
+    }
+    if (url === "/api/onboarding-progress") {
+      return Promise.resolve(respond(200, onboardingProgress()));
     }
     return Promise.resolve(respond(404, { code: "not_found", message: "no" }));
   });
@@ -244,7 +254,7 @@ describe("Dashboard", () => {
       vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
     );
     renderWithDefaultRetries(<Dashboard />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("The dashboard didn't load");
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the dashboard.");
     expect(calls("/api/dashboard")).toHaveLength(1);
   });
 
@@ -293,7 +303,7 @@ describe("Dashboard", () => {
         initialEntries: [entry],
       });
       await screen.findByText("R16,537.50");
-      expect(await screen.findByText("Depots did not load")).toBeInTheDocument();
+      expect(await screen.findByText("We could not load the depots.")).toBeInTheDocument();
     },
   );
 
@@ -305,7 +315,7 @@ describe("Dashboard", () => {
       withRouter: true,
       initialEntries: ["/?depot=d1"],
     });
-    await screen.findByText("Depots did not load");
+    await screen.findByText("We could not load the depots.");
     expect(depotPicker()).toHaveDisplayValue("Depot not listed");
     await expectPickerOffers(["All depots", "Depot not listed"]);
     await user.selectOptions(depotPicker(), "All depots");
@@ -741,9 +751,120 @@ describe("Dashboard", () => {
       return answer ? answer(input) : Promise.reject(new Error("no stub"));
     });
     renderWithActor(<Dashboard />, { capabilities: ["ViewFleet"], withRouter: true });
-    expect(await screen.findByRole("alert")).toHaveTextContent("The dashboard didn't load");
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the dashboard.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("R16,537.50")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("Dashboard while a filter hides rows or a read fails", () => {
+  const FIGURES = "GET /api/dashboard";
+  const SPARES = "GET /api/spares";
+  const DEPOTS = "GET /api/depots";
+  const failed = refuse(500, "internal", "no");
+  const spares = (rows: SpareRow[]) =>
+    ok({ scope: dashboardBody().scope, judgedAt: "TENANT_TODAY", spares: rows });
+  const open = (address: string) =>
+    renderWithActor(<Dashboard />, {
+      capabilities: ["ViewFleet", "ViewValuation"],
+      withRouter: true,
+      initialEntries: [address],
+    });
+  const spare = spareRow({ tyreId: "s1" });
+
+  it("keeps the figures, the spares and a half typed date through a refresh that fails, with one notice", async () => {
+    const server = fakeServer({
+      [FIGURES]: ok(dashboardBody()),
+      [SPARES]: spares([spare]),
+      [DEPOTS]: ok([]),
+    });
+    open("/");
+    await screen.findByRole("cell", { name: "2102BACS" });
+    const from = screen.getByLabelText("Inflation period from");
+    fireEvent.change(from, { target: { value: "2026-07-01" } });
+    server.now(FIGURES, failed);
+    server.now(SPARES, failed);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(
+      await screen.findByText("We could not check the dashboard and the spares."),
+    ).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
+    expect(screen.getByText("R16,537.50")).toBeVisible();
+    expect(screen.getByRole("cell", { name: "2102BACS" })).toBeVisible();
+    expect(from).toHaveValue("2026-07-01");
+    expect(screen.getByText(/^Read at \d\d:\d\d$/)).toBeVisible();
+  });
+
+  it("says in their own card that the spares are loading", async () => {
+    fakeServer({ [FIGURES]: ok(dashboardBody()), [SPARES]: held().answer, [DEPOTS]: ok([]) });
+    open("/");
+    const card = await screen.findByRole("region", { name: "Spares" });
+    expect(await within(card).findByText("Loading the spares…")).toBeVisible();
+  });
+
+  it("says in their own card that the spares did not load, and one press asks for them alone", async () => {
+    const server = fakeServer({
+      [FIGURES]: ok(dashboardBody()),
+      [SPARES]: failed,
+      [DEPOTS]: ok([]),
+    });
+    open("/");
+    const card = await screen.findByRole("region", { name: "Spares" });
+    expect(await within(card).findByText("We could not load the spares.")).toBeVisible();
+    server.now(SPARES, spares([spare]));
+    await userEvent.click(within(card).getByRole("button", { name: "Try again" }));
+    expect(await within(card).findByRole("cell", { name: "2102BACS" })).toBeVisible();
+    expect(server.sent(FIGURES)).toHaveLength(1);
+  });
+
+  it("names the depot that hides the spares, and Clear it keeps the dates", async () => {
+    const dates = "from=2026-07-01&to=2026-09-01";
+    const server = fakeServer({
+      [`${FIGURES}?depot=d1&${dates}`]: ok(dashboardBody()),
+      [`${SPARES}?depot=d1`]: spares([]),
+      [`${FIGURES}?${dates}`]: ok(dashboardBody()),
+      [SPARES]: spares([spare]),
+      [DEPOTS]: ok([{ id: "d1", name: "Johannesburg", type: "DEPOT" }]),
+    });
+    open(`/?depot=d1&${dates}`);
+    expect(await screen.findByText("Johannesburg may be hiding the rest.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Clear it" }));
+    expect(await screen.findByRole("cell", { name: "2102BACS" })).toBeVisible();
+    expect(server.sent(`${FIGURES}?${dates}`)).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toHaveFocus();
+  });
+
+  it("says that the chosen period hides the readings, and Clear it goes back to the tenant's window", async () => {
+    const dates = "from=2026-07-01&to=2026-09-01";
+    const base = dashboardBody();
+    fakeServer({
+      [`${FIGURES}?${dates}`]: ok({
+        ...base,
+        inflationCompliance: { ...base.inflationCompliance, bands: [] },
+      }),
+      [FIGURES]: ok(base),
+      [SPARES]: spares([spare]),
+      [DEPOTS]: ok([]),
+    });
+    open(`/?${dates}`);
+    expect(await screen.findByText("The inflation period may be hiding the rest.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Clear it" }));
+    expect(await screen.findByRole("cell", { name: "Critically under target" })).toBeVisible();
+    expect(screen.getByLabelText("Inflation period from")).toHaveValue("");
+  });
+
+  it("says once, at the filter, that the depots did not load, and Try again brings them", async () => {
+    const server = fakeServer({
+      [FIGURES]: ok(dashboardBody()),
+      [SPARES]: spares([spare]),
+      [DEPOTS]: failed,
+    });
+    open("/");
+    expect(await screen.findAllByText("We could not load the depots.")).toHaveLength(1);
+    server.now(DEPOTS, ok([{ id: "d1", name: "Johannesburg", type: "DEPOT" }]));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expectPickerOffers(["All depots", "Johannesburg"]);
+    expect(server.sent(DEPOTS)).toHaveLength(2);
   });
 });
