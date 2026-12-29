@@ -1,11 +1,15 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { RigList } from "./RigList";
 import type { Rig } from "../../api/combinations";
 import { fakeServer, held, ok, refuse } from "../../test/fakeServer";
-import { LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG, renderWithActor } from "../../test/fixtures";
+import {
+  LATE_EVENING_UTC_NEXT_DAY_IN_JOHANNESBURG,
+  renderWithActor,
+  testQueryClient,
+} from "../../test/fixtures";
 import { keptWhole } from "../../test/keptWhole";
 import { said } from "../../test/said";
 
@@ -118,7 +122,7 @@ describe("the rigs list", () => {
     expect(server.sent(END)).toEqual([{}]);
     expect(await screen.findByText(/03 Sept 2026/)).toBeInTheDocument();
     expect(
-      await screen.findByText(/no open rigs\. a unit not in a rig is inspected on its own\./i),
+      await screen.findByText(/a unit not in a rig is inspected on its own\./i),
     ).toBeInTheDocument();
   });
 
@@ -205,8 +209,37 @@ describe("the rigs list", () => {
     renderList();
 
     expect(
-      await screen.findByText(/no open rigs\. a unit not in a rig is inspected on its own\./i),
+      await screen.findByText(/a unit not in a rig is inspected on its own\./i),
     ).toBeInTheDocument();
-    expect(screen.getByText(/no ended rigs yet\./i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "No open rigs" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "No ended rigs yet" })).toBeInTheDocument();
+  });
+
+  it("says that the rigs did not load, and shows them on Try again", async () => {
+    fakeServer({ [READ]: [refuse(500, "internal", "down"), ok([rig({ id: "r1" })])] });
+    renderList();
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the rigs.");
+    expect(screen.queryByRole("heading", { name: "Open rigs" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: "HORSE-1" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the question open through a refresh that fails, with the line in it", async () => {
+    const server = fakeServer({ [READ]: ok([rig({ id: "r1" })]), [END]: ok(ENDED) });
+    const client = testQueryClient();
+    renderWithActor(<RigList />, {
+      capabilities: ["ViewFleet", "ManageAssignments"],
+      withRouter: true,
+      client,
+    });
+    const question = await askToEnd();
+    server.now(READ, refuse(500, "internal", "down"));
+    await act(() => client.refetchQueries());
+    expect(await within(question).findByText("We could not check the rigs.")).toBeInTheDocument();
+    server.now(READ, ok([ENDED]));
+    await answerEnd(question);
+    expect(await screen.findByRole("status")).toHaveTextContent("Rig ended for HORSE-1.");
+    expect(server.sent(END)).toEqual([{}]);
   });
 });

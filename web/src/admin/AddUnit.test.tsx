@@ -1,9 +1,13 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import type { ReactElement } from "react";
 
 import { AddUnit } from "./AddUnit";
-import { renderWithActor, respond } from "../test/fixtures";
+import { Load } from "../office/Load";
+import { theUnits } from "../office/reads";
+import { fakeServer, ok } from "../test/fakeServer";
+import { renderWithActor, respond, testQueryClient } from "../test/fixtures";
 import { withoutSignal } from "../test/withoutSignal";
 
 function renderScreen() {
@@ -32,6 +36,34 @@ describe("adding a unit", () => {
     await userEvent.click(screen.getByRole("button", { name: /add unit/i }));
 
     expect(await screen.findByRole("status")).toHaveTextContent(/H99/);
+  });
+
+  it("is on Units at once, although Units was read just before", async () => {
+    const units = [{ id: "v1", fleetNumber: "H98", registration: null, unitKind: "HORSE" }];
+    const server = fakeServer({
+      "GET /api/axle-configurations": ok(CONFIGS),
+      "GET /api/vehicles": ok(units),
+      "POST /api/vehicles": ok({ id: "v2", fleetNumber: "H99", registration: null }),
+    });
+    const client = testQueryClient();
+    const show = (screenOf: ReactElement) =>
+      renderWithActor(screenOf, { capabilities: ["ViewFleet"], withRouter: true, client });
+    const list = <Load of={theUnits()}>{(read) => read.map((u) => u.fleetNumber).join(", ")}</Load>;
+
+    const before = show(list);
+    await screen.findByText("H98");
+    before.unmount();
+
+    const form = show(<AddUnit />);
+    await userEvent.type(await screen.findByLabelText(/fleet number/i), "H99");
+    await userEvent.selectOptions(screen.getByLabelText(/unit kind/i), "HORSE");
+    server.now("GET /api/vehicles", ok([...units, { ...units[0], id: "v2", fleetNumber: "H99" }]));
+    await userEvent.click(screen.getByRole("button", { name: /add unit/i }));
+    await screen.findByRole("status");
+    form.unmount();
+
+    show(list);
+    expect(await screen.findByText("H98, H99")).toBeInTheDocument();
   });
 
   it("says so at once without signal, and adds nothing when the signal returns", async () => {

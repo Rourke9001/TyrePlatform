@@ -955,13 +955,13 @@ describe.each([
       </Load>,
     );
     await screen.findByText("to Durban");
-    expect(seen[0]).toEqual({ readAt: null, asking: true });
-    expect(seen.at(-1)).toEqual({ readAt: JUST_READ.getTime(), asking: false });
+    expect(seen[0]).toEqual({ readAt: null, asking: true, failed: false });
+    expect(seen.at(-1)).toEqual({ readAt: JUST_READ.getTime(), asking: false, failed: false });
     server.now(TRIP, ourFault);
     await refreshed(client);
     await screen.findByRole("alert");
-    expect(seen).toContainEqual({ readAt: JUST_READ.getTime(), asking: true });
-    expect(seen.at(-1)).toEqual({ readAt: JUST_READ.getTime(), asking: false });
+    expect(seen).toContainEqual({ readAt: JUST_READ.getTime(), asking: true, failed: false });
+    expect(seen.at(-1)).toEqual({ readAt: JUST_READ.getTime(), asking: false, failed: false });
   });
 });
 

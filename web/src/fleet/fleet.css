@@ -284,6 +284,10 @@
   list-style: none;
 }
 
+.fleet-reported > .tr-banner {
+  margin: var(--space-3) var(--space-4) var(--space-4);
+}
+
 .fleet-report {
   display: grid;
   gap: var(--space-3);

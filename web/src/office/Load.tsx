@@ -50,6 +50,7 @@ type Asked<T> = Pick<
 export interface Reading<At = number | null> {
   readAt: At;
   asking: boolean;
+  failed: boolean;
 }
 
 type Body<T> = { quietWhileLoading?: true } & (
@@ -225,6 +226,7 @@ export function Shown<T>({
 
   const kind = inHand === undefined ? null : toCheck(trouble);
   const { dataUpdatedAt, isFetching: asking } = read;
+  const failed = inHand === undefined && trouble !== null;
   useLayoutEffect(() => {
     if (kind === null) return;
     return report(id, { what, kind, says, readAt: dataUpdatedAt, seenAt: Date.now() });
@@ -254,9 +256,10 @@ export function Shown<T>({
         ? body.children(inHand ?? null, {
             readAt: inHand === undefined ? null : dataUpdatedAt,
             asking,
+            failed,
           })
         : inHand !== undefined
-          ? body.children(inHand, { readAt: dataUpdatedAt, asking })
+          ? body.children(inHand, { readAt: dataUpdatedAt, asking, failed })
           : null}
     </LoadsAround>
   );

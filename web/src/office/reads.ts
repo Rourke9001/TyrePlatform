@@ -21,6 +21,7 @@ import {
   type InspectionDetail,
   type UnitCondition,
 } from "../api/inspections";
+import { fetchReportedDifferences, type ReportedDifference } from "../api/observations";
 import {
   fetchOpenReceipts,
   fetchPriceEstimate,
@@ -37,6 +38,7 @@ import {
   type TripBlocker,
   type UnitTrip,
 } from "../api/trips";
+import { fetchTyreDifferences, type TyreDifference } from "../api/tyreDifferences";
 import {
   fetchTyreHistory,
   fetchTyreRegister,
@@ -73,6 +75,7 @@ import {
   driversKey,
   exceptionRecordKey,
   exceptionsKey,
+  observationsKey,
   onboardingProgressKey,
   openFitmentsKey,
   openReceiptsKey,
@@ -83,6 +86,7 @@ import {
   sparesKey,
   tripBlockersKey,
   tyreCatalogueKey,
+  tyreDifferencesKey,
   tyreHistoryKey,
   tyresKey,
   unitConditionKey,
@@ -174,6 +178,7 @@ export const theUnits = (): Loadable<Vehicle[]> => ({
   what: "the units",
   queryKey: vehiclesKey(tenant()),
   queryFn: fetchVehicles,
+  refetchOnMount: notJustRead,
 });
 
 export const theProgress = (): Loadable<OnboardingProgress> => ({
@@ -196,6 +201,18 @@ export const theRigs = (): Loadable<Rig[]> => ({
   queryKey: rigsKey(tenant()),
   queryFn: fetchRigs,
   refetchOnMount: notJustRead,
+});
+
+export const theReportsOnRigs = (): Loadable<ReportedDifference[]> => ({
+  what: "the reports on rigs",
+  queryKey: observationsKey(tenant()),
+  queryFn: () => fetchReportedDifferences(),
+});
+
+export const theReportsOnTyres = (): Loadable<TyreDifference[]> => ({
+  what: "the reports on tyres",
+  queryKey: tyreDifferencesKey(tenant()),
+  queryFn: () => fetchTyreDifferences(),
 });
 
 export const itsColours = (id: string): Loadable<UnitCondition> => ({

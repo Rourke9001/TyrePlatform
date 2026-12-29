@@ -1,19 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 
-import { endRig, fetchRigs, type Rig } from "../../api/combinations";
+import { endRig, type Rig } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
 import type { RefusalWording } from "../../api/refusal";
 import { useCan } from "../../auth/actorContext";
+import { Load } from "../../office/Load";
+import { theRigs } from "../../office/reads";
 import { useTenantDate } from "../../time/tenantTime";
 import { AndList } from "../../ui/AndList";
-import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { TableScroll } from "../../ui/DataTable";
+import { EmptyState } from "../../ui/EmptyState";
+import { LinkIcon } from "../../ui/icons/Link";
 import { Whole } from "../../ui/Whole";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
@@ -62,12 +64,60 @@ function WhatEnds({ rig }: { rig: Rig }) {
   );
 }
 
-export function RigList() {
+function RigTable({
+  label,
+  rigs,
+  until = false,
+  onEnd,
+}: {
+  label: string;
+  rigs: Rig[];
+  until?: boolean;
+  onEnd?: (rig: Rig, pressed: HTMLButtonElement) => void;
+}) {
   const asDate = useTenantDate();
+  return (
+    <Card padding="none">
+      <TableScroll label={label}>
+        <table className="fleet-table">
+          <thead>
+            <tr>
+              <th scope="col">Motive</th>
+              <th scope="col">Rig</th>
+              <th scope="col">Since</th>
+              {until && <th scope="col">Until</th>}
+              {onEnd && <th scope="col">Actions</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rigs.map((rig) => (
+              <tr key={rig.id}>
+                <th scope="row" data-mono="true">
+                  <Link to={`/fleet/units/${rig.motiveVehicleId}`}>{rig.motiveFleetNumber}</Link>
+                </th>
+                <TrainCell rig={rig} />
+                <td data-nowrap="true">{asDate(rig.effectiveFrom)}</td>
+                {until && (
+                  <td data-nowrap="true">
+                    {rig.effectiveTo === null ? null : asDate(rig.effectiveTo)}
+                  </td>
+                )}
+                {onEnd && (
+                  <td>
+                    <Button onClick={(e) => onEnd(rig, e.currentTarget)}>End rig</Button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </Card>
+  );
+}
+export function RigList() {
   const tenantKey = getDevTenantId() ?? "default";
   const canEnd = useCan("ManageAssignments");
-
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
 
   const [asked, setAsked] = useState<Rig | null>(null);
   const pressed = useRef<HTMLButtonElement>(null);
@@ -78,20 +128,14 @@ export function RigList() {
     onSuccess: () => setAsked(null),
   });
 
+  function askToEnd(rig: Rig, button: HTMLButtonElement) {
+    pressed.current = button;
+    end.reset();
+    setAsked(rig);
+  }
+
   return (
     <>
-      {rigs.isPending && <p>Loading…</p>}
-
-      {rigs.isError && (
-        <Banner
-          tone="critical"
-          title={<h2 className="fleet-banner-heading">Rigs didn&apos;t load</h2>}
-          action={<Button onClick={() => void rigs.refetch()}>Retry</Button>}
-        >
-          The server could not be reached. Check your connection, then retry.
-        </Banner>
-      )}
-
       {end.isSuccess && end.result && (
         <p role="status">Rig ended for {end.result.motiveFleetNumber}.</p>
       )}
@@ -115,97 +159,35 @@ export function RigList() {
         </ConfirmDialog>
       )}
 
-      {rigs.isSuccess && (
-        <>
-          <h2 className="fleet-section-title">Open rigs</h2>
-          {(() => {
-            const open = rigs.data.filter((r) => r.effectiveTo === null);
-            return open.length === 0 ? (
-              <p className="fleet-note">
-                No open rigs. A unit not in a rig is inspected on its own.
-              </p>
-            ) : (
-              <Card padding="none">
-                <TableScroll label="Open rigs table">
-                  <table className="fleet-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Motive</th>
-                        <th scope="col">Rig</th>
-                        <th scope="col">Since</th>
-                        {canEnd && <th scope="col">Actions</th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {open.map((rig) => (
-                        <tr key={rig.id}>
-                          <th scope="row" data-mono="true">
-                            <Link to={`/fleet/units/${rig.motiveVehicleId}`}>
-                              {rig.motiveFleetNumber}
-                            </Link>
-                          </th>
-                          <TrainCell rig={rig} />
-                          <td data-nowrap="true">{asDate(rig.effectiveFrom)}</td>
-                          {canEnd && (
-                            <td>
-                              <Button
-                                onClick={(e) => {
-                                  pressed.current = e.currentTarget;
-                                  end.reset();
-                                  setAsked(rig);
-                                }}
-                              >
-                                End rig
-                              </Button>
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </TableScroll>
-              </Card>
-            );
-          })()}
+      <Load of={theRigs()}>
+        {(rigs) => {
+          const open = rigs.filter((r) => r.effectiveTo === null);
+          const ended = rigs.filter((r) => r.effectiveTo !== null);
+          return (
+            <>
+              <h2 className="fleet-section-title">Open rigs</h2>
+              {open.length === 0 ? (
+                <EmptyState kind="nothing yet" icon={LinkIcon} title="No open rigs">
+                  A unit not in a rig is inspected on its own.
+                </EmptyState>
+              ) : (
+                <RigTable
+                  label="Open rigs table"
+                  rigs={open}
+                  onEnd={canEnd ? askToEnd : undefined}
+                />
+              )}
 
-          <h2 className="fleet-section-title">Ended rigs</h2>
-          {(() => {
-            const ended = rigs.data.filter((r) => r.effectiveTo !== null);
-            return ended.length === 0 ? (
-              <p className="fleet-note">No ended rigs yet.</p>
-            ) : (
-              <Card padding="none">
-                <TableScroll label="Ended rigs table">
-                  <table className="fleet-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Motive</th>
-                        <th scope="col">Rig</th>
-                        <th scope="col">Since</th>
-                        <th scope="col">Until</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ended.map((rig) => (
-                        <tr key={rig.id}>
-                          <th scope="row" data-mono="true">
-                            <Link to={`/fleet/units/${rig.motiveVehicleId}`}>
-                              {rig.motiveFleetNumber}
-                            </Link>
-                          </th>
-                          <TrainCell rig={rig} />
-                          <td data-nowrap="true">{asDate(rig.effectiveFrom)}</td>
-                          <td data-nowrap="true">{rig.effectiveTo && asDate(rig.effectiveTo)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </TableScroll>
-              </Card>
-            );
-          })()}
-        </>
-      )}
+              <h2 className="fleet-section-title">Ended rigs</h2>
+              {ended.length === 0 ? (
+                <EmptyState kind="nothing yet" icon={LinkIcon} title="No ended rigs yet" />
+              ) : (
+                <RigTable label="Ended rigs table" rigs={ended} until />
+              )}
+            </>
+          );
+        }}
+      </Load>
     </>
   );
 }

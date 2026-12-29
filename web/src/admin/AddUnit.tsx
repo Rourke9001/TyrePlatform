@@ -1,10 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { createUnit, fetchAxleConfigurations, type CreatedUnit, type UnitKind } from "../api/admin";
 import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { getDevTenantId } from "../api/devTenant";
-import { axleConfigurationsKey } from "../fleet/unit/queryKeys";
+import { axleConfigurationsKey, vehiclesKey } from "../fleet/unit/queryKeys";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -29,6 +29,7 @@ const CREATE_WORDING: RefusalWording = {
 
 export function AddUnit() {
   const tenantKey = getDevTenantId() ?? "default";
+  const client = useQueryClient();
   const configs = useQuery({
     queryKey: axleConfigurationsKey(tenantKey),
     queryFn: fetchAxleConfigurations,
@@ -47,6 +48,7 @@ export function AddUnit() {
       setAdded(unit);
       setFleetNumber("");
       setRegistration("");
+      return client.invalidateQueries({ queryKey: vehiclesKey(tenantKey) });
     },
   });
 
