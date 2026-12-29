@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { ReactElement } from "react";
@@ -6,7 +6,7 @@ import type { ReactElement } from "react";
 import { AddUnit } from "./AddUnit";
 import { Load } from "../office/Load";
 import { theUnits } from "../office/reads";
-import { fakeServer, ok } from "../test/fakeServer";
+import { fakeServer, ok, refuse } from "../test/fakeServer";
 import { renderWithActor, respond, testQueryClient } from "../test/fixtures";
 import { withoutSignal } from "../test/withoutSignal";
 
@@ -15,6 +15,8 @@ function renderScreen() {
 }
 
 const CONFIGS = [{ id: "c1", code: "HORSE_6X4", name: "Horse 6x4", version: 1, axleCount: 3 }];
+
+const down = refuse(500, "internal", "down");
 
 describe("adding a unit", () => {
   beforeEach(() => {
@@ -152,6 +154,68 @@ describe("adding a unit", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).not.toHaveTextContent(/unrecognised/i);
     expect(alert).toHaveTextContent(/could not be added/i);
+  });
+
+  it("says that the axle layouts did not load, and draws the form on Try again", async () => {
+    const server = fakeServer({ "GET /api/axle-configurations": down });
+    renderScreen();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We could not load the axle layouts.",
+    );
+    expect(screen.queryByRole("button", { name: /add unit/i })).toBeNull();
+    server.now("GET /api/axle-configurations", ok(CONFIGS));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("option", { name: /Horse 6x4/ })).toBeInTheDocument();
+  });
+
+  it("offers no form while there is no axle layout", async () => {
+    fakeServer({ "GET /api/axle-configurations": ok([]) });
+    renderScreen();
+    expect(await screen.findByRole("heading", { name: "No axle layouts yet" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+
+  const TWO = [...CONFIGS, { ...CONFIGS[0], id: "c2", code: "HORSE_4X2", name: "Horse 4x2" }];
+
+  it("keeps a half filled form through a refresh that fails", async () => {
+    const server = fakeServer({ "GET /api/axle-configurations": ok(TWO) });
+    const client = testQueryClient();
+    renderWithActor(<AddUnit />, { client });
+    await userEvent.selectOptions(await screen.findByLabelText(/axle configuration/i), "c2");
+    await userEvent.selectOptions(screen.getByLabelText(/unit kind/i), "HORSE");
+    const number = screen.getByLabelText(/fleet number/i);
+    await userEvent.type(number, "H9");
+
+    server.now("GET /api/axle-configurations", down);
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText("We could not check the axle layouts.")).toBeInTheDocument();
+    expect(number).toHaveValue("H9");
+    expect(number).toHaveFocus();
+    expect(screen.getByLabelText(/unit kind/i)).toHaveValue("HORSE");
+    expect(screen.getByLabelText(/axle configuration/i)).toHaveValue("c2");
+  });
+
+  it("sends the layout that the box shows, also when the chosen one is gone", async () => {
+    const server = fakeServer({
+      "GET /api/axle-configurations": ok(TWO),
+      "POST /api/vehicles": ok({ id: "v1", fleetNumber: "H99", registration: null }),
+    });
+    const client = testQueryClient();
+    renderWithActor(<AddUnit />, { client });
+    const layout = await screen.findByLabelText(/axle configuration/i);
+    expect(layout).toHaveValue("c1");
+    await userEvent.selectOptions(layout, "c2");
+    await userEvent.type(screen.getByLabelText(/fleet number/i), "H99");
+    await userEvent.selectOptions(screen.getByLabelText(/unit kind/i), "HORSE");
+    server.now("GET /api/axle-configurations", ok(CONFIGS));
+    await act(() => client.refetchQueries());
+    await waitFor(() => expect(layout).toHaveValue("c1"));
+    await userEvent.click(screen.getByRole("button", { name: /add unit/i }));
+    await screen.findByRole("status");
+    expect(server.sent("POST /api/vehicles")).toEqual([
+      { fleetNumber: "H99", configurationId: "c1", unitKind: "HORSE" },
+    ]);
   });
 
   it("reports a refused library rather than rendering an empty picker", async () => {

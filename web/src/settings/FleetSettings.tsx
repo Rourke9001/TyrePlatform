@@ -1,14 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
-
 import type { TyreCatalogue } from "../api/catalogue";
-import { getDevTenantId } from "../api/devTenant";
 import { currencyName, moneyText } from "../api/money";
-import { fetchFleetSettings, type ConsentCurrent, type FleetSettingsBody } from "../api/settings";
-import { fleetSettingsKey } from "../fleet/unit/queryKeys";
+import type { ConsentCurrent, FleetSettingsBody } from "../api/settings";
+import { Load } from "../office/Load";
+import { theFleetSettings } from "../office/reads";
 import { useTenantDate } from "../time/tenantTime";
-import { Banner } from "../ui/Banner";
-import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
+import { EmptyState } from "../ui/EmptyState";
+import { CoinsIcon } from "../ui/icons/Coins";
+import { GaugeIcon } from "../ui/icons/Gauge";
+import { TyreIcon } from "../ui/icons/Tyre";
 import { KeyValue } from "../ui/KeyValue";
 import { PageHeader } from "../ui/PageHeader";
 import { TableScroll } from "../ui/DataTable";
@@ -65,7 +65,7 @@ function Thresholds({ body }: { body: FleetSettingsBody }) {
   return (
     <Card title="Tread thresholds" padding="none">
       {body.thresholds.length === 0 ? (
-        <p className="fleet-card-empty">No tread thresholds are in force.</p>
+        <EmptyState kind="nothing yet" icon={GaugeIcon} title="No tread thresholds are in force." />
       ) : (
         <TableScroll label="Tread thresholds table">
           <table className="fleet-table">
@@ -167,7 +167,11 @@ function PriceList({ body }: { body: FleetSettingsBody }) {
   return (
     <Card title="Price list" padding="none">
       {body.priceList.length === 0 ? (
-        <p className="fleet-card-empty">No price list entries are in force.</p>
+        <EmptyState
+          kind="nothing yet"
+          icon={CoinsIcon}
+          title="No price list entries are in force."
+        />
       ) : (
         <TableScroll label="Price list table">
           <table className="fleet-table">
@@ -238,7 +242,7 @@ function Catalogue({ catalogue }: { catalogue: TyreCatalogue }) {
   return (
     <Card title="Catalogue" padding="none">
       {empty ? (
-        <p className="fleet-card-empty">This fleet has no catalogue yet.</p>
+        <EmptyState kind="nothing yet" icon={TyreIcon} title="This fleet has no catalogue yet." />
       ) : (
         <>
           <CatalogueList title="Sizes" rows={catalogue.sizes} />
@@ -251,38 +255,21 @@ function Catalogue({ catalogue }: { catalogue: TyreCatalogue }) {
 }
 
 export function FleetSettings() {
-  const tenantKey = getDevTenantId() ?? "default";
-  const settings = useQuery({
-    queryKey: fleetSettingsKey(tenantKey),
-    queryFn: fetchFleetSettings,
-  });
-
   return (
     <section aria-labelledby="fleet-settings-heading" className="fleet-page tr-stack">
       <PageHeader title="Fleet settings" headingId="fleet-settings-heading" />
-
-      {settings.isPending && <p>Loading…</p>}
-
-      {settings.isError && (
-        <Banner
-          tone="critical"
-          title={<h2 className="fleet-banner-heading">Settings didn&apos;t load</h2>}
-          action={<Button onClick={() => void settings.refetch()}>Retry</Button>}
-        >
-          The server could not be reached. Check your connection, then retry.
-        </Banner>
-      )}
-
-      {settings.isSuccess && (
-        <>
-          <Fleet body={settings.data} />
-          <Thresholds body={settings.data} />
-          <Photos body={settings.data} />
-          <Consent body={settings.data} />
-          <PriceList body={settings.data} />
-          <Catalogue catalogue={settings.data.catalogue} />
-        </>
-      )}
+      <Load of={theFleetSettings()}>
+        {(body) => (
+          <>
+            <Fleet body={body} />
+            <Thresholds body={body} />
+            <Photos body={body} />
+            <Consent body={body} />
+            <PriceList body={body} />
+            <Catalogue catalogue={body.catalogue} />
+          </>
+        )}
+      </Load>
     </section>
   );
 }

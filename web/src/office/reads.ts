@@ -1,3 +1,4 @@
+import { fetchAxleConfigurations, type AxleConfiguration } from "../api/admin";
 import { askOnce } from "../api/answerOf";
 import {
   fetchAtRisk,
@@ -39,6 +40,7 @@ import {
   type UnitTrip,
 } from "../api/trips";
 import { fetchTyreDifferences, type TyreDifference } from "../api/tyreDifferences";
+import { fetchFleetSettings, type FleetSettingsBody } from "../api/settings";
 import {
   fetchTyreHistory,
   fetchTyreRegister,
@@ -69,12 +71,14 @@ import {
 } from "../api/vehicles";
 import {
   atRiskKey,
+  axleConfigurationsKey,
   dashboardKey,
   dashboardRefreshKeys,
   depotsKey,
   driversKey,
   exceptionRecordKey,
   exceptionsKey,
+  fleetSettingsKey,
   observationsKey,
   onboardingProgressKey,
   openFitmentsKey,
@@ -339,4 +343,16 @@ export const theRetreads = (): Loadable<RetreadJob[]> => ({
   what: "the retreads",
   queryKey: retreadJobsKey(tenant()),
   queryFn: fetchRetreadJobs,
+});
+
+export const theFleetSettings = (): Loadable<FleetSettingsBody> => ({
+  what: "the fleet settings",
+  queryKey: fleetSettingsKey(tenant()),
+  queryFn: fetchFleetSettings,
+});
+
+export const theAxleLayouts = (): Loadable<AxleConfiguration[]> => ({
+  what: "the axle layouts",
+  queryKey: axleConfigurationsKey(tenant()),
+  queryFn: fetchAxleConfigurations,
 });

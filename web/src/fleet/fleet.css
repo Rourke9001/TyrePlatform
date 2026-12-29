@@ -24,12 +24,6 @@
   color: var(--ink-secondary);
 }
 
-.fleet-card-empty {
-  margin: 0;
-  padding: var(--space-2) var(--space-4) var(--space-5);
-  color: var(--ink-secondary);
-}
-
 .fleet-hint {
   margin: 0;
   font-size: var(--type-small-size);
@@ -43,11 +37,6 @@
   font-size: var(--type-small-size);
   line-height: var(--type-small-line);
   color: var(--ink-muted);
-}
-
-.fleet-banner-heading {
-  margin: 0;
-  font: inherit;
 }
 
 .fleet-table {

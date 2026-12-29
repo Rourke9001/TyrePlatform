@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FleetSettingsBody } from "../api/settings";
@@ -273,13 +274,32 @@ describe("fleet settings", () => {
     expect(rowWith(consent, "Anonymised benchmarking")).toHaveTextContent("Not recorded");
   });
 
-  it("explains a failed load rather than an empty page", async () => {
+  it("explains a failed load rather than an empty page, and shows it on Try again", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(() => Promise.resolve(respond(500, { code: "internal", message: "no" }))),
     );
     renderScreen();
-    expect(await screen.findByRole("alert")).toHaveTextContent(/settings didn.t load/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We could not load the fleet settings.",
+    );
+    expect(screen.queryByRole("region", { name: "Price list" })).toBeNull();
+
+    stub(bare());
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await section("Fleet")).toHaveTextContent("Africa/Johannesburg");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("each list that is empty has its own title and offers no step", async () => {
+    stub(bare());
+    renderScreen();
+    const thresholds = await section("Tread thresholds");
+    expect(
+      within(thresholds).getByRole("heading", { name: "No tread thresholds are in force." }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });
 
