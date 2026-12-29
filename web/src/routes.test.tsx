@@ -12,6 +12,7 @@ import { forgetAccount, lastKnownToStartOnMy, rememberSubject } from "./api/toke
 import { ActorContext } from "./auth/actorContext";
 import { myTasksQuery, myTripQuery } from "./driver/driver.data";
 import { ActorProvider } from "./auth/ActorProvider";
+import { db, startDraft } from "./capture/draft";
 import { AppRoutes } from "./routes";
 import routesSource from "./routes.tsx?raw";
 import { NAV_ITEMS } from "./shell/navigation";
@@ -305,6 +306,37 @@ describe("who may open a page", () => {
     await userEvent.click(screen.getByRole("link", { name: "My inspections" }));
     expect(await screen.findByText("You are not on a trip.")).toBeVisible();
     expect(screen.queryByText(/your account/)).toBeNull();
+  });
+
+  describe("an inspection while the account does not load", () => {
+    const failing = (url: string) =>
+      url === "/api/me" ? respond(429, { code: "rate_limited", message: "slow down" }) : never();
+    const startedOn = (vehicleId: string, driverSubject: string) =>
+      startDraft({ driverSubject, vehicleId, taskId: null, startedAt: new Date().toISOString() });
+    afterEach(async () => {
+      await db.drafts.clear();
+    });
+
+    it("says that its readings are saved, and leads back to the driver's own page", async () => {
+      setDevActorId("d1");
+      await startedOn("v-1", "d1");
+      renderSigningIn("/capture/v-1", failing);
+      expect(await screen.findByText("We could not load your account.")).toBeVisible();
+      expect(await screen.findByText("Your readings are saved.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "My inspections" })).toHaveAttribute("href", "/my");
+    });
+
+    it.each([
+      ["another truck", "v-2", "d1"],
+      ["another driver", "v-1", "d2"],
+    ])("says nothing of readings that belong to %s", async (_, vehicleId, driver) => {
+      setDevActorId("d1");
+      await startedOn(vehicleId, driver);
+      renderSigningIn("/capture/v-1", failing);
+      expect(await screen.findByText("We could not load your account.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "My inspections" })).toBeVisible();
+      expect(screen.queryByText(/readings/)).toBeNull();
+    });
   });
 
   it("offers no driver's page to somebody who has yet to sign in", async () => {

@@ -40,6 +40,14 @@
   border-top-right-radius: var(--radius-lg);
 }
 
+.driver-home__before-the-day {
+  display: grid;
+}
+
+.driver-home__before-the-day > span {
+  grid-area: 1 / 1;
+}
+
 .driver-home__install-title {
   margin: 0;
   font: inherit;

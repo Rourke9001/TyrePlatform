@@ -60,9 +60,10 @@ security proves the tenant that it names.
 - `localStorage`, because a phone closes the browser often and `sessionStorage` would then
   often ask for a new code. MSAL lost for the same reason: since version 4 its cache does not
   outlive the browser unless the person ticks "Keep me signed in".
-- The library, oidc-client-ts, ships in the first download and adds about 18 KB. Chrome and
-  Safari keep a failed module load failed until the page reloads, so a later chunk that drops
-  on a weak signal would block sending, sign-in and sign-out.
+- The library, oidc-client-ts, ships in the first download and adds about 18 KB. When a
+  file that a module imports does not load, Safari keeps the module failed until the page
+  reloads, so a later chunk that drops on a weak signal would block sending, sign-in and
+  sign-out.
 
 ## What this rules out
 

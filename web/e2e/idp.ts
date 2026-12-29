@@ -101,7 +101,11 @@ export async function stubIdentityProvider(
       } else {
         back.searchParams.set("code", "e2e-code");
       }
-      return route.fulfill({ status: 302, headers: { location: back.href } });
+      // WebKit refuses a redirect as a stubbed answer.
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<script>location.replace(${JSON.stringify(back.href)})</script>`,
+      });
     },
   );
 

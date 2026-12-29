@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { stampSubject } from "../api/token";
 import { useSignal } from "../api/useSignal";
+import { account } from "../auth/account";
 import { useActor } from "../auth/actorContext";
 import { resumeCapturePath } from "../capture/draft";
-import { readHeldDraft, type HeldDraft } from "../capture/outbox";
+import type { HeldDraft } from "../capture/outbox";
 import { mayCarry } from "../capture/sendRules";
+import { useHeldDraft } from "../capture/useHeldDraft";
+import { useOutbox, waitingToSend } from "../capture/useOutbox";
 import { Load, type Reading } from "../office/Load";
 import { loading } from "../office/words";
 import { Button } from "../ui/Button";
@@ -20,25 +23,6 @@ import { InstallHint } from "./InstallHint";
 import { TaskLink, TaskLinks } from "./TaskLink";
 import "./driver.css";
 
-function useHeldDraft(): HeldDraft | null | "reading" {
-  const [held, setHeld] = useState<HeldDraft | null | "reading">("reading");
-  useEffect(() => {
-    let live = true;
-    readHeldDraft().then(
-      (draft) => {
-        if (live) setHeld(draft);
-      },
-      () => {
-        if (live) setHeld(null);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  return held;
-}
-
 const answered = (inHand: unknown, { asking }: Reading, signal: boolean) =>
   inHand !== null || (signal && !asking);
 
@@ -51,7 +35,12 @@ interface TodayProps {
 
 function Today({ tasks, trip, held, hint }: TodayProps) {
   const dayIsKnown = useActor() !== null;
+  const waits = waitingToSend(useOutbox()).length > 0;
   const view = homeView(tasks ?? undefined, trip ?? undefined);
+  const theDayDecides = view.nothingDue && waits && !dayIsKnown;
+  const [lineIsKept, setLineIsKept] = useState(false);
+  if (theDayDecides && !lineIsKept) setLineIsKept(true);
+  const missesItsDay = tasks !== null && (tasks.length > 0 || waits);
   const reading = held === "reading";
   const carry = !reading && held !== null && mayCarry(held, stampSubject()) ? held : null;
   const open = carry === null ? null : openOnPhone(carry);
@@ -101,7 +90,11 @@ function Today({ tasks, trip, held, hint }: TodayProps) {
               ));
             })}
           </ul>
-          {view.nothingDue && dayIsKnown && <p className="driver-home__empty">Nothing due.</p>}
+          {(view.nothingDue || lineIsKept) && (
+            <p className="driver-home__empty">
+              {view.nothingDue && !theDayDecides ? "Nothing due." : "\u00a0"}
+            </p>
+          )}
         </Card>
       )}
 
@@ -121,6 +114,12 @@ function Today({ tasks, trip, held, hint }: TodayProps) {
             {open.continueLabel}
           </Button>
         </div>
+      )}
+
+      {missesItsDay && !dayIsKnown && (
+        <Load of={account()} beside quietWhileLoading>
+          {() => null}
+        </Load>
       )}
     </>
   );

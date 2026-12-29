@@ -1456,6 +1456,8 @@ describe("a vehicle loaded on an earlier day", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     renderFlow();
     expect(await screen.findByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/ Your readings are saved\.$/);
+    expect(screen.getByRole("link", { name: "My inspections" })).toHaveAttribute("href", "/my");
 
     stubApi();
     act(() => {

@@ -6,7 +6,7 @@ import { Load } from "../office/Load";
 import { PageReads } from "../office/PageReads";
 import { useBranding } from "../theme/themeContext";
 import { NoEntry } from "./NoEntry";
-import { documentTitle, RecordTitleContext } from "./pageTitle";
+import { documentTitle, PageNameContext, RecordTitleContext } from "./pageTitle";
 import "../auth/auth.css";
 
 type Right = string | readonly string[];
@@ -23,10 +23,20 @@ export function AccountFirst({ name, children }: { name: string; children?: Reac
   );
 }
 
-function Entry({ name, may, children }: { name: string; may: Right; children: ReactNode }) {
+function Entry({
+  name,
+  may,
+  withoutAccount,
+  children,
+}: {
+  name: string;
+  may: Right;
+  withoutAccount?: ReactNode;
+  children: ReactNode;
+}) {
   const actor = useActor();
   const can = useCanAny(typeof may === "string" ? [may] : may);
-  if (actor === null) return <AccountFirst name={name} />;
+  if (actor === null) return <AccountFirst name={name}>{withoutAccount}</AccountFirst>;
   if (can) return children;
   return (
     <NoEntry title={name}>
@@ -39,11 +49,13 @@ export function Page({
   name,
   may,
   linesAtTop,
+  withoutAccount,
   children,
 }: {
   name: string;
   may?: Right;
   linesAtTop?: boolean;
+  withoutAccount?: ReactNode;
   children: ReactNode;
 }) {
   const { branding } = useBranding();
@@ -53,16 +65,18 @@ export function Page({
     document.title = documentTitle(record ?? name, tenant);
   }, [record, name, tenant]);
   return (
-    <RecordTitleContext value={setRecord}>
-      <PageReads atTop={linesAtTop}>
-        {may === undefined ? (
-          children
-        ) : (
-          <Entry name={name} may={may}>
-            {children}
-          </Entry>
-        )}
-      </PageReads>
-    </RecordTitleContext>
+    <PageNameContext value={name}>
+      <RecordTitleContext value={setRecord}>
+        <PageReads atTop={linesAtTop}>
+          {may === undefined ? (
+            children
+          ) : (
+            <Entry name={name} may={may} withoutAccount={withoutAccount}>
+              {children}
+            </Entry>
+          )}
+        </PageReads>
+      </RecordTitleContext>
+    </PageNameContext>
   );
 }

@@ -1,15 +1,15 @@
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router";
 
 import { lastKnownToStartOnMy, stampSubject } from "./api/token";
 import { useActor } from "./auth/actorContext";
 import { startsOnMy } from "./auth/me";
 import { CaptureFlow } from "./capture/CaptureFlow";
+import { CaptureWithoutAccount } from "./capture/CaptureWithoutAccount";
 import { DriverHome } from "./driver/DriverHome";
 import { NotFound } from "./shell/NotFound";
 import { AccountFirst, Page } from "./shell/Page";
 import { pageCode } from "./shell/pageCode";
-import { PageOnItsWay } from "./shell/PageOnItsWay";
 import { useTopOfNewPage } from "./shell/useTopOfNewPage";
 import { Button } from "./ui/Button";
 
@@ -107,11 +107,7 @@ const galleries = import.meta.env.DEV
 
 export function FreshPageRoutes({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  return (
-    <Suspense key={pathname} fallback={<PageOnItsWay />}>
-      <Routes>{children}</Routes>
-    </Suspense>
-  );
+  return <Routes key={pathname}>{children}</Routes>;
 }
 
 export function AppRoutes() {
@@ -242,7 +238,12 @@ export function AppRoutes() {
       <Route
         path="/capture/:vehicleId"
         element={
-          <Page name="Inspection" may="CaptureInspection" linesAtTop>
+          <Page
+            name="Inspection"
+            may="CaptureInspection"
+            linesAtTop
+            withoutAccount={<CaptureWithoutAccount />}
+          >
             <CaptureRoute />
           </Page>
         }

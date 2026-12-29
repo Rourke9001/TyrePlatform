@@ -1,5 +1,6 @@
+import { useActor } from "../auth/actorContext";
 import { taskPath } from "../capture/taskGate";
-import { useTenantDate } from "../time/tenantTime";
+import { formatTenantDate } from "../time/tenantTime";
 import { ListRow } from "../ui/ListRow";
 import type { MyTask } from "./driver.data";
 import "./driver.css";
@@ -17,11 +18,23 @@ export function TaskLinks({ tasks }: { tasks: readonly MyTask[] }) {
 }
 
 export function TaskLink({ task }: { task: MyTask }) {
-  const tenantDate = useTenantDate();
+  const timeZone = useActor()?.timezone;
+  const overdue = task.overdue ? " (overdue)" : "";
+  const day = formatTenantDate(task.dueAt, timeZone ?? "UTC");
+  const withDay = `${task.fleetNumber}, due ${day}${overdue}`;
   return (
     <ListRow to={taskPath(task)}>
-      {task.fleetNumber}, due {tenantDate(task.dueAt)}
-      {task.overdue ? " (overdue)" : ""}
+      {timeZone !== undefined ? (
+        withDay
+      ) : (
+        <span className="driver-home__before-the-day">
+          <span style={{ visibility: "hidden" }}>{withDay}</span>
+          <span>
+            {task.fleetNumber}
+            {overdue}
+          </span>
+        </span>
+      )}
     </ListRow>
   );
 }

@@ -299,7 +299,7 @@ const entryForbidden = {
   ],
   allowTypeImports: true,
   message:
-    "The capture entry carries no manager component (TYRE-443, ADR-0009). Load it behind React.lazy in routes.tsx.",
+    "The capture entry carries no manager component (TYRE-443, ADR-0009). Load it behind pageCode in routes.tsx.",
 };
 
 const testFiles = ["**/*.test.*", "src/test/**"];

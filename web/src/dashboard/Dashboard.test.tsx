@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
-import { lazy, Suspense, type ReactElement } from "react";
-import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import type { ReactElement } from "react";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SpareRow } from "../api/dashboard";
@@ -159,31 +159,6 @@ async function expectPickerOffers(names: string[]) {
         .getAllByRole("option")
         .map((option) => option.textContent),
     ).toEqual(names),
-  );
-}
-
-function slowPage() {
-  let open!: () => void;
-  const loaded = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  const Page = lazy(() => loaded.then(() => ({ default: () => <p>Slow page</p> })));
-  return {
-    Page,
-    open: () =>
-      act(async () => {
-        open();
-        await loaded;
-      }),
-  };
-}
-
-function Back() {
-  const navigate = useNavigate();
-  return (
-    <button type="button" onClick={() => void navigate(-1)}>
-      Back
-    </button>
   );
 }
 
@@ -566,77 +541,20 @@ describe("Dashboard", () => {
     ]);
   });
 
-  it.each([
-    {
-      how: "follows a link",
-      initialEntries: ["/?from=2026-07-01&to=2026-09-01"],
-      leave: { role: "link", name: "Slow" },
-    },
-    {
-      how: "goes back",
-      initialEntries: ["/slow", "/?from=2026-07-01&to=2026-09-01"],
-      leave: { role: "button", name: "Back" },
-    },
-  ] as const)(
-    "drops a pending period once the manager $how to a page still loading",
-    async ({ initialEntries, leave }) => {
-      const { Page, open } = slowPage();
-      renderWithActor(
-        <Suspense fallback={<p>Loading.</p>}>
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <>
-                  <Link to="/slow">Slow</Link>
-                  <Back />
-                  <Dashboard />
-                </>
-              }
-            />
-            <Route path="/slow" element={<Page />} />
-          </Routes>
-        </Suspense>,
-        { capabilities: ["ViewFleet"], withRouter: true, initialEntries: [...initialEntries] },
-      );
-      await screen.findByText(/^As at /);
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      try {
-        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-        fireEvent.change(screen.getByLabelText("Inflation period from"), {
-          target: { value: "2026-08-01" },
-        });
-        await user.click(screen.getByRole(leave.role, { name: leave.name }));
-        expect(screen.getByLabelText("Inflation period from")).toBeInTheDocument();
-        expect(screen.queryByText("Loading.")).toBeNull();
-        await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
-      } finally {
-        vi.useRealTimers();
-      }
-      await open();
-      expect(calls("/api/dashboard")).toEqual(["/api/dashboard?from=2026-07-01&to=2026-09-01"]);
-      expect(await screen.findByText("Slow page")).toBeInTheDocument();
-    },
-  );
-
-  it("sends a dropped period once the manager comes back before the page loads", async () => {
-    const { Page, open } = slowPage();
+  it("drops a period whose timer fired after a link to another page, before that page was drawn", async () => {
     renderWithActor(
-      <Suspense fallback={<p>Loading.</p>}>
-        <Routes>
-          <Route
-            path="/"
-            element={
-              <>
-                <Link to="/slow">Slow</Link>
-                <Back />
-                <Dashboard />
-              </>
-            }
-          />
-          <Route path="/slow" element={<Page />} />
-        </Routes>
-      </Suspense>,
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <>
+              <Link to="/fleet">Units</Link>
+              <Dashboard />
+            </>
+          }
+        />
+        <Route path="/fleet" element={<p>The units</p>} />
+      </Routes>,
       {
         capabilities: ["ViewFleet"],
         withRouter: true,
@@ -646,25 +564,20 @@ describe("Dashboard", () => {
     await screen.findByText(/^As at /);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       fireEvent.change(screen.getByLabelText("Inflation period from"), {
         target: { value: "2026-08-01" },
       });
-      await user.click(screen.getByRole("link", { name: "Slow" }));
-      await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
-      await user.click(screen.getByRole("button", { name: "Back" }));
+      const link = screen.getByRole("link", { name: "Units" });
+      act(() => {
+        link.click();
+        vi.advanceTimersByTime(PERIOD_SETTLE_MS + 200);
+      });
       await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
     } finally {
       vi.useRealTimers();
     }
-    await open();
-    await waitFor(() =>
-      expect(calls("/api/dashboard")).toEqual([
-        "/api/dashboard?from=2026-07-01&to=2026-09-01",
-        "/api/dashboard?from=2026-08-01&to=2026-09-01",
-      ]),
-    );
-    expect(screen.queryByText("Slow page")).toBeNull();
+    expect(screen.getByText("The units")).toBeInTheDocument();
+    expect(calls("/api/dashboard")).toEqual(["/api/dashboard?from=2026-07-01&to=2026-09-01"]);
   });
 
   it("sends a period whose timer fired while a same-page link was still rendering", async () => {

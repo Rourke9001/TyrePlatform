@@ -225,15 +225,15 @@ async function holdFitmentsCode(page: Page) {
   let settle: ((how: "comes" | "fails") => void) | null = null;
   const held = new Promise<"comes" | "fails">((resolve) => (settle = resolve));
   await page.route(isPart("js", "FitmentList"), async (route) => {
-    asked++;
     if (settle === null) return route.fallback();
+    if (++asked > 1) return;
     return (await held) === "comes" ? route.fallback() : route.abort("connectionreset");
   });
   const end = (how: "comes" | "fails") => () => {
     settle?.(how);
     settle = null;
   };
-  return { comes: end("comes"), fail: end("fails"), asked: () => asked };
+  return { comes: end("comes"), fail: end("fails") };
 }
 
 async function failFirst(page: Page, times: number, part: (url: URL) => boolean): Promise<void> {
@@ -249,7 +249,8 @@ async function openFitmentsAndWaitForItsCode(page: Page): Promise<void> {
   await asked;
 }
 
-const fitmentsPage = (page: Page) => page.getByRole("heading", { level: 1, name: "Fitments" });
+const fitmentsPage = (page: Page) => page.getByRole("region", { name: "Fitments" });
+const fitmentsHeading = (page: Page) => page.getByRole("heading", { level: 1, name: "Fitments" });
 const NOT_SHOWN = "This page could not be shown.";
 
 for (const [when, seconds] of [
@@ -285,27 +286,99 @@ for (const [when, seconds] of [
   });
 }
 
-test("a page's code that never answers ends in words, and nothing reloads", async ({ page }) => {
+test("a page's code that never answers ends in words, and one press gets out", async ({ page }) => {
   await page.clock.install();
   const { loads } = await signInAsAdmin(page);
-  const { fail } = await holdFitmentsCode(page);
+  let asked = 0;
+  await page.route(isPart("js", "FitmentList"), (route) =>
+    ++asked === 1 ? undefined : route.fallback(),
+  );
   await openFitmentsAndWaitForItsCode(page);
+  await expect(fitmentsHeading(page)).toBeVisible();
+  await expect(page).toHaveTitle("Fitments, Production Check");
+  await page.clock.fastForward("02");
   await expect(page.getByText("Loading.", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Fitments" })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  await page.clock.fastForward("08");
+  await page.clock.fastForward("07");
   await expect(page.getByText(NOT_SHOWN)).toHaveCount(0);
   await page.clock.fastForward("03");
   await expect(page.getByText(NOT_SHOWN)).toBeVisible();
-  fail();
   await page.clock.runFor(4_000);
   await expect(page.getByText(NOT_SHOWN)).toBeVisible();
   expect(loads()).toBe(0);
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(fitmentsPage(page)).toBeVisible();
+  expect(loads()).toBe(1);
+  expect(violations).toEqual([]);
 });
+
+test(
+  "one press gets out of a page's stylesheet that never answers",
+  everyEngine,
+  async ({ page }) => {
+    await signInAsAdmin(page);
+    let hangs = true;
+    await page.route(isPart("css", "fleet"), (route) => (hangs ? undefined : route.fallback()));
+    await page.getByRole("link", { name: "Fitments" }).click();
+    await expect(page.getByText("Loading.", { exact: true })).toBeVisible();
+    await expect(page.getByText(NOT_SHOWN)).toBeVisible({ timeout: 12_000 });
+    hangs = false;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(fitmentsPage(page)).toBeVisible();
+  },
+);
+
+const rigsPage = (page: Page) => page.getByRole("region", { name: "Rigs" });
+const rigsHeading = (page: Page) => page.getByRole("heading", { level: 1, name: "Rigs" });
+const openRigs = (page: Page) => page.getByRole("link", { name: "Rigs", exact: true }).click();
+
+for (const how of ["is lost", "never answers"] as const) {
+  test(
+    `a page is not drawn without a stylesheet that ${how} for another page`,
+    everyEngine,
+    async ({ page }) => {
+      await signInAsAdmin(page);
+      let works = false;
+      await page.route(isPart("css", "fleet"), (route) => {
+        if (works) return route.fallback();
+        return how === "is lost" ? route.abort("connectionreset") : undefined;
+      });
+      await page.getByRole("link", { name: "Fitments" }).click();
+      if (how === "is lost") await expect(page.getByText(NOT_SHOWN)).toBeVisible();
+      await openRigs(page);
+      await expect(rigsHeading(page)).toBeVisible();
+      await expect(page.getByText(NOT_SHOWN)).toBeVisible({ timeout: 12_000 });
+      await expect(rigsPage(page)).toHaveCount(0);
+      works = true;
+      await page.getByRole("button", { name: "Try again" }).click();
+      await expect(rigsPage(page)).toBeVisible();
+    },
+  );
+}
+
+test(
+  "a page waits for a slow stylesheet that another page asked for",
+  everyEngine,
+  async ({ page }) => {
+    const { loads } = await signInAsAdmin(page);
+    let come = (): void => undefined;
+    const held = new Promise<void>((resolve) => (come = resolve));
+    await page.route(isPart("css", "fleet"), async (route) => {
+      await held;
+      return route.fallback();
+    });
+    await page.getByRole("link", { name: "Fitments" }).click();
+    await openRigs(page);
+    await expect(page.getByText("Loading.", { exact: true })).toBeVisible();
+    await expect(rigsPage(page)).toHaveCount(0);
+    come();
+    await expect(rigsPage(page)).toBeVisible();
+    expect(loads()).toBe(0);
+  },
+);
 
 for (const [seconds, presses] of [
   [12, 0],
@@ -316,7 +389,7 @@ for (const [seconds, presses] of [
   }) => {
     await page.clock.install();
     const { loads } = await signInAsAdmin(page);
-    const { comes, asked } = await holdFitmentsCode(page);
+    const { comes } = await holdFitmentsCode(page);
     await openFitmentsAndWaitForItsCode(page);
     await page.clock.runFor(10_500);
     await expect(page.getByText(NOT_SHOWN)).toBeVisible();
@@ -329,8 +402,7 @@ for (const [seconds, presses] of [
     }
     comes();
     await expect(fitmentsPage(page)).toBeVisible();
-    if (presses > 0) await expect(fitmentsPage(page)).toBeFocused();
-    expect(asked()).toBe(1);
+    if (presses > 0) await expect(fitmentsHeading(page)).toBeFocused();
     expect(loads()).toBe(0);
     expect(violations).toEqual([]);
   });
@@ -362,7 +434,7 @@ test("a page that was never opened says that there is no signal, and never loads
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(said).toBeVisible();
   await context.setOffline(false);
-  await expect(page.getByText(NOT_SHOWN, { exact: true })).toBeVisible();
+  await expect(page.getByText("This page still cannot be shown.")).toBeVisible();
   expect(loads()).toBe(0);
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(fitmentsPage(page)).toBeVisible();

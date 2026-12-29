@@ -474,9 +474,10 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         error={motiveFailure}
         refused="this vehicle"
         loading="this vehicle"
-        saved={false}
+        saved={resumedDraft !== null}
         reloadLabel="Reload vehicle"
         onReload={reloadMotive}
+        wayBack
       />
     );
   } else if (screen === "start") {

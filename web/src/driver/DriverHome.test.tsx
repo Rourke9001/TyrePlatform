@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import {
   heldInspection,
   heldPhoto,
+  me as account,
   renderWithActor,
   requestedUrl,
   respond,
@@ -18,6 +19,7 @@ import { expectNothingForbiddenSpoken } from "../test/spoken";
 import { offTheNetwork } from "../test/withoutSignal";
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
 import { ActorContext, type ActorState } from "../auth/actorContext";
+import { ActorProvider } from "../auth/ActorProvider";
 import { PageReads } from "../office/PageReads";
 import { formatTenantDate } from "../time/tenantTime";
 import * as outbox from "../capture/outbox";
@@ -62,13 +64,18 @@ function onTrip(trailers = [T1, T2]) {
 
 type Answer = { status: number; body: unknown } | "pending";
 
-function stub(tasks: Answer, trip: Answer) {
+function stub(tasks: Answer, trip: Answer, me: Answer = "pending") {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: RequestInfo | URL) => {
       const url = requestedUrl(input);
-      const answer = url === "/api/my/tasks" ? tasks : url === "/api/my/trip" ? trip : null;
-      if (answer === null) throw new Error(`unstubbed ${url}`);
+      const answers: Record<string, Answer | undefined> = {
+        "/api/my/tasks": tasks,
+        "/api/my/trip": trip,
+        "/api/me": me,
+      };
+      const answer = answers[url];
+      if (answer === undefined) throw new Error(`unstubbed ${url}`);
       if (answer === "pending") return new Promise<Response>(() => undefined);
       return Promise.resolve(respond(answer.status, answer.body));
     }),
@@ -100,6 +107,23 @@ function renderWithoutAccount() {
       rerender(page(signedInAs({ displayName: "Sipho Ndlovu", timezone: "Africa/Johannesburg" }))),
   };
 }
+
+function renderAndAskForTheAccount() {
+  render(
+    <QueryClientProvider client={testQueryClient()}>
+      <ActorProvider>
+        <MemoryRouter>
+          <PageReads atTop>
+            <DriverHome />
+          </PageReads>
+        </MemoryRouter>
+      </ActorProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const down: Answer = { status: 500, body: {} };
+const NO_ACCOUNT = "We could not load your account.";
 
 function hrefOf(name: string | RegExp): string | null {
   return screen.getByRole("link", { name }).getAttribute("href");
@@ -261,6 +285,34 @@ describe("the driver's home", () => {
   });
 });
 
+const reading = {
+  vehicle_id: "t1",
+  position_id: "p1",
+  tyre_id: null,
+  pressure_kpa: null,
+  pressure_temperature: "UNKNOWN" as const,
+  damage_flag: false,
+  damage_type: null,
+  note: null,
+  tyre_differs: false,
+  treads: [9, 9, 9],
+  granularity_mm: 1,
+  seconds: 5,
+  warnings: [],
+};
+const readT1At = async (submittedAt: string) => {
+  await db.open();
+  await db.table("outbox").put(
+    heldInspection("held-1", {
+      payload: { submitted_at: submittedAt, readings: [reading] },
+    }),
+  );
+};
+const sameDay = task({ id: "same-day", ...T1, dueAt: "2026-12-07T21:59:59Z" });
+const nextDay = task({ id: "next-day", ...T1, dueAt: "2026-12-08T21:59:59Z" });
+const offered = (name: RegExp) =>
+  screen.queryAllByRole("link", { name }).map((link) => link.getAttribute("href"));
+
 describe("a task whose inspection is on this phone", () => {
   afterEach(() => db.table("outbox").clear());
 
@@ -286,34 +338,6 @@ describe("a task whose inspection is on this phone", () => {
     },
   );
 
-  const reading = {
-    vehicle_id: "t1",
-    position_id: "p1",
-    tyre_id: null,
-    pressure_kpa: null,
-    pressure_temperature: "UNKNOWN" as const,
-    damage_flag: false,
-    damage_type: null,
-    note: null,
-    tyre_differs: false,
-    treads: [9, 9, 9],
-    granularity_mm: 1,
-    seconds: 5,
-    warnings: [],
-  };
-  const readT1At = async (submittedAt: string) => {
-    await db.open();
-    await db.table("outbox").put(
-      heldInspection("held-1", {
-        payload: { submitted_at: submittedAt, readings: [reading] },
-      }),
-    );
-  };
-  const sameDay = task({ id: "same-day", ...T1, dueAt: "2026-12-07T21:59:59Z" });
-  const nextDay = task({ id: "next-day", ...T1, dueAt: "2026-12-08T21:59:59Z" });
-  const offered = (name: RegExp) =>
-    screen.queryAllByRole("link", { name }).map((link) => link.getAttribute("href"));
-
   it("is not offered when it is due by the end of the tenant's day of the inspection, and is from the next day", async () => {
     await readT1At("2026-12-06T22:30:00Z");
     stub(ok([sameDay, nextDay]), ok({ trip: null }));
@@ -331,8 +355,8 @@ describe("a task whose inspection is on this phone", () => {
       await readT1At(submittedAt);
       stub(ok([task({ id: "other", ...H1 }), sameDay, nextDay]), ok(onTrip([T1])));
       const { signIn } = renderWithoutAccount();
-      await screen.findByRole("link", { name: /^H1,/ });
-      await waitFor(() => expect(offered(/^T1,/)).toEqual([]));
+      await screen.findByRole("link", { name: "H1" });
+      await waitFor(() => expect(offered(/^T1/)).toEqual([]));
       expect(screen.getByText("T1")).toBeInTheDocument();
       signIn();
       expect(offered(/^T1,/)).toEqual(["/capture/t1?taskId=next-day"]);
@@ -344,10 +368,25 @@ describe("a task whose inspection is on this phone", () => {
       const { signIn } = renderWithoutAccount();
       await screen.findByText("T1");
       await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
-      await waitFor(() => expect(offered(/^T1,/)).toEqual([]));
+      await waitFor(() => expect(offered(/^T1/)).toEqual([]));
       expect(screen.queryByText("Nothing due.")).toBeNull();
+      const place = screen.getByRole("region", { name: "Your trip" }).querySelector("ul + p");
+      expect(place?.textContent, "a line that holds the place").toBe("\u00a0");
       signIn();
-      expect(screen.getByText("Nothing due.")).toBeInTheDocument();
+      expect(screen.getByText("Nothing due.")).toBe(place);
+    });
+
+    it("keeps the empty line when the truck turns out to be due again, so that nothing below it moves", async () => {
+      await readT1At(submittedAt);
+      stub(ok([task({ id: "other", ...T2 }), sameDay, nextDay]), ok(onTrip([T1])));
+      const { signIn } = renderWithoutAccount();
+      await screen.findByRole("region", { name: "Nominated inspections" });
+      await waitFor(() => expect(offered(/^T1/)).toEqual([]));
+      const line = () => screen.getByRole("region", { name: "Your trip" }).querySelector("ul + p");
+      expect(line()?.textContent).toBe("\u00a0");
+      signIn();
+      expect(offered(/^T1,/)).toEqual(["/capture/t1?taskId=next-day"]);
+      expect(line()?.textContent).toBe("\u00a0");
     });
 
     it("goes from the list when it is sent, and comes back if the server still has it", async () => {
@@ -361,6 +400,81 @@ describe("a task whose inspection is on this phone", () => {
       expect(client.getQueryData<MyTask[]>(queryKey)?.map((t) => t.id)).toEqual(["other"]);
       expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true);
     });
+  });
+});
+
+describe("while the driver's account is not there", () => {
+  const known = ok(account({ displayName: "Sipho Ndlovu", timezone: "Africa/Johannesburg" }));
+  const late = task({ id: "k1", ...H1, overdue: true });
+
+  afterEach(() => db.table("outbox").clear());
+
+  it.each([
+    ["is on its way", "pending"],
+    ["has failed", down],
+  ] as const)("and %s, a row shows the truck and that it is overdue, and no day", async (_, me) => {
+    stub(ok([late, task({ id: "k2", ...T1 })]), ok(onTrip([T1])), me);
+    renderAndAskForTheAccount();
+    if (me !== "pending") await screen.findByText(NO_ACCOUNT);
+    expect(await screen.findByRole("link", { name: "H1 (overdue)" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "T1" })).toBeVisible();
+    for (const day of screen.getAllByText(/2026/)) expect(day).not.toBeVisible();
+  });
+
+  it.each([
+    ["is on its way", "pending"],
+    ["has failed", down],
+  ] as const)("and %s, says that nothing is due, which the server knows", async (_, me) => {
+    stub(ok([]), ok(onTrip()), me);
+    renderAndAskForTheAccount();
+    expect(await screen.findByText("Nothing due.")).toBeVisible();
+    await waitFor(() => expect(screen.queryByText(/^Loading/)).toBeNull());
+    expect(statusLines()).toEqual([]);
+  });
+
+  it("and has failed, says so where an inspection waits and nothing seems due", async () => {
+    await db.open();
+    await db.table("outbox").put(heldInspection("held-1", { payload: { task_id: "k1" } }));
+    stub(ok([late]), ok(onTrip()), down);
+    renderAndAskForTheAccount();
+    expect(await screen.findByText(NO_ACCOUNT)).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("link", { name: /^H1/ })).toBeNull());
+    expect(screen.queryByText("Nothing due.")).toBeNull();
+    expect(screen.getByText(NO_ACCOUNT)).toBeVisible();
+  });
+
+  it("and has failed, says so on no trip, where the waiting inspection took the last row off", async () => {
+    await readT1At("2026-12-06T22:30:00Z");
+    stub(ok([sameDay, nextDay]), ok({ trip: null }), down);
+    renderAndAskForTheAccount();
+    expect(await screen.findByText("You are not on a trip.")).toBeVisible();
+    expect(await screen.findByText(NO_ACCOUNT)).toBeVisible();
+    expect(offered(/^T1/)).toEqual([]);
+    stub(ok([sameDay, nextDay]), ok({ trip: null }), known);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(offered(/^T1,/)).toEqual(["/capture/t1?taskId=next-day"]));
+    expect(screen.queryByText(NO_ACCOUNT)).toBeNull();
+  });
+
+  it("says that it did not load, and shows the days when Try again brings it", async () => {
+    stub(ok([late]), ok(onTrip()), down);
+    renderAndAskForTheAccount();
+    const said = await screen.findByText(NO_ACCOUNT);
+    stub(ok([late]), ok(onTrip()), known);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("link", { name: `H1, due ${DUE_TEXT} (overdue)` }),
+    ).toBeVisible();
+    expect(said).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+
+  it("does not speak of it when nothing on the page waits for it", async () => {
+    stub(ok([]), ok({ trip: null }), down);
+    renderAndAskForTheAccount();
+    await screen.findByText("You are not on a trip.");
+    await act(() => Promise.resolve());
+    expect(screen.queryByText(NO_ACCOUNT)).toBeNull();
   });
 });
 
@@ -795,6 +909,15 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
     expect(section?.lastElementChild?.contains(go)).toBe(true);
     expect(screen.queryByRole("heading", { name: "My inspections" })).toBeNull();
     expect(screen.queryByRole("link", { name: /^Carry on/ })).toBeNull();
+  });
+
+  it("says below Continue that the account did not load, where it moves nothing", async () => {
+    await hold();
+    stub(ok([task({ id: "k2", ...H1 })]), ok(onTrip()), down);
+    renderAndAskForTheAccount();
+    const go = await screen.findByRole("link", { name: "Continue H1" });
+    const said = await screen.findByText(NO_ACCOUNT);
+    expect(go.compareDocumentPosition(said)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("links a draft with no task to the unit alone", async () => {
