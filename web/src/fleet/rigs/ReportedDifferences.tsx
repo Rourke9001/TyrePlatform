@@ -168,10 +168,14 @@ function TyreReportRow({
   );
 }
 
-function Reports({ hidden, onActed }: { hidden: boolean; onActed: (sentence: string) => void }) {
+function Reports({ silent, onActed }: { silent: boolean; onActed: (sentence: string) => void }) {
   const tenantKey = getDevTenantId() ?? "default";
   return (
-    <Card title="Reported differences" padding="none" className="fleet-reported" hidden={hidden}>
+    <Card
+      title={silent ? null : "Reported differences"}
+      padding="none"
+      className={silent ? "fleet-reported--silent" : "fleet-reported"}
+    >
       <Load of={theReportsOnRigs()} beside quietWhileLoading>
         {(rows) =>
           rows !== null &&
@@ -210,7 +214,7 @@ export function ReportedDifferences() {
           <Load of={theReportsOnTyres()} beside quietWhileLoading>
             {(onTyres, tyres) => (
               <Reports
-                hidden={!rigs.failed && !tyres.failed && !onRigs?.length && !onTyres?.length}
+                silent={!rigs.failed && !tyres.failed && !onRigs?.length && !onTyres?.length}
                 onActed={setConfirmed}
               />
             )}

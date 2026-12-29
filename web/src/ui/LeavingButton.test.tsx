@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState, type ReactNode } from "react";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { useFocusTrap } from "./focusTrap";
 import { LeavingButton } from "./LeavingButton";
@@ -119,4 +119,107 @@ it("hands on the focus that it holds when it goes by itself", async () => {
     </main>,
   );
   await waitFor(() => expect(screen.getByRole("heading", { name: "Units" })).toHaveFocus());
+});
+
+describe("a button in a part of the page", () => {
+  function Answers({ children }: { children?: ReactNode }) {
+    const [here, setHere] = useState(false);
+    if (!here) return <LeavingButton onClick={() => setHere(true)}>Try again</LeavingButton>;
+    return children;
+  }
+  const press = async () => {
+    screen.getByRole("button", { name: "Try again" }).focus();
+    await userEvent.keyboard("{Enter}");
+  };
+
+  it("leads on to the field that came in its place, in a form in a row", async () => {
+    render(
+      <main>
+        <h1>Tyres</h1>
+        <input aria-label="Search" />
+        <table>
+          <tbody>
+            <tr>
+              <td>
+                <form>
+                  <input aria-label="Sent on" />
+                  <Answers>
+                    <select aria-label="Depot" />
+                  </Answers>
+                  <input aria-label="Note" />
+                </form>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </main>,
+    );
+    await press();
+    expect(screen.getByLabelText("Depot")).toHaveFocus();
+    expect(screen.getByLabelText("Depot")).not.toHaveAttribute("tabindex");
+  });
+
+  it("leads to the nearest heading above when nothing there can be filled in", async () => {
+    render(
+      <main>
+        <h1>SBX-H01</h1>
+        <section>
+          <h2>Trip</h2>
+        </section>
+        <section>
+          <h2>Fitment history</h2>
+          <input aria-label="Find" />
+          <Answers>
+            <p>No fitments</p>
+          </Answers>
+        </section>
+        <section>
+          <h2>Costs</h2>
+          <input aria-label="Price" />
+        </section>
+      </main>,
+    );
+    await press();
+    expect(screen.getByRole("heading", { name: "Fitment history" })).toHaveFocus();
+  });
+
+  it("leads to the page's heading when the part is the page itself", async () => {
+    render(
+      <main>
+        <section>
+          <h1>Tyres</h1>
+          <Answers>
+            <input aria-label="Search" />
+          </Answers>
+        </section>
+      </main>,
+    );
+    await press();
+    expect(screen.getByRole("heading", { name: "Tyres" })).toHaveFocus();
+  });
+
+  it.each([
+    ["goes", null],
+    ["is put away", "hidden"],
+  ])("leads to the page's heading when its part %s with it", async (_, how) => {
+    function Card() {
+      const [done, setDone] = useState(false);
+      if (done && how === null) return null;
+      return (
+        <section hidden={done}>
+          <h2>Reported differences</h2>
+          {!done && <LeavingButton onClick={() => setDone(true)}>Try again</LeavingButton>}
+          <input aria-label="Note" />
+        </section>
+      );
+    }
+    render(
+      <main>
+        <h1>Rigs</h1>
+        <Card />
+      </main>,
+    );
+    await press();
+    expect(screen.getByRole("heading", { name: "Rigs" })).toHaveFocus();
+  });
 });

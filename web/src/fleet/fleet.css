@@ -160,12 +160,10 @@
   align-items: start;
 }
 
-.fleet-fields__wide {
+.fleet-fields__wide,
+.fleet-fields > .tr-banner,
+.fleet-fields > .office-loading {
   grid-column: 1 / -1;
-}
-
-.fleet-fields__wide:empty {
-  display: none;
 }
 
 .fleet-field-group {
@@ -271,6 +269,11 @@
   margin: var(--space-3) 0 0;
   padding: 0;
   list-style: none;
+}
+
+.fleet-reported--silent {
+  position: absolute;
+  box-shadow: none;
 }
 
 .fleet-reported > .tr-banner {

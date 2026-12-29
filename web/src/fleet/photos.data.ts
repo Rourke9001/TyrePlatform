@@ -1,7 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from "react";
 import { useQueries, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 
-import { failureSoFar } from "../api/answerOf";
 import { askNow } from "../api/fetchNow";
 import { fetchPhoto } from "../api/photos";
 import { FIVE_MINUTES } from "../api/queryClient";
@@ -22,7 +21,7 @@ const NONE: ReadonlyMap<string, string> = new Map();
 
 function combine(results: UseQueryResult<Blob>[]) {
   const missing = results.flatMap((read, at) =>
-    read.data === undefined ? [{ at, error: failureSoFar(read), asked: read.isEnabled }] : [],
+    read.data === undefined ? [{ at, error: read.error, asked: read.isEnabled }] : [],
   );
   const failures = missing.flatMap(({ at, error }) => (error === null ? [] : [{ at, error }]));
   return {

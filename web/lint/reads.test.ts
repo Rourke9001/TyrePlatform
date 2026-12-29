@@ -13,6 +13,7 @@ const BANS = {
   read: "A page reads through Load",
   call: "Put the call in src/api/",
 };
+const TRIES = "Ask useFailure";
 type Ban = keyof typeof BANS;
 
 async function refusals(filePath: string, line: string): Promise<Ban[]> {
@@ -116,6 +117,21 @@ describe("a page reads through Load", { timeout: 120_000 }, () => {
     'import { fetchRigs } from "../api/combinations"; export const a = fetchRigs;',
   ])("lets a page have the rest: %s", async (line) => {
     expect(await refusals(PAGE, line)).toEqual([]);
+  });
+
+  it.each([
+    ["src/fleet/unit/RotateForm.tsx", "export const a = (r: R) => r.failureReason === null;", true],
+    ["src/office/Load.tsx", "export const a = ({ failureReason: last }: R) => last;", true],
+    ["src/api/useFailure.ts", "export const a = ({ failureReason }: R) => failureReason;", false],
+    [
+      "src/fleet/unit/RotateForm.tsx",
+      "export const a = (r: R) => ({ ...r, failureReason: null });",
+      false,
+    ],
+  ])("%s works out a failure by itself: %s, refused %s", async (filePath, line, refused) => {
+    const planted = `interface R { failureReason: Error | null }\n${line}\n`;
+    const [{ messages }] = await eslint.lintText(planted, { filePath });
+    expect(messages.some((m) => m.message.includes(TRIES))).toBe(refused);
   });
 
   it("holds for a file with an exception in what it may not do", async () => {

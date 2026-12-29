@@ -93,22 +93,20 @@ describe("askOnce", () => {
 });
 
 describe("saidAtOnce", () => {
-  it("names the failures that are said before the later tries end", () => {
-    expect(saidAtOnce(new TimedOut("request"))).toBe(true);
-    expect(saidAtOnce(refused(503, "not_renewed"))).toBe(true);
-    expect(saidAtOnce(refused(401, "token_refused"))).toBe(false);
-    expect(saidAtOnce(new TypeError("Failed to fetch"))).toBe(false);
-    expect(saidAtOnce(refused(500, "internal"))).toBe(false);
-    expect(saidAtOnce(null)).toBe(false);
+  it.each([
+    ["a request cut off at its limit", new TimedOut("request"), true],
+    ["a renewal that found no answer", refused(503, "not_renewed"), true],
+    ["a token that the API refused", refused(401, "token_refused"), false],
+    ["a request that never left", new TypeError("Failed to fetch"), false],
+    ["a 500", refused(500, "internal"), false],
+  ])("%s, with signal: %s", (_, error, said) => {
+    expect(saidAtOnce(error, true)).toBe(said);
   });
 
-  it("names every failure without signal, because no later try comes by itself", async () => {
-    await withoutSignal(() => {
-      expect(saidAtOnce(new TypeError("Failed to fetch"))).toBe(true);
-      expect(saidAtOnce(refused(500, "internal"))).toBe(true);
-      expect(saidAtOnce(null)).toBe(false);
-      return Promise.resolve();
-    });
+  it("names every failure without signal, because no later try comes by itself", () => {
+    expect(saidAtOnce(new TypeError("Failed to fetch"), false)).toBe(true);
+    expect(saidAtOnce(refused(500, "internal"), false)).toBe(true);
+    expect(saidAtOnce(null, false)).toBe(false);
   });
 });
 

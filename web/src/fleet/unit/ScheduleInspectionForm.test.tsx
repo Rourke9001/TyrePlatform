@@ -16,6 +16,7 @@ import {
   testQueryClient,
   unit,
 } from "../../test/fixtures";
+import { statusLine } from "../../test/statusLines";
 
 const UNIT = unit({ id: "u9", fleetNumber: "TRAILER-9" });
 
@@ -135,7 +136,7 @@ describe("scheduling an inspection", () => {
     await screen.findByRole("option", { name: "Sandbox Driver" });
     await userEvent.click(screen.getByRole("button", { name: "Schedule inspection" }));
 
-    const status = await screen.findByRole("status");
+    const status = await statusLine();
     expect(sentBody(postIndex())).toStrictEqual({});
     expect(status).toHaveTextContent(
       "Inspection scheduled, due 05 Sept 2026. No driver holds it yet.",
@@ -150,7 +151,7 @@ describe("scheduling an inspection", () => {
     fireEvent.change(screen.getByLabelText(/^due$/i), { target: { value: "2026-09-10" } });
     await userEvent.click(screen.getByRole("button", { name: "Schedule inspection" }));
 
-    const status = await screen.findByRole("status");
+    const status = await statusLine();
     expect(sentBody(postIndex())).toStrictEqual({ nomineeUserId: "d1", dueOn: "2026-09-10" });
     expect(status).toHaveTextContent("Inspection scheduled for Sandbox Driver, due 05 Sept 2026.");
     expect(screen.getByLabelText(/^driver$/i)).toHaveValue("");
@@ -194,7 +195,7 @@ describe("scheduling an inspection", () => {
       await userEvent.selectOptions(screen.getByLabelText(/^driver$/i), "d1");
       await userEvent.click(screen.getByRole("button", { name: "Schedule inspection" }));
 
-      await screen.findByRole("status");
+      await statusLine();
       expect(sentBody(postIndex())).toStrictEqual({ nomineeUserId: "d1" });
       expect(screen.getByLabelText(/^due$/i)).toHaveValue("");
       expect(document.body.textContent).not.toContain("2027-03-14");
@@ -227,7 +228,7 @@ describe("scheduling an inspection", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("no such user in this fleet");
   });
 
-  it("speaks a retry alert when the driver list fails to load", async () => {
+  it("says that the driver list failed, with a way to try again", async () => {
     let fail = true;
     stub({
       drivers: () =>
@@ -235,7 +236,7 @@ describe("scheduling an inspection", () => {
     });
     renderForm();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the drivers.");
+    expect(await statusLine()).toHaveTextContent("We could not load the drivers.");
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("option", { name: "Sandbox Driver" });

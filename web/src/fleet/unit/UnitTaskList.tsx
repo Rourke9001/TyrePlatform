@@ -23,12 +23,14 @@ export function UnitTaskList({ unitId }: { unitId: string }) {
             <EmptyState kind="nothing to do" className="unit-empty" title="No open inspections." />
           ) : canAssign && tasks.some(takesANominee) ? (
             <div className="tr-stack">
-              <Load of={theDrivers()} beside>
-                {(drivers) => <TaskTable unitId={unitId} tasks={tasks} drivers={drivers} />}
+              <Load of={theDrivers()} beside quietWhileLoading>
+                {(drivers, { loading }) => (
+                  <TaskTable unitId={unitId} tasks={tasks} drivers={drivers} loading={loading} />
+                )}
               </Load>
             </div>
           ) : (
-            <TaskTable unitId={unitId} tasks={tasks} drivers={null} />
+            <TaskTable unitId={unitId} tasks={tasks} drivers={null} loading={null} />
           )
         }
       </Load>
@@ -40,10 +42,12 @@ function TaskTable({
   unitId,
   tasks,
   drivers,
+  loading,
 }: {
   unitId: string;
   tasks: UnitTask[];
   drivers: Driver[] | null;
+  loading: string | null;
 }) {
   const asDate = useTenantDate();
   const canAssign = useCan("ManageAssignments");
@@ -66,8 +70,13 @@ function TaskTable({
               <td>{taskStatusLabel(t.escalated, t.overdue)}</td>
               {canAssign && (
                 <td>
-                  {drivers !== null && takesANominee(t) && (
-                    <NominateControl taskId={t.id} unitId={unitId} drivers={drivers} />
+                  {(drivers !== null || loading !== null) && takesANominee(t) && (
+                    <NominateControl
+                      taskId={t.id}
+                      unitId={unitId}
+                      drivers={drivers ?? []}
+                      loading={loading}
+                    />
                   )}
                 </td>
               )}

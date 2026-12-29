@@ -42,13 +42,9 @@ export function askAgain(failures: number, error: unknown): boolean {
   return answerOf(error) === "no answer" || (statusOf(error) ?? 0) >= 500;
 }
 
-export function saidAtOnce(error: unknown): boolean {
-  const noOtherTryComes = error !== null && !onlineManager.isOnline();
+export function saidAtOnce(error: unknown, signal: boolean): boolean {
+  const noOtherTryComes = error !== null && !signal;
   return noOtherTryComes || error instanceof TimedOut || codeOf(error) === "not_renewed";
-}
-
-export function failureSoFar<E>(read: { error: E | null; failureReason: E | null }): E | null {
-  return saidAtOnce(read.failureReason) ? read.failureReason : read.error;
 }
 
 export function unsetSetting(error: unknown): string | null {

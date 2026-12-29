@@ -34,6 +34,7 @@ import {
   unitInspection,
   unitPosition,
 } from "./test/fixtures";
+import { statusLines } from "./test/statusLines";
 
 const actor = (capabilities: string[]): Me =>
   me({ userId: "00000000-0000-0000-0000-000000000001", capabilities });
@@ -515,7 +516,7 @@ describe("AppRoutes", () => {
     mockMyReads(200, [], { trip: null });
     renderAt("/my", actor(["CaptureInspection"]));
     expect(await screen.findByText("You are not on a trip.")).toBeDefined();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
   });
 
   it("says once, above the greeting, that neither of a driver's lists could be read again", async () => {
@@ -535,7 +536,7 @@ describe("AppRoutes", () => {
   it("surfaces a capability refusal on /api/my/tasks as an error, not an empty list", async () => {
     mockMyReads(403, { error: "forbidden" }, { error: "forbidden" });
     renderAt("/my", actor(["CaptureInspection"]));
-    expect((await screen.findAllByRole("alert")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole("status")).length).toBeGreaterThan(0);
     expect(screen.queryByText(/nothing due/i)).toBeNull();
     expect(screen.queryByText("You are not on a trip.")).toBeNull();
   });

@@ -13,6 +13,7 @@ import {
   sentBody,
   testQueryClient,
 } from "../../test/fixtures";
+import { statusLine, statusLines } from "../../test/statusLines";
 
 function tyre(overrides: Partial<Tyre> = {}): Tyre {
   return registerTyre({ state: "REMOVED", ...overrides });
@@ -162,7 +163,28 @@ describe("dispatching a tyre", () => {
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("AT_RETREADER"));
   });
 
-  it("says that the depots are loading, beside the box they will fill", async () => {
+  it("names what was sent, not what was picked while it was on its way", async () => {
+    const answer = deferred<Response>();
+    vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) =>
+      requestedUrl(input).endsWith("/dispatch")
+        ? answer.promise
+        : Promise.resolve(respond(200, RETREADERS)),
+    );
+    const onSuccess = vi.fn();
+    const user = userEvent.setup();
+    renderForm(tyre({ id: "t1" }), onSuccess);
+    await user.click(screen.getByRole("radio", { name: "Retreader" }));
+    const depotSelect = await screen.findByRole("combobox", { name: /depot for pos1/i });
+    await user.selectOptions(depotSelect, "r1");
+    await user.click(screen.getByRole("button", { name: /^dispatch$/i }));
+    await user.click(screen.getByRole("radio", { name: "Breakdown supplier" }));
+    answer.resolve(respond(201, {}));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+    expect(onSuccess).toHaveBeenCalledWith("AT_RETREADER");
+  });
+
+  it("says that the depots are loading, in the box they will fill", async () => {
     const inFlight = deferred<Response>();
     vi.mocked(fetch).mockImplementation(() => inFlight.promise);
     const user = userEvent.setup();
@@ -171,7 +193,8 @@ describe("dispatching a tyre", () => {
     await user.click(screen.getByRole("radio", { name: "Retreader" }));
 
     const depotSelect = await screen.findByRole("combobox", { name: /depot for pos1/i });
-    expect(screen.getByText("Loading the depots…")).toBeInTheDocument();
+    expect(depotSelect).toHaveDisplayValue("Loading…");
+    expect(screen.getAllByText(/^Loading/)).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Dispatch" })).toBeDisabled();
 
     inFlight.resolve(respond(200, RETREADERS));
@@ -187,14 +210,14 @@ describe("dispatching a tyre", () => {
 
     await user.click(screen.getByRole("radio", { name: "Retreader" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the depots.");
+    expect(await statusLine()).toHaveTextContent("We could not load the depots.");
     const depotSelect = screen.getByRole("combobox", { name: /depot for pos1/i });
     expect(within(depotSelect).getAllByRole("option")).toHaveLength(1);
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await within(depotSelect).findByRole("option", { name: "Retread Co" })).toBeTruthy();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(statusLines()).toEqual([]);
   });
 
   it("renders TY015's message verbatim when the casing is at its retread cap", async () => {

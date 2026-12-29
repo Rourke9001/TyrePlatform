@@ -38,8 +38,8 @@ security proves the tenant that it names.
      because Entra does not revoke a refresh token when it is used. Only a refusal ends the
      session.
    - If the API refuses a token less than a minute old, the app stops calling until somebody
-     presses Try again or loads the page again. The API's settings are then wrong, and another
-     token would fare no better by itself.
+     presses Try again or Sync now, or loads the page again. The API's settings are then wrong,
+     and another token would fare no better by itself.
 8. **Work held on a phone belongs to the driver who captured it,** and is sent only under
    their session. While it is held, anyone else's sign-in is undone. Phones are personal; this
    is a safety net for a borrowed or reissued phone. It keeps every record attributable to

@@ -1,6 +1,6 @@
 import type { ErrorCode } from "../api/apiError";
 import { ApiError, apiPostAs } from "../api/client";
-import { sender, type Sender } from "../api/token";
+import { allowFreshTokenAgain, sender, type Sender } from "../api/token";
 import { ACCESS_COPY, SIGN_IN_UNAVAILABLE } from "../auth/actorContext";
 import {
   cellKey,
@@ -209,6 +209,7 @@ async function sendEntry(entry: OutboxEntry, credential: () => Promise<Sender>):
 }
 
 export async function flushOutbox(opts: SendOptions = {}): Promise<void> {
+  if (opts.force) allowFreshTokenAgain();
   let failed: { error: unknown } | null = null;
   const credential = async (): Promise<Sender> => {
     if (failed !== null) throw failed.error;

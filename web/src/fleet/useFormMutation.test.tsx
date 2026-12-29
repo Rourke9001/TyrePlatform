@@ -9,6 +9,7 @@ import { ApiError, type ErrorCode } from "../api/apiError";
 import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { deferred } from "../test/deferred";
 import { testQueryClient } from "../test/fixtures";
+import { readTheFirstPage } from "../test/readTheFirstPage";
 import { withoutSignal } from "../test/withoutSignal";
 
 const PROBE_WORDING: RefusalWording = {
@@ -52,8 +53,10 @@ function InvalidationProbe({ testId, queryKey }: { testId: string; queryKey: str
   return <p data-testid={testId}>{String(state?.isInvalidated ?? false)}</p>;
 }
 
-function renderProbe(mutate: (vars: { value: string }) => Promise<{ id: string }>) {
-  const client = testQueryClient();
+function renderProbe(
+  mutate: (vars: { value: string }) => Promise<{ id: string }>,
+  client = testQueryClient(),
+) {
   client.setQueryData(["probe"], { seeded: true });
   client.setQueryData(["probe2"], { seeded: true });
   return render(
@@ -118,6 +121,22 @@ describe("useFormMutation", () => {
     await screen.findByText(/saved p1/i);
     await waitFor(() => expect(screen.getByTestId("invalidated")).toHaveTextContent("true"));
     expect(screen.getByTestId("invalidated2")).toHaveTextContent("true");
+  });
+
+  it("has the first page and the exceptions counted again after every save, and after no refusal", async () => {
+    const client = testQueryClient();
+    const { stillFresh } = readTheFirstPage(client);
+    const answers = [
+      () => Promise.reject(new ApiError(422, "no", "TY012")),
+      () => Promise.resolve({ id: "p1" }),
+    ];
+    renderProbe(() => answers.shift()!(), client);
+    await userEvent.click(screen.getByRole("button", { name: /save/i }));
+    await screen.findByRole("alert");
+    expect(stillFresh()).toHaveLength(4);
+    await userEvent.click(screen.getByRole("button", { name: /save/i }));
+    await screen.findByText(/saved p1/i);
+    expect(stillFresh()).toEqual([]);
   });
 
   it("renders a refusal through refusalMessage", async () => {

@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -73,6 +73,34 @@ describe("EmptyState", () => {
     }
     await userEvent.click(screen.getByRole("button", { name: "Clear them" }));
     expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it("leads to the page's heading once it is cleared, also inside a card", async () => {
+    function List() {
+      const [closed, setClosed] = useState(true);
+      return (
+        <section>
+          <h2>Problems</h2>
+          <input aria-label="Find" />
+          {closed && (
+            <EmptyState
+              kind="nothing matches"
+              hiding={["Closed"]}
+              onClear={() => setClosed(false)}
+            />
+          )}
+          <input aria-label="Note" />
+        </section>
+      );
+    }
+    render(
+      <main>
+        <h1>Dashboard</h1>
+        <List />
+      </main>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Clear it" }));
+    expect(screen.getByRole("heading", { name: "Dashboard" })).toHaveFocus();
   });
 
   it("speaks of one name in the singular", () => {

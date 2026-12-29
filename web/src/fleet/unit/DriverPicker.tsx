@@ -1,6 +1,7 @@
 import type { Driver } from "../../api/trips";
 import { Load } from "../../office/Load";
 import { theDrivers } from "../../office/reads";
+import { boxSays } from "../../office/words";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
 
@@ -14,8 +15,14 @@ interface DriverSelectProps {
 
 export function DriverPicker(props: DriverSelectProps) {
   return (
-    <Load of={theDrivers()} beside>
-      {(drivers) => <DriverSelect {...props} drivers={drivers ?? []} />}
+    <Load of={theDrivers()} beside quietWhileLoading>
+      {(drivers, { loading }) => (
+        <DriverSelect
+          {...props}
+          placeholder={boxSays(loading, props.placeholder)}
+          drivers={drivers ?? []}
+        />
+      )}
     </Load>
   );
 }

@@ -12,8 +12,10 @@ import {
   type Unit,
   type UnitPosition,
 } from "../../api/units";
+import { useFailures } from "../../api/useFailure";
 import { Load, Shown } from "../../office/Load";
 import { theRigs, unitsPlace } from "../../office/reads";
+import { loading } from "../../office/words";
 import { useTenantToday } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
@@ -56,15 +58,29 @@ export function RotateForm({ unit }: { unit: Unit }) {
   return (
     <Card title="Rotate" padding="md">
       <div className="tr-stack">
-        <Load of={theRigs()} beside>
-          {(rigs) => <RotateFields unit={unit} rig={openRigOf(unit.id, rigs ?? [])} />}
+        <Load of={theRigs()} beside quietWhileLoading>
+          {(rigs, { loading: rigsLoading }) => (
+            <RotateFields
+              unit={unit}
+              rig={openRigOf(unit.id, rigs ?? [])}
+              rigsLoading={rigsLoading}
+            />
+          )}
         </Load>
       </div>
     </Card>
   );
 }
 
-function RotateFields({ unit, rig }: { unit: Unit; rig: Rig | undefined }) {
+function RotateFields({
+  unit,
+  rig,
+  rigsLoading,
+}: {
+  unit: Unit;
+  rig: Rig | undefined;
+  rigsLoading: string | null;
+}) {
   const tenantKey = getDevTenantId() ?? "default";
   const labels = useUnitLabels();
   const occupied = unit.positions.filter((p) => p.fitment !== null);
@@ -93,6 +109,11 @@ function RotateFields({ unit, rig }: { unit: Unit; rig: Rig | undefined }) {
   ]);
   const rigUnits =
     rig === undefined ? [unit] : rig.members.flatMap((m) => loaded.get(m.vehicleId) ?? []);
+
+  const failures = useFailures(reads);
+  const stillLoading = others.filter(
+    (_, index) => reads[index].data === undefined && failures[index] === null,
+  );
 
   const rotate = useFormMutation({
     mutate: (vars: Rotation) => rotateTyres(unit.id, vars),
@@ -193,6 +214,7 @@ function RotateFields({ unit, rig }: { unit: Unit; rig: Rig | undefined }) {
           of={{ what: m.fleetNumber, list: unitsPlace, queryKey: unitKey(m.vehicleId) }}
           read={reads[index]}
           beside
+          quietWhileLoading
         >
           {() => null}
         </Shown>
@@ -213,6 +235,7 @@ function RotateFields({ unit, rig }: { unit: Unit; rig: Rig | undefined }) {
 
               {picked[p.id] && (
                 <>
+                  {rigsLoading !== null && <p className="unit-hint">{rigsLoading}</p>}
                   {rig !== undefined && (
                     <Field label={`Unit for ${p.code}`}>
                       <Select
@@ -222,7 +245,14 @@ function RotateFields({ unit, rig }: { unit: Unit; rig: Rig | undefined }) {
                           setDestinations({ ...destinations, [p.id]: e.target.value });
                           setTargets({ ...targets, [p.id]: "" });
                         }}
-                        options={rigUnits.map((u) => ({ value: u.id, label: u.fleetNumber }))}
+                        options={[
+                          ...rigUnits.map((u) => ({ value: u.id, label: u.fleetNumber })),
+                          ...stillLoading.map((m) => ({
+                            value: m.vehicleId,
+                            label: loading(m.fleetNumber),
+                            disabled: true,
+                          })),
+                        ]}
                       />
                     </Field>
                   )}

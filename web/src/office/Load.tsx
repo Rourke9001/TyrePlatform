@@ -16,13 +16,15 @@ import {
   type ReactNode,
 } from "react";
 
-import { answerOf, failureSoFar, unreached, unsetSetting, type Answer } from "../api/answerOf";
+import { answerOf, unreached, unsetSetting, type Answer } from "../api/answerOf";
+import { useFailure } from "../api/useFailure";
 import { useSignal } from "../api/useSignal";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { focusBack } from "../ui/focusBack";
 import { LeavingButton } from "../ui/LeavingButton";
-import { usePage, type Press } from "./page";
+import { InQuestion } from "../ui/question";
+import { usePage, type LoadAround, type Press } from "./page";
 import { backTo, loading, nothingInHand, type Trouble, type TroubleInHand } from "./words";
 import "./office.css";
 
@@ -51,6 +53,7 @@ export interface Reading<At = number | null> {
   readAt: At;
   asking: boolean;
   failed: boolean;
+  loading: string | null;
 }
 
 type Body<T> = { quietWhileLoading?: true } & (
@@ -58,7 +61,7 @@ type Body<T> = { quietWhileLoading?: true } & (
   | { beside: true; children: (value: T | null, reading: Reading) => ReactNode }
 );
 
-const LoadsAround = createContext<readonly string[]>([]);
+const LoadsAround = createContext<readonly LoadAround[]>([]);
 
 export function Load<T, Q = T>({ of, ...body }: { of: Loadable<T, Q> } & Body<T>) {
   const { what, list, oldIsWrong, ...asked } = of;
@@ -106,7 +109,7 @@ function useLastFailure(
   signal: boolean,
 ): Error | null {
   const { dataUpdatedAt } = read;
-  const error = failureSoFar(read);
+  const error = useFailure(read);
   const [last, setLast] = useState<Failure | null>(null);
   const sameRead = last?.hash === hash && last.dataUpdatedAt === dataUpdatedAt;
   if (error !== null) {
@@ -125,16 +128,19 @@ function useLastFailure(
 
 interface SentenceProps {
   of: Named;
-  trouble: Trouble;
+  trouble: Trouble | null;
   says: string | null;
   press: Press | undefined;
+  part: boolean;
   heading: boolean;
   glove: boolean;
   onAsk?: () => void;
 }
 
-function Sentence({ of, trouble, says, press, heading, glove, onAsk }: SentenceProps) {
+function Sentence({ of, trouble, says, press, part, heading, glove, onAsk }: SentenceProps) {
   const { what, list, oldIsWrong } = of;
+  const leadId = useId();
+  if (trouble === null) return part && <Banner role="status" title={null} />;
   const { lead, rest, button } = nothingInHand(what, trouble, {
     verb: oldIsWrong ? "check" : "load",
     still: press?.still,
@@ -144,19 +150,25 @@ function Sentence({ of, trouble, says, press, heading, glove, onAsk }: SentenceP
   const wayBack = trouble === "missing" || trouble === "refused" ? list : undefined;
   return (
     <Banner
+      role={part ? "status" : "alert"}
       tone={trouble === "no signal" ? "warning" : "critical"}
       title={
         heading ? (
-          <h1 className="office-heading" tabIndex={-1}>
+          <h1 id={leadId} className="office-heading" tabIndex={-1}>
             {lead}
           </h1>
         ) : (
-          lead
+          <span id={leadId}>{lead}</span>
         )
       }
       action={
         button && onAsk ? (
-          <LeavingButton size={size} loading={press?.asking} onClick={onAsk}>
+          <LeavingButton
+            size={size}
+            aria-describedby={leadId}
+            loading={press?.asking}
+            onClick={onAsk}
+          >
             Try again
           </LeavingButton>
         ) : wayBack !== undefined ? (
@@ -179,19 +191,20 @@ export function CouldNotLoad({
   onAsk,
 }: {
   what: string;
-  failure: Error;
+  failure: Error | null;
   press: Press | undefined;
   onAsk?: () => void;
 }) {
   const { atTop } = usePage();
   const noSignal = !useSignal() && unreached(failure);
-  const answer = answerOf(failure);
+  const answer = failure === null ? null : answerOf(failure);
   return (
     <Sentence
       of={{ what }}
       trouble={troubleOf(answer, answer === "refused", noSignal)}
       says={unsetSetting(failure)}
       press={press}
+      part
       heading={false}
       glove={atTop}
       onAsk={onAsk}
@@ -204,14 +217,16 @@ export function Shown<T>({
   read,
   ...body
 }: { of: Named & { queryKey: QueryKey }; read: Asked<T> } & Body<T>) {
+  if (useContext(InQuestion)) throw new Error("Read it before the question opens");
   const { store, atTop } = usePage();
   const { enter, report } = store;
   const { what, list, oldIsWrong } = of;
   const id = useId();
   const hash = hashKey(of.queryKey);
   const inside = useContext(LoadsAround);
-  const around = useMemo(() => [...inside, id], [inside, id]);
   const whole = !body.beside;
+  const around = useMemo(() => [...inside, { id, whole }], [inside, id, whole]);
+  const part = !whole || inside.some((load) => load.whole);
   useLayoutEffect(() => enter(id, { read: hash, whole, inside }), [enter, id, hash, whole, inside]);
   const speaks = useSyncExternalStore(store.subscribe, () => store.speaks(id));
   const press = useSyncExternalStore(store.subscribe, () => store.presses().get(hash));
@@ -224,13 +239,15 @@ export function Shown<T>({
   const trouble = troubleOf(answer, barred, !signal && unreached(failure));
   const says = unsetSetting(failure);
 
-  const kind = inHand === undefined ? null : toCheck(trouble);
+  const kind = read.data === undefined ? null : toCheck(trouble);
   const { dataUpdatedAt, isFetching: asking } = read;
-  const failed = inHand === undefined && trouble !== null;
+  const oldStands = inHand !== undefined;
+  const failed = !oldStands && trouble !== null;
+  const waits = oldStands || failed ? null : loading(what);
   useLayoutEffect(() => {
     if (kind === null) return;
-    return report(id, { what, kind, says, readAt: dataUpdatedAt, seenAt: Date.now() });
-  }, [report, id, hash, what, kind, says, dataUpdatedAt, failure]);
+    return report(id, { what, kind, says, readAt: dataUpdatedAt, oldStands });
+  }, [report, id, hash, what, kind, says, dataUpdatedAt, oldStands]);
 
   const takenAway = barred && read.data !== undefined;
   useLayoutEffect(() => {
@@ -239,27 +256,30 @@ export function Shown<T>({
 
   return (
     <LoadsAround value={around}>
-      {inHand !== undefined || !speaks ? null : trouble !== null ? (
+      {speaks && (
         <Sentence
           of={of}
-          trouble={trouble}
+          trouble={oldStands ? null : trouble}
           says={says}
           press={press}
+          part={part}
           heading={whole && list !== undefined}
           glove={atTop}
-          onAsk={() => store.ask([hash])}
+          onAsk={() => void store.ask([hash])}
         />
-      ) : body.quietWhileLoading ? null : (
-        <p className="office-loading">{loading(what)}</p>
+      )}
+      {speaks && waits !== null && !body.quietWhileLoading && (
+        <p className="office-loading">{waits}</p>
       )}
       {body.beside
         ? body.children(inHand ?? null, {
             readAt: inHand === undefined ? null : dataUpdatedAt,
             asking,
             failed,
+            loading: waits,
           })
         : inHand !== undefined
-          ? body.children(inHand, { readAt: dataUpdatedAt, asking, failed })
+          ? body.children(inHand, { readAt: dataUpdatedAt, asking, failed, loading: null })
           : null}
     </LoadsAround>
   );

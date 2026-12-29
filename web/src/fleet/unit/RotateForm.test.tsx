@@ -15,6 +15,7 @@ import {
 } from "./queryKeys";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
+import { officeQueryClient } from "../../api/queryClient";
 import type { Unit } from "../../api/units";
 import {
   openFitment,
@@ -26,6 +27,7 @@ import {
   unit,
   unitPosition,
 } from "../../test/fixtures";
+import { statusLines } from "../../test/statusLines";
 
 const TENANT = getDevTenantId() ?? "default";
 
@@ -276,6 +278,28 @@ describe("rotating tyres across the units of a rig", () => {
 
     expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "LINK-5"]);
     expect(selectValue("Unit for POS1")).toBe("u9");
+  });
+
+  it("draws no line above the positions while the rig loads, and says it where the unit is chosen", async () => {
+    const waits: Record<string, (response: Response) => void> = {};
+    vi.mocked(fetch).mockImplementation(
+      (input) => new Promise((resolve) => (waits[requestedUrl(input)] = resolve)),
+    );
+    renderForm();
+    expect(screen.queryByText(/^Loading/)).toBeNull();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    expect(screen.getByText("Loading the rigs…")).toBeVisible();
+
+    waits["/api/combinations"](respond(200, [rig()]));
+    await waitFor(() =>
+      expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "Loading LINK-5…"]),
+    );
+    expect(screen.getByRole("option", { name: "Loading LINK-5…" })).toBeDisabled();
+    expect(screen.getAllByText(/^Loading/)).toHaveLength(1);
+
+    waits["/api/vehicles/u5"](respond(200, sibling()));
+    await waitFor(() => expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "LINK-5"]));
+    expect(screen.getByRole("option", { name: "LINK-5" })).toBeEnabled();
   });
 
   it("offers only the positions free on the chosen unit, per (unit, position) pair", async () => {
@@ -668,7 +692,7 @@ describe("what the rotation could not read", () => {
     wireFetch({ rigs: [rig()], units: [sibling()] });
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "LINK-5"]));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
     expect(screen.getByRole("textbox", { name: "Tread for POS1" })).toHaveValue("11.0");
   });
 
@@ -683,7 +707,18 @@ describe("what the rotation could not read", () => {
     wireFetch({ rigs: [rig()], units: [sibling()] });
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "LINK-5"]));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
+  });
+
+  it("says that a truck of the rig is still loading while its failed read is asked again", async () => {
+    wireFetch({ rigs: [rig()], trailer: boom });
+    const user = userEvent.setup();
+    const { client } = renderForm({}, officeQueryClient());
+    await waitFor(() =>
+      expect(client.getQueryState(unitKey("u5"))?.fetchFailureCount).toBeGreaterThan(0),
+    );
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "Loading LINK-5…"]);
   });
 
   it("does not blame the server for a truck of the rig in another depot", async () => {
@@ -693,7 +728,7 @@ describe("what the rotation could not read", () => {
     });
     renderForm();
     expect(await screen.findByText("We could not find LINK-5.")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("it may be outside your depots.");
+    expect(statusLines()[0]).toHaveTextContent("it may be outside your depots.");
     expect(screen.getByRole("link", { name: "Back to Units" })).toHaveAttribute("href", "/fleet");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });

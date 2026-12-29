@@ -56,7 +56,7 @@ export function EmptyState({
             </>
           ),
           action: (
-            <LeavingButton onClick={onClear}>
+            <LeavingButton leadsTo="page" onClick={onClear}>
               {hiding.length === 1 ? "Clear it" : "Clear them"}
             </LeavingButton>
           ),

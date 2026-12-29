@@ -44,7 +44,7 @@ test("a controller schedules the Sandbox driver and the driver's submit closes t
   expect(scheduled.ok(), await scheduled.text()).toBeTruthy();
   const task = (await scheduled.json()) as { id: string };
 
-  await expect(schedule.getByRole("status")).toHaveText(
+  await expect(schedule.getByRole("status").filter({ hasText: /\S/ })).toHaveText(
     /Inspection scheduled for Sandbox Driver, due /,
   );
 

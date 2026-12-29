@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate } from "react-router";
 
-import { answerOf, failureSoFar } from "../api/answerOf";
+import { answerOf } from "../api/answerOf";
 import { ApiError, type ErrorCode } from "../api/apiError";
 import { askNow } from "../api/fetchNow";
-import { bearerMode, stampSubject } from "../api/token";
+import { allowFreshTokenAgain, bearerMode, stampSubject } from "../api/token";
+import { useFailure } from "../api/useFailure";
 import { ACCESS_COPY, failureOf, SIGN_IN_UNAVAILABLE, useActor } from "../auth/actorContext";
 import { SignInButton } from "../auth/SignInButton";
 import { Button } from "../ui/Button";
@@ -128,18 +129,6 @@ function AnswerControls({
 }) {
   const block = emphasis === "primary";
   if (answer.kind === "refused") return <BackToWork block={block} />;
-  if (answer.kind === "unavailable") {
-    return (
-      <Button
-        variant={emphasis}
-        size="glove"
-        block={block}
-        onClick={() => window.location.reload()}
-      >
-        Try again
-      </Button>
-    );
-  }
   const signedOut = answer.kind === "signed-out";
   return (
     <>
@@ -148,9 +137,12 @@ function AnswerControls({
         variant={signedOut ? "secondary" : emphasis}
         size="glove"
         block={block}
-        onClick={onReload}
+        onClick={() => {
+          allowFreshTokenAgain();
+          onReload();
+        }}
       >
-        {reloadLabel}
+        {answer.kind === "unavailable" ? "Try again" : reloadLabel}
       </Button>
     </>
   );
@@ -290,7 +282,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     !lifecycle.otherDriverHeld &&
     (resumedDraft === null || gate.kind === "resume");
   useUnitSummary(working ? (contexts ?? null) : null, draft, setDraft);
-  const motiveFailure = failureSoFar(motive);
+  const motiveFailure = useFailure(motive);
   const reloadMotive = () => void askNow(client, captureContextKey(vehicleId, resumedStartedAt));
   const vehicleStale = motive.isError && motive.data !== undefined;
   const vehicleRefused =

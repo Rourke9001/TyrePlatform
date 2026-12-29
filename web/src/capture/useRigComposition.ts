@@ -2,8 +2,8 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
-import { failureSoFar } from "../api/answerOf";
 import { askNow } from "../api/fetchNow";
+import { useFailures } from "../api/useFailure";
 import { useActor } from "../auth/actorContext";
 import type { CaptureContext } from "./captureContext";
 import { captureContextKey, captureContextQuery, draftContextQuery } from "./captureContext";
@@ -106,9 +106,10 @@ export function useRigComposition({
     .map((id, i) => units?.get(id) ?? memberQueries[i].data)
     .filter((c): c is CaptureContext => c !== undefined);
   const contexts = loaded.length === memberIds.length && memberIds.length > 0 ? loaded : null;
-  const failedMembers = memberQueries.flatMap((q, i) => {
-    const error = q.data === undefined ? failureSoFar(q) : null;
-    return error === null ? [] : [{ id: memberIds[i], error }];
+  const failures = useFailures(memberQueries);
+  const failedMembers = memberQueries.flatMap(({ data }, i) => {
+    const error = failures[i];
+    return data !== undefined || error === null ? [] : [{ id: memberIds[i], error }];
   });
   const membersError = failedMembers.find(({ id }) => !units?.has(id))?.error ?? null;
   const membersRefreshing = memberQueries.some(

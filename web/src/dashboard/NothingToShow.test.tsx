@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -60,8 +60,7 @@ describe("an empty list with no filter on", () => {
 
   it.each(LISTS)("says that it does not know, for %s", async (_, page, allIsWell) => {
     open(page, refuse(500, "internal", "no"));
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("We could not load how many tyres are fitted.")).toBeVisible();
+    expect(await screen.findByText("We could not load how many tyres are fitted.")).toBeVisible();
     expect(screen.queryByText(allIsWell)).toBeNull();
   });
 

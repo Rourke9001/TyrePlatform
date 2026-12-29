@@ -9,6 +9,7 @@ import { Link, Route, Routes, useLocation, useNavigate, useNavigationType } from
 import { TimedOut } from "../api/deadline";
 import { clearDevActorId, setDevActorId } from "../api/devTenant";
 import { officeQueryClient } from "../api/queryClient";
+import { allowFreshTokenAgain } from "../api/token";
 import { DriverHome } from "../driver/DriverHome";
 import { myTasksQuery, type MyTask } from "../driver/driver.data";
 import {
@@ -58,6 +59,8 @@ import { PRESSURE_FINISH_DELAY_MS } from "./keypadHolds";
 import { flushOutbox, listOutbox } from "./outbox";
 import { photoTable } from "./photoQueue";
 import { readStorageFaults, writeFailed } from "./storageFaults";
+
+vi.mock("../api/token", { spy: true });
 
 const DRIVER = "oid-driver-1";
 const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
@@ -1142,28 +1145,48 @@ describe("a vehicle that does not load", () => {
     expect(screen.getByRole("button", { name: "Reload vehicle" })).toBeInTheDocument();
   });
 
-  it("says sign-in is unavailable, with a page reload, for a latched store", async () => {
-    failEveryRead(503, "auth_unavailable");
-    renderFlow();
+  describe("when sign-in is unavailable", () => {
+    const UNAVAILABLE = "Sign-in is unavailable right now. Try again shortly.";
 
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "Sign-in is unavailable right now. Try again shortly.",
-    );
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reload vehicle" })).toBeNull();
-  });
+    async function triesAgainInPlace(): Promise<void> {
+      vi.mocked(allowFreshTokenAgain).mockClear();
+      stubApi(201, [rigMotive, trailer]);
+      await newUser().click(screen.getByRole("button", { name: "Try again" }));
+      expect(allowFreshTokenAgain).toHaveBeenCalledOnce();
+    }
 
-  it("says the same for a rig member", async () => {
-    failMemberReads(503, "auth_unavailable");
-    renderFlow();
+    it("says so, and one press asks for the vehicle again without loading the app again", async () => {
+      failEveryRead(503, "auth_unavailable");
+      renderFlow();
 
-    await newUser().click(await screen.findByRole("button", { name: /start inspection/i }));
+      expect((await screen.findByRole("alert")).textContent).toBe(UNAVAILABLE);
+      expect(screen.queryByRole("button", { name: "Reload vehicle" })).toBeNull();
+      await triesAgainInPlace();
+      expect(await screen.findByRole("button", { name: /start inspection/i })).toBeEnabled();
+    });
 
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "Sign-in is unavailable right now. Try again shortly. Your readings are saved.",
-    );
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reload rig" })).toBeNull();
+    it("does the same for a rig member, and the inspection goes on", async () => {
+      failMemberReads(503, "auth_unavailable");
+      renderFlow();
+      await newUser().click(await screen.findByRole("button", { name: /start inspection/i }));
+
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        `${UNAVAILABLE} Your readings are saved.`,
+      );
+      expect(screen.queryByRole("button", { name: "Reload rig" })).toBeNull();
+      await triesAgainInPlace();
+      expect(await screen.findAllByRole("button", { name: /^Position 1,/ })).not.toHaveLength(0);
+    });
+
+    it("does the same beside an older copy", async () => {
+      failEveryRead(503, "auth_unavailable");
+      renderFlow({ client: cachedAt(dayAgo()) });
+
+      const notice = await screen.findByRole("status");
+      expect(notice).toHaveTextContent(UNAVAILABLE);
+      await triesAgainInPlace();
+      await waitFor(() => expect(notice).not.toBeInTheDocument());
+    });
   });
 });
 
@@ -1488,6 +1511,58 @@ describe("a wait that no answer ends", () => {
     });
     await screen.findAllByRole("button", { name: /, BAC711TR, / });
     expect((await loadDraft())?.observedMemberVehicleIds).toEqual(["v1", "v2"]);
+  });
+
+  describe("the signal goes after the request was lost", () => {
+    async function lostFirst(open: () => void) {
+      const answers = globalThis.fetch;
+      const lost = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
+      vi.stubGlobal("fetch", lost);
+      open();
+      await waitFor(() => expect(lost).toHaveBeenCalled());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.queryByRole("alert")).toBeNull();
+      act(() => onlineManager.setOnline(false));
+      vi.stubGlobal("fetch", answers);
+    }
+    const signalBack = () => act(() => onlineManager.setOnline(true));
+    afterEach(signalBack);
+
+    it("says so of the truck", async () => {
+      const client = servedFrom([context]);
+      await lostFirst(() => renderFlow({ client }));
+      expect(await screen.findByRole("alert", {}, { timeout: 900 })).toHaveTextContent(NO_TRUCK);
+      signalBack();
+      await startButton();
+    });
+
+    it("says so of the driver's tasks", async () => {
+      const client = servedFrom([context], [k1]);
+      client.setQueryData(captureContextKey("v1"), context);
+      await lostFirst(() => renderScoped("k1", client));
+      expect(await screen.findByRole("alert", {}, { timeout: 900 })).toHaveTextContent(NO_TASKS);
+      signalBack();
+      await startButton();
+    });
+
+    it("says so of the rest of the rig, and keeps what the driver started", async () => {
+      const user = newUser();
+      const client = servedFrom([rigMotive, trailer]);
+      client.setQueryData(captureContextKey("v1"), rigMotive);
+      const answers = globalThis.fetch;
+      let lose: (error: Error) => void = () => undefined;
+      const request = new Promise<Response>((_, reject) => (lose = reject));
+      vi.stubGlobal("fetch", () => request);
+      renderFlow({ client });
+      await user.click(await startButton());
+      lose(new TypeError("Failed to fetch"));
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      vi.stubGlobal("fetch", answers);
+      act(() => onlineManager.setOnline(false));
+      expect(await screen.findByRole("alert", {}, { timeout: 900 })).toHaveTextContent(NO_RIG);
+      signalBack();
+      await screen.findAllByRole("button", { name: /, BAC711TR, / });
+    });
   });
 
   it("says so after the first request that was cut off, while it asks again", async () => {

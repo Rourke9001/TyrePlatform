@@ -22,6 +22,42 @@ test.beforeEach(async ({ page }) => {
   await actAsSandboxUser(page, SANDBOX_CONTROLLER);
 });
 
+for (const width of [1440, 390]) {
+  test(`nothing below the trailers moves when their list comes, ${width} wide`, async ({
+    page,
+  }) => {
+    const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
+    const unitId = await createUnit(
+      page,
+      `P6W${width}-${RUN}`,
+      "HORSE",
+      configFor(configs, "HORSE_6X4"),
+    );
+    let come = (): void => undefined;
+    const held = new Promise<void>((resolve) => (come = resolve));
+    await page.route(
+      ({ pathname }) => pathname === "/api/vehicles",
+      async (route) => {
+        await held;
+        return route.fallback();
+      },
+    );
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/fleet/units/${unitId}`);
+    const trailers = page.getByLabel("Add a trailer");
+    await expect(trailers).toHaveText("Loading…");
+    const places = async () => {
+      const add = await page.getByRole("button", { name: "Add", exact: true }).boundingBox();
+      const start = await page.getByRole("button", { name: "Start trip" }).boundingBox();
+      return [add, start];
+    };
+    const before = await places();
+    come();
+    await expect(trailers.locator("option")).not.toHaveCount(1);
+    expect(await places()).toEqual(before);
+  });
+}
+
 test("a controller starts and ends a trip, and the driver's phone follows it", async ({
   page,
   browser,

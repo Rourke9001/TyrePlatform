@@ -27,14 +27,12 @@ export function PhotoShelf({ photos }: { photos: readonly ShelfPhoto[] }) {
       {loading > 0 && (
         <p className="fleet-hint">{loadingWords(plural(loading, "photo", "photos"))}</p>
       )}
-      {failed !== null && (
-        <CouldNotLoad
-          what={plural(failed.count, "photo", "photos")}
-          failure={failed.error}
-          press={press}
-          onAsk={askAgain}
-        />
-      )}
+      <CouldNotLoad
+        what={plural(failed?.count ?? 0, "photo", "photos")}
+        failure={failed?.error ?? null}
+        press={press}
+        onAsk={askAgain}
+      />
     </div>
   );
 }

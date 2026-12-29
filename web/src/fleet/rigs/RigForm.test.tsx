@@ -7,6 +7,7 @@ import type { Rig } from "../../api/combinations";
 import type { FleetUnit } from "../../api/vehicles";
 import { fakeServer, held, ok, refuse } from "../../test/fakeServer";
 import { renderWithActor, respond, sentBody, testQueryClient } from "../../test/fixtures";
+import { statusLine } from "../../test/statusLines";
 
 function vehicle(overrides: Partial<FleetUnit> & { id: string; fleetNumber: string }): FleetUnit {
   return {
@@ -234,7 +235,7 @@ describe("setting a rig", () => {
       );
     await userEvent.click(screen.getByRole("button", { name: "Set rig" }));
 
-    const status = await screen.findByRole("status");
+    const status = await statusLine();
     expect(status).toHaveTextContent("Rig set for HORSE-1.");
     expect(sentBody(2)).toStrictEqual({
       motiveVehicleId: "u1",

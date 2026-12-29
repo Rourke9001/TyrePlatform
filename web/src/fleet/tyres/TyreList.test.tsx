@@ -17,6 +17,8 @@ import {
 import { registerTyre, renderWithActor, testQueryClient } from "../../test/fixtures";
 import { keptWhole } from "../../test/keptWhole";
 import { said } from "../../test/said";
+import { statusLine, statusLines } from "../../test/statusLines";
+import { readFailed } from "../../test/readFailed";
 
 const READ = "GET /api/tyres";
 const READ_DEPOTS = "GET /api/depots";
@@ -686,14 +688,12 @@ describe("the tyre register", () => {
     await user.selectOptions(depotSelect, "r1");
     await user.click(screen.getByRole("button", { name: /^dispatch$/i }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      /tyre pos1 was sent to the retreader/i,
-    );
+    expect(await statusLine()).toHaveTextContent(/tyre pos1 was sent to the retreader/i);
     expect(
       await screen.findByText(/at the retreader.*log the return under retreads/i),
     ).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup", { name: /destination/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/tyre pos1 was sent to the retreader/i);
+    expect(statusLines()[0]).toHaveTextContent(/tyre pos1 was sent to the retreader/i);
   });
 
   it("shows the confirmation and swaps the row once a return's refetch reports the new state", async () => {
@@ -709,10 +709,10 @@ describe("the tyre register", () => {
 
     await user.click(screen.getByRole("button", { name: /return to stock/i }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(/tyre pos1 was returned to stock/i);
+    expect(await statusLine()).toHaveTextContent(/tyre pos1 was returned to stock/i);
     expect(await screen.findByRole("combobox", { name: /disposal for pos1/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /return to stock/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent(/tyre pos1 was returned to stock/i);
+    expect(statusLines()[0]).toHaveTextContent(/tyre pos1 was returned to stock/i);
   });
 
   it("names where each tyre is held", async () => {
@@ -802,16 +802,12 @@ describe("the tyre register", () => {
     await user.selectOptions(picker, "s1");
     await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Tyre POS1 was transferred to Main Store.",
-    );
+    expect(await statusLine()).toHaveTextContent("Tyre POS1 was transferred to Main Store.");
     await waitFor(() =>
       expect(cellUnder(rowOf("POS1"), "Location")).toHaveTextContent("Main Store"),
     );
     expect(server.sent(TRANSFER)).toEqual([{ toDepotId: "s1" }]);
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Tyre POS1 was transferred to Main Store.",
-    );
+    expect(statusLines()[0]).toHaveTextContent("Tyre POS1 was transferred to Main Store.");
   });
 
   it("keeps a refusal for a tyre no longer in stock until the form is closed", async () => {
@@ -867,13 +863,13 @@ describe("the tyre register", () => {
 
     await answerWith(await askToDispose("SCRAPPED", "casing failure"), "Scrap tyre");
 
-    expect(await screen.findByRole("status")).toHaveTextContent(/tyre pos1 was disposed of/i);
+    expect(await statusLine()).toHaveTextContent(/tyre pos1 was disposed of/i);
     await waitFor(() =>
       expect(
         screen.queryByRole("combobox", { name: /disposal for pos1/i }),
       ).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole("status")).toHaveTextContent(/tyre pos1 was disposed of/i);
+    expect(statusLines()[0]).toHaveTextContent(/tyre pos1 was disposed of/i);
   });
 
   it("clears the confirmation once a lookup is submitted", async () => {
@@ -890,13 +886,13 @@ describe("the tyre register", () => {
     await screen.findAllByRole("rowheader");
 
     await answerWith(await askToDispose("SCRAPPED", "casing failure"), "Scrap tyre");
-    expect(await screen.findByRole("status")).toHaveTextContent(/tyre pos1 was disposed of/i);
+    expect(await statusLine()).toHaveTextContent(/tyre pos1 was disposed of/i);
 
     await user.type(screen.getByLabelText(/display code/i), "POS1");
     fireEvent.change(screen.getByLabelText(/as of date/i), { target: { value: "2026-02-01" } });
     await user.click(screen.getByRole("button", { name: /find tyre/i }));
 
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(statusLines()).toEqual([]);
   });
 
   it("clears the confirmation once the awaiting-cost filter changes", async () => {
@@ -911,11 +907,11 @@ describe("the tyre register", () => {
     await screen.findAllByRole("rowheader");
 
     await answerWith(await askToDispose("SCRAPPED", "casing failure"), "Scrap tyre");
-    expect(await screen.findByRole("status")).toHaveTextContent(/tyre pos1 was disposed of/i);
+    expect(await statusLine()).toHaveTextContent(/tyre pos1 was disposed of/i);
 
     await user.click(screen.getByRole("checkbox", { name: /awaiting cost only/i }));
 
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(statusLines()).toEqual([]);
   });
 
   it("shows the confirmation and swaps the cell once a costing's refetch clears the backlog flag", async () => {
@@ -934,11 +930,11 @@ describe("the tyre register", () => {
     await user.selectOptions(screen.getByLabelText(/cost source for pos1/i), "INVOICE");
     await user.click(screen.getByRole("button", { name: /set cost/i }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(/tyre pos1's cost was recorded/i);
+    expect(await statusLine()).toHaveTextContent(/tyre pos1's cost was recorded/i);
     await waitFor(() =>
       expect(screen.queryByLabelText(/purchase price for pos1/i)).not.toBeInTheDocument(),
     );
-    expect(screen.getByRole("status")).toHaveTextContent(/tyre pos1's cost was recorded/i);
+    expect(statusLines()[0]).toHaveTextContent(/tyre pos1's cost was recorded/i);
   });
 
   describe("codes to mark", () => {
@@ -993,9 +989,7 @@ describe("the tyre register", () => {
         within(rowOf("BAC-00001")).getByRole("button", { name: "Record as marked" }),
       );
 
-      expect(await screen.findByRole("status")).toHaveTextContent(
-        "Code BAC-00001 recorded as marked.",
-      );
+      expect(await statusLine()).toHaveTextContent("Code BAC-00001 recorded as marked.");
       await waitFor(() =>
         expect(screen.queryByText("Code not yet on the sidewall")).not.toBeInTheDocument(),
       );
@@ -1062,7 +1056,7 @@ describe("the tyre register", () => {
         }),
       );
 
-      expect(await screen.findByRole("status")).toHaveTextContent(
+      expect(await statusLine()).toHaveTextContent(
         "2 codes recorded as marked: BAC-00001, BAC-00002.",
       );
       expect(server.sent(MARK_ALL)).toEqual([{}]);
@@ -1109,6 +1103,25 @@ describe("the tyre register", () => {
 
     await screen.findByRole("link", { name: /receive tyres/i });
     expect(screen.queryByRole("link", { name: /^retreads$/i })).not.toBeInTheDocument();
+  });
+
+  it("goes on in the row's own form once its depots come on Try again", async () => {
+    fakeServer({
+      [READ]: ok({
+        tyres: ["1", "2"].map((n) => registerTyre({ id: `t${n}`, displayCode: `POS${n}` })),
+      }),
+      [READ_DEPOTS]: [
+        refuse(500, "boom", "down"),
+        ok([{ id: "d2", name: "Durban", type: "DEPOT" }]),
+      ],
+    });
+    renderScreen();
+    await screen.findAllByRole("rowheader");
+    const row = within(rowOf("POS2"));
+    await userEvent.click(row.getByRole("button", { name: "Transfer" }));
+    (await row.findByRole("button", { name: "Try again" })).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await row.findByRole("combobox", { name: "Destination for POS2" })).toHaveFocus();
   });
 
   it("says that the tyres did not load, and shows them on Try again", async () => {
@@ -1226,7 +1239,7 @@ describe("a refresh of the register that fails", () => {
     expect(cost).toHaveFocus();
   });
 
-  it("is said inside an open question, which stays", async () => {
+  it("leaves an open question alone, and is said when it closes", async () => {
     const server = fakeServer({ [READ]: ok({ tyres: [registerTyre({ id: "t1" })] }) });
     const client = testQueryClient();
     renderScreen(undefined, client);
@@ -1234,8 +1247,11 @@ describe("a refresh of the register that fails", () => {
 
     server.now(READ, down);
     await act(() => client.refetchQueries());
-    expect(await within(question).findByText("We could not check the tyres.")).toBeInTheDocument();
+    await readFailed(client);
+    expect(question).toBeInTheDocument();
+    expect(screen.queryByText("We could not check the tyres.")).toBeNull();
     await answerWith(question, "Keep it");
+    expect(await screen.findByText("We could not check the tyres.")).toBeInTheDocument();
     expect(screen.getByLabelText("Reason for POS1")).toHaveValue("sidewall cut");
   });
 });

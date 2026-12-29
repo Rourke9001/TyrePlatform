@@ -17,6 +17,8 @@ import {
 import { renderWithActor, testQueryClient } from "../test/fixtures";
 import { keptWhole } from "../test/keptWhole";
 import { said } from "../test/said";
+import { statusLine, statusLines } from "../test/statusLines";
+import { readFailed } from "../test/readFailed";
 
 function job(overrides: Partial<RetreadJob> & { id: string }): RetreadJob {
   return {
@@ -248,7 +250,7 @@ describe("the retread queue", () => {
     expect(server.sent(RETURN)).toEqual([]);
 
     await answerReject(question);
-    expect(await screen.findByRole("status")).toHaveTextContent(/the return for pos1 was logged/i);
+    expect(await statusLine()).toHaveTextContent(/the return for pos1 was logged/i);
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() =>
       expect(screen.queryByRole("rowheader", { name: "POS1" })).not.toBeInTheDocument(),
@@ -330,12 +332,12 @@ describe("the retread queue", () => {
     const user = userEvent.setup();
     renderScreen();
     await answerReject(await askToReject());
-    expect(await screen.findByRole("status")).toHaveTextContent(/the return for pos1 was logged/i);
+    expect(await statusLine()).toHaveTextContent(/the return for pos1 was logged/i);
     await waitFor(() => expect(screen.queryByRole("rowheader", { name: "POS1" })).toBeNull());
 
     await user.click(screen.getByRole("radio", { name: "Rejected" }));
 
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(statusLines()).toEqual([]);
   });
 
   describe("the pattern it came back on", () => {
@@ -505,10 +507,11 @@ describe("the retread queue", () => {
 
     for (const line of [READ, READ_CATALOGUE]) server.now(line, refuse(500, "internal", "down"));
     await act(() => client.refetchQueries());
-    expect(
-      await within(question).findByText("We could not check the tyre catalogue and the retreads."),
-    ).toBeInTheDocument();
+    const line = "We could not check the tyre catalogue and the retreads.";
+    await readFailed(client);
+    expect(screen.queryByText(line)).toBeNull();
     await user.click(within(question).getByRole("button", { name: "Keep it at the retreader" }));
+    expect(await screen.findByText(line)).toBeInTheDocument();
     expect(screen.getByLabelText("Report reference for POS1")).toHaveValue("RR-7");
     expect(screen.getByRole("radio", { name: "Rejected" })).toBeChecked();
   });

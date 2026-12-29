@@ -9,7 +9,7 @@ import { receiveTyres, type NewTyres, type ReceivedTyre } from "../api/tyres";
 import type { Depot } from "../api/units";
 import { useActor } from "../auth/actorContext";
 import { Load, type Loadable, type Reading } from "../office/Load";
-import { theDepots, theListPrice, theTyreCatalogue } from "../office/reads";
+import { firstPageReads, theDepots, theListPrice, theTyreCatalogue } from "../office/reads";
 import { useTenantDate } from "../time/tenantTime";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
@@ -52,11 +52,9 @@ export function ReceiveTyre() {
 
 function SaysAtTheBoxes<T>({ of }: { of: Loadable<T> }) {
   return (
-    <div className="fleet-fields__wide">
-      <Load of={of} beside>
-        {() => null}
-      </Load>
-    </div>
+    <Load of={of} beside>
+      {() => null}
+    </Load>
   );
 }
 
@@ -97,6 +95,7 @@ function ReceiveForm({
     mutationFn: receiveTyres,
     networkMode: "always",
     onSuccess: (tyres) => {
+      for (const queryKey of firstPageReads()) void queryClient.invalidateQueries({ queryKey });
       setReceived(tyres);
       setDepotChoice(null);
       setQuantity("1");

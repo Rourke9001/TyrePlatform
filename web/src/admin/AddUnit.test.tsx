@@ -8,6 +8,7 @@ import { Load } from "../office/Load";
 import { theUnits } from "../office/reads";
 import { fakeServer, ok, refuse } from "../test/fakeServer";
 import { renderWithActor, respond, testQueryClient } from "../test/fixtures";
+import { readTheFirstPage } from "../test/readTheFirstPage";
 import { withoutSignal } from "../test/withoutSignal";
 
 function renderScreen() {
@@ -40,7 +41,7 @@ describe("adding a unit", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(/H99/);
   });
 
-  it("is on Units at once, although Units was read just before", async () => {
+  it("is on Units at once, although Units was read just before, and is counted on the first page", async () => {
     const units = [{ id: "v1", fleetNumber: "H98", registration: null, unitKind: "HORSE" }];
     const server = fakeServer({
       "GET /api/axle-configurations": ok(CONFIGS),
@@ -60,8 +61,10 @@ describe("adding a unit", () => {
     await userEvent.type(await screen.findByLabelText(/fleet number/i), "H99");
     await userEvent.selectOptions(screen.getByLabelText(/unit kind/i), "HORSE");
     server.now("GET /api/vehicles", ok([...units, { ...units[0], id: "v2", fleetNumber: "H99" }]));
+    const { stillFresh } = readTheFirstPage(client);
     await userEvent.click(screen.getByRole("button", { name: /add unit/i }));
     await screen.findByRole("status");
+    expect(stillFresh()).toEqual([]);
     form.unmount();
 
     show(list);

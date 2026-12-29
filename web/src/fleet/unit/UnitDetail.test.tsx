@@ -816,7 +816,7 @@ describe("the unit screen", () => {
       renderScreen(["ViewFleet"]);
 
       const card = await region();
-      expect(await within(card).findByRole("alert")).toHaveTextContent(
+      expect(await within(card).findByRole("status")).toHaveTextContent(
         "We could not load the past inspections.",
       );
       failing = false;

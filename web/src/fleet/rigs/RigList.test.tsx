@@ -12,6 +12,8 @@ import {
 } from "../../test/fixtures";
 import { keptWhole } from "../../test/keptWhole";
 import { said } from "../../test/said";
+import { statusLine } from "../../test/statusLines";
+import { readFailed } from "../../test/readFailed";
 
 const READ = "GET /api/combinations";
 const END = "POST /api/combinations/r1/end";
@@ -117,7 +119,7 @@ describe("the rigs list", () => {
     expect(server.sent(END)).toEqual([]);
 
     await answerEnd(question);
-    expect(await screen.findByRole("status")).toHaveTextContent("Rig ended for HORSE-1.");
+    expect(await statusLine()).toHaveTextContent("Rig ended for HORSE-1.");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(server.sent(END)).toEqual([{}]);
     expect(await screen.findByText(/03 Sept 2026/)).toBeInTheDocument();
@@ -225,7 +227,7 @@ describe("the rigs list", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("keeps the question open through a refresh that fails, with the line in it", async () => {
+  it("keeps the question open through a refresh that fails, and says so when it has closed", async () => {
     const server = fakeServer({ [READ]: ok([rig({ id: "r1" })]), [END]: ok(ENDED) });
     const client = testQueryClient();
     renderWithActor(<RigList />, {
@@ -236,10 +238,13 @@ describe("the rigs list", () => {
     const question = await askToEnd();
     server.now(READ, refuse(500, "internal", "down"));
     await act(() => client.refetchQueries());
-    expect(await within(question).findByText("We could not check the rigs.")).toBeInTheDocument();
+    await readFailed(client);
+    expect(screen.queryByText("We could not check the rigs.")).toBeNull();
+    await userEvent.click(within(question).getByRole("button", { name: "Keep them coupled" }));
+    expect(await screen.findByText("We could not check the rigs.")).toBeInTheDocument();
     server.now(READ, ok([ENDED]));
-    await answerEnd(question);
-    expect(await screen.findByRole("status")).toHaveTextContent("Rig ended for HORSE-1.");
+    await answerEnd(await askToEnd());
+    expect(await statusLine()).toHaveTextContent("Rig ended for HORSE-1.");
     expect(server.sent(END)).toEqual([{}]);
   });
 });

@@ -80,5 +80,20 @@ export function inHand(
   };
 }
 
+export function inHandShortly(trouble: TroubleInHand, at: string, still: boolean): Said {
+  const lead =
+    trouble === "no signal"
+      ? "No signal."
+      : trouble === "not renewed"
+        ? "Sign-in not confirmed."
+        : still
+          ? "Still not checked."
+          : "Not checked.";
+  return { lead, rest: `Read ${at}.` };
+}
+
 export const loading = (what: string) => `Loading ${what}…`;
+
+export const boxSays = (waits: string | null, otherwise = "Choose…") =>
+  waits === null ? otherwise : "Loading…";
 export const backTo = (place: string) => `Back to ${place}`;

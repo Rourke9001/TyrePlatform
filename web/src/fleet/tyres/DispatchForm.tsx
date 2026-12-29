@@ -6,6 +6,7 @@ import type { RefusalWording } from "../../api/refusal";
 import type { Depot } from "../../api/units";
 import { Load } from "../../office/Load";
 import { theDepotsOf } from "../../office/reads";
+import { boxSays } from "../../office/words";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
@@ -34,11 +35,13 @@ export function DispatchForm({
   const depotType = DESTINATIONS.find((d) => d.value === destination)?.depotType;
 
   const dispatch = useFormMutation({
-    mutate: (vars: { destination: Destination; depotId: string; sentOn?: string }) =>
-      dispatchTyre(tyre.id, vars),
+    mutate: async (vars: { destination: Destination; depotId: string; sentOn?: string }) => {
+      await dispatchTyre(tyre.id, vars);
+      return vars.destination;
+    },
     invalidate: [tyresKey(tenantKey), retreadJobsKey(tenantKey)],
-    onSuccess: () => {
-      if (destination !== "") onSuccess?.(destination);
+    onSuccess: (sentTo) => {
+      onSuccess?.(sentTo);
       setDestination("");
       setDepotId("");
       setSentOn("");
@@ -76,14 +79,14 @@ export function DispatchForm({
       </div>
 
       {depotType !== undefined && (
-        <Load of={theDepotsOf(depotType)} beside>
-          {(depots) => (
+        <Load of={theDepotsOf(depotType)} beside quietWhileLoading>
+          {(depots, { loading }) => (
             <Select
               aria-label={`Depot for ${tyre.displayCode}`}
               value={depot?.id ?? ""}
               onChange={(e) => setDepotId(e.target.value)}
               options={[
-                { value: "", label: "Choose…" },
+                { value: "", label: boxSays(loading) },
                 ...(depots ?? []).map((d) => ({ value: d.id, label: d.name })),
               ]}
             />

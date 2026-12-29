@@ -19,6 +19,7 @@ import { SUBJECT_KEY } from "../api/token";
 import { renew } from "../auth/oidc";
 import { bearerSession } from "../test/bearerSession";
 import { savePosition } from "../test/draftStore";
+import { respond } from "../test/fixtures";
 import { plantSession } from "../test/librarySession";
 import { cellKey, clearDraft, db, startDraft } from "./draft";
 import { attemptSend, discardEntry, flushOutbox, listOutbox, queueDraft } from "./outbox";
@@ -148,6 +149,33 @@ describe("one renewal per flush (TYRE-385)", () => {
     await sending;
 
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(await listOutbox()).toEqual([]);
+  });
+
+  it("after the server refused a new token, only a person's press asks for another and sends", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let tokens = 0;
+    vi.mocked(renew).mockImplementation(() => {
+      tokens += 1;
+      const accessToken = `at-${tokens}`;
+      return Promise.resolve({
+        accessToken,
+        expiresAt: Date.now() + 3_600_000,
+        subject: DRIVER,
+      });
+    });
+    const fetchMock = vi.fn(() => Promise.resolve(respond(401, { code: "unauthorized" })));
+    vi.stubGlobal("fetch", fetchMock);
+    await queueOne();
+    await flushOutbox();
+    expect((await listOutbox())[0].lastCode).toBe("auth_unavailable");
+
+    fetchMock.mockResolvedValue(respond(201, { inspectionId: "i1" }));
+    fetchMock.mockClear();
+    await flushOutbox({ ignoreBackoff: true });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await flushOutbox({ force: true });
     expect(await listOutbox()).toEqual([]);
   });
 

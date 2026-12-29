@@ -16,7 +16,7 @@ import { useFocusInvalid } from "../../ui/useFocusInvalid";
 import { Whole } from "../../ui/Whole";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
-import { dashboardRefreshKeys, rigsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { rigsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { operatingGroupChoices } from "./unit.view";
 import {
   afterSaving,
@@ -62,12 +62,7 @@ export function UnitEditForm({ unit, readAt }: { unit: Unit; readAt: number }) {
   const save = useFormMutation({
     mutate: (changes: { body: UnitPatch; sent: Typed }) =>
       patchUnit(unit.id, changes.body).then((answer) => ({ answer, sent: changes.sent })),
-    invalidate: [
-      unitKey(unit.id),
-      vehiclesKey(tenantKey),
-      rigsKey(tenantKey),
-      ...dashboardRefreshKeys(tenantKey),
-    ],
+    invalidate: [unitKey(unit.id), vehiclesKey(tenantKey), rigsKey(tenantKey)],
     onSuccess: ({ answer, sent: done }) => {
       setSaved(answer);
       setTyped((now) => afterSaving(now, done));

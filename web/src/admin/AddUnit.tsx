@@ -6,7 +6,7 @@ import { refusalMessage, type RefusalWording } from "../api/refusal";
 import { getDevTenantId } from "../api/devTenant";
 import { vehiclesKey } from "../fleet/unit/queryKeys";
 import { Load } from "../office/Load";
-import { theAxleLayouts } from "../office/reads";
+import { firstPageReads, theAxleLayouts } from "../office/reads";
 import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -48,6 +48,7 @@ export function AddUnit() {
       setAdded(unit);
       setFleetNumber("");
       setRegistration("");
+      for (const queryKey of firstPageReads()) void client.invalidateQueries({ queryKey });
       return client.invalidateQueries({ queryKey: vehiclesKey(tenantKey) });
     },
   });

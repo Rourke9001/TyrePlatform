@@ -7,6 +7,8 @@ import { me, renderWithActor, requestedUrl, respond, testQueryClient } from "../
 import { officeQueryClient } from "../api/queryClient";
 import { offTheNetwork, withoutSignal } from "../test/withoutSignal";
 import { ReceiveTyre } from "./ReceiveTyre";
+import { readTheFirstPage } from "../test/readTheFirstPage";
+import { statusLine } from "../test/statusLines";
 
 const CATALOGUE: TyreCatalogue = {
   sizes: [
@@ -280,7 +282,7 @@ describe("receiving tyres into the fleet", () => {
 
     await chooseEntries({ pattern: "" });
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
 
     expect(receivedBodies()[0]).toMatchObject({ patternId: "p2" });
     expect(receivedBodies()[0]).not.toHaveProperty("brandId");
@@ -342,7 +344,9 @@ describe("receiving tyres into the fleet", () => {
 
   it("the price list estimate pre-fills, is labelled, and is sent as an estimate", async () => {
     mockApi({ estimates: [listed("4319.91")], receives: [minted("TYRE1")] });
-    renderScreen("FREE");
+    const client = testQueryClient();
+    const { stillFresh } = readTheFirstPage(client);
+    renderScreen("FREE", [], client);
     await userEvent.type(screen.getByLabelText(/display code/i), "TYRE1");
     await chooseEntries();
 
@@ -351,7 +355,8 @@ describe("receiving tyres into the fleet", () => {
       screen.getByText("Price list estimate for this size and brand, effective 01 Jun 2026"),
     ).toBeInTheDocument();
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
+    expect(stillFresh()).toEqual([]);
 
     expect(receivedBodies()[0]).toMatchObject({
       purchasePrice: "4319.91",
@@ -387,7 +392,7 @@ describe("receiving tyres into the fleet", () => {
       screen.getByText("This is an invoice price, not the price list estimate of R4,319.91."),
     ).toBeInTheDocument();
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
     expect(receivedBodies()[0]).toMatchObject({
       purchasePrice: "4500.00",
       costSource: "INVOICE",
@@ -429,7 +434,7 @@ describe("receiving tyres into the fleet", () => {
     expect(screen.getByText("This is an invoice price.")).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/invoice number/i), "INV-7");
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
 
     expect(receivedBodies()[0]).toMatchObject({
       purchasePrice: "4500.00",
@@ -448,7 +453,7 @@ describe("receiving tyres into the fleet", () => {
     await userEvent.clear(screen.getByLabelText(/unit price/i));
     expect(screen.queryByLabelText(/invoice number/i)).not.toBeInTheDocument();
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
 
     expect(receivedBodies()[0]).not.toHaveProperty("purchasePrice");
     expect(receivedBodies()[0]).not.toHaveProperty("costSource");
@@ -476,7 +481,7 @@ describe("receiving tyres into the fleet", () => {
     await userEvent.type(screen.getByLabelText(/unit price/i), "4500.00");
     expect(screen.getByRole("button", { name: /^receive$/i })).toBeEnabled();
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
     expect(receivedBodies()[0]).toMatchObject({
       purchasePrice: "4500.00",
       costSource: "INVOICE",
@@ -494,7 +499,7 @@ describe("receiving tyres into the fleet", () => {
     await userEvent.clear(price);
     expect(screen.getByText(/awaiting-cost queue/i)).toBeInTheDocument();
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
 
     expect(receivedBodies()[0]).not.toHaveProperty("purchasePrice");
     expect(receivedBodies()[0]).not.toHaveProperty("costSource");
@@ -510,7 +515,7 @@ describe("receiving tyres into the fleet", () => {
     expect(screen.getByLabelText(/unit price/i)).toHaveValue("");
     expect(screen.getByText(/awaiting-cost queue/i)).toBeInTheDocument();
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
     expect(receivedBodies()[0]).not.toHaveProperty("purchasePrice");
   });
 
@@ -728,7 +733,7 @@ describe("receiving tyres into the fleet", () => {
       target: { value: "2026-10-01" },
     });
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
     expect(receivedBodies()[0]).toMatchObject({
       purchaseDate: "2026-09-30",
       receivedDate: "2026-10-01",
@@ -749,7 +754,7 @@ describe("receiving tyres into the fleet", () => {
     await chooseEntries({ tread: "25.0" });
     await userEvent.type(screen.getByLabelText(/unit price/i), "10.50");
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
 
     const [body] = receivedBodies();
     expect(body.purchasePrice).toBe("10.50");
@@ -780,7 +785,7 @@ describe("receiving tyres into the fleet", () => {
     await userEvent.type(screen.getByLabelText(/unit price/i), typed);
     expect(screen.getByLabelText(/unit price/i)).not.toHaveAttribute("aria-invalid", "true");
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
 
     expect(receivedBodies()[0]).toMatchObject({ purchasePrice: typed, costSource: "INVOICE" });
   });
@@ -792,7 +797,7 @@ describe("receiving tyres into the fleet", () => {
     await chooseEntries();
     await userEvent.type(screen.getByLabelText(/unit price/i), "500.00");
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
 
     expect(receivedBodies()[0]).toMatchObject({
       purchasePrice: "500.00",
@@ -807,7 +812,7 @@ describe("receiving tyres into the fleet", () => {
     await chooseEntries();
     await userEvent.type(screen.getByLabelText(/unit price/i), "500.00");
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
     expect(screen.getByLabelText(/display code/i)).toHaveValue("");
     expect(screen.getByLabelText(/unit price/i)).toHaveValue("");
 
@@ -830,7 +835,7 @@ describe("receiving tyres into the fleet", () => {
     await waitFor(() => expect(estimateUrls()).toHaveLength(1));
     await submit();
 
-    const status = await screen.findByRole("status");
+    const status = await statusLine();
     expect(status).toHaveTextContent(/TP-00042/);
     expect(status).toHaveTextContent(/TP-00043/);
     expect(receivedBodies()[0]).toStrictEqual({
@@ -856,7 +861,7 @@ describe("receiving tyres into the fleet", () => {
     await userEvent.clear(price);
     await userEvent.type(price, "500.00");
     await submit();
-    await screen.findByRole("status");
+    await statusLine();
 
     await chooseEntries();
     await waitFor(() => expect(screen.getByLabelText(/unit price/i)).toHaveValue("4319.91"));
@@ -951,7 +956,7 @@ describe("receiving tyres into the fleet", () => {
       await chooseEntries();
       await userEvent.selectOptions(await screen.findByLabelText(/^depot$/i), "d1");
       await submit();
-      await screen.findByRole("status");
+      await statusLine();
 
       expect(receivedBodies()[0]).toMatchObject({ depotId: "d1" });
     });
@@ -987,7 +992,7 @@ describe("receiving tyres into the fleet", () => {
       renderScreen("GENERATED");
       await chooseEntries();
       await submit();
-      await screen.findByRole("status");
+      await statusLine();
 
       expect(screen.queryByLabelText(/^depot$/i)).not.toBeInTheDocument();
       expect(receivedBodies()[0]).not.toHaveProperty("depotId");

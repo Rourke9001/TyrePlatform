@@ -19,6 +19,7 @@ import {
   signedInAs,
   testQueryClient,
 } from "../../test/fixtures";
+import { statusLine, statusLines } from "../../test/statusLines";
 
 function report(overrides: Partial<ReportedDifference> & { id: string }): ReportedDifference {
   return {
@@ -158,9 +159,7 @@ describe("reported differences", () => {
       "/api/combinations/observations/o1/apply",
       { note: "seen in the yard" },
     ]);
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "The report on HORSE-1's rig was applied.",
-    );
+    expect(await statusLine()).toHaveTextContent("The report on HORSE-1's rig was applied.");
     expect(screen.queryByRole("heading", { name: "Reported differences" })).toBeNull();
   });
 
@@ -174,9 +173,7 @@ describe("reported differences", () => {
     served.rig = [];
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "The report on HORSE-1's rig was dismissed.",
-    );
+    expect(await statusLine()).toHaveTextContent("The report on HORSE-1's rig was dismissed.");
     expect(screen.queryByRole("heading", { name: "Reported differences" })).toBeNull();
   });
 
@@ -259,9 +256,7 @@ describe("reported differences", () => {
     served.posts.push(respondNoContent());
     served.tyres = [];
     await userEvent.click(dismiss);
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "The report on H14 position 5 was dismissed.",
-    );
+    expect(await statusLine()).toHaveTextContent("The report on H14 position 5 was dismissed.");
     expect(posted()).toStrictEqual([
       ["/api/tyre-differences/w1/dismiss", { note: "tapped by mistake" }],
     ]);
@@ -315,7 +310,7 @@ describe("reported differences", () => {
       served.tyres = [tyreReport()];
       await userEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await screen.findByText(/is not T-0042/)).toBeInTheDocument();
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(statusLines()).toEqual([]);
     },
   );
 
@@ -329,14 +324,14 @@ describe("reported differences", () => {
     expect(
       await within(card).findByText(`We could not load the reports on ${which}.`),
     ).toBeInTheDocument();
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(statusLines()).toHaveLength(1);
   });
 
   it("stays and says so when both lists fail, also while they are asked for again", async () => {
     serve(500, 500);
     renderSection();
     const card = await screen.findByRole("region", { name: "Reported differences" });
-    await waitFor(() => expect(within(card).getAllByRole("alert")).toHaveLength(2));
+    await waitFor(() => expect(statusLines(card)).toHaveLength(2));
     expect(within(card).getByText("We could not load the reports on rigs.")).toBeInTheDocument();
 
     vi.mocked(fetch).mockReturnValue(new Promise(() => undefined));
@@ -358,8 +353,8 @@ describe("reported differences", () => {
       serve(status, status);
       renderSection(undefined, clientWithTheAppsOwnTries());
       const card = await screen.findByRole("region", { name: "Reported differences" });
-      expect(within(card).queryAllByRole("alert")).not.toHaveLength(0);
-      await waitFor(() => expect(within(card).getAllByRole("alert")).toHaveLength(2));
+      expect(statusLines(card)).not.toHaveLength(0);
+      await waitFor(() => expect(statusLines(card)).toHaveLength(2));
       expect(requestsFor("/api/combinations/observations")).toBe(tries);
       expect(requestsFor("/api/tyre-differences")).toBe(tries);
     },
@@ -377,8 +372,11 @@ describe("reported differences", () => {
     vi.mocked(fetch).mockReturnValue(new Promise(() => undefined));
     renderSection();
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("Reported differences")).not.toBeVisible();
+    expect(screen.queryByText("Reported differences")).toBeNull();
     expect(screen.queryByRole("region")).toBeNull();
+    const lines = screen.getAllByRole("status");
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).toBeEmptyDOMElement();
   });
 
   it("keeps the typed reason through a refresh that fails", async () => {

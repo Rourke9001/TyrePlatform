@@ -373,7 +373,7 @@ describe("ExceptionRecord", () => {
     });
   });
 
-  it("keeps the typed note through a failed refresh, and says it in the question", async () => {
+  it("keeps the typed note through a failed refresh, and says it when the question closes", async () => {
     const user = userEvent.setup();
     const client = testQueryClient();
     const server = fakeServer({ [READ]: ok(OPEN) });
@@ -388,14 +388,17 @@ describe("ExceptionRecord", () => {
     server.now(READ, refuse(500, "internal", "no"));
     void client.invalidateQueries({ queryKey: exceptionRecordKey("default", "r1") });
 
-    const question = screen.getByRole("dialog");
-    expect(await within(question).findByText("We could not check this exception.")).toBeVisible();
+    await waitFor(() =>
+      expect(client.getQueryState(exceptionRecordKey("default", "r1"))?.status).toBe("error"),
+    );
     expect(note).toHaveValue("turned on the rim");
     expect(note).toHaveFocus();
+    expect(screen.queryByText(/could not check/)).toBeNull();
+    await user.keyboard("{Escape}");
+    expect(await screen.findByText("We could not check this exception.")).toBeVisible();
     server.now(READ, ok(OPEN));
-    await user.click(within(question).getByRole("button", { name: "Check again" }));
+    await user.click(screen.getByRole("button", { name: "Check again" }));
     await waitFor(() => expect(screen.queryByText(/could not check/)).toBeNull());
-    expect(note).toHaveValue("turned on the rim");
   });
 
   it("says how a closed record closed and offers nothing", async () => {

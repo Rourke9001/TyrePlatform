@@ -16,6 +16,7 @@ import type { Unit } from "../../api/units";
 import { useCan } from "../../auth/actorContext";
 import { Load } from "../../office/Load";
 import { dueInspections, itsTrip, theDrivers, theRigs, theUnits } from "../../office/reads";
+import { boxSays } from "../../office/words";
 import { useTenantDate, useTenantInstant } from "../../time/tenantTime";
 import { AndList } from "../../ui/AndList";
 import { Button } from "../../ui/Button";
@@ -80,15 +81,7 @@ export function TripPanel({ unit }: { unit: Unit }) {
 function OnTrip({ trip }: { trip: Trip }) {
   const canAssign = useCan("ManageAssignments");
   const asInstant = useTenantInstant();
-  const tenantKey = getDevTenantId() ?? "default";
-  const [asking, setAsking] = useState(false);
-  const endButton = useRef<HTMLButtonElement>(null);
-  const end = useFormMutation({
-    mutate: () => endTrip(trip.id),
-    invalidate: tripWriteKeys(tenantKey),
-    onSuccess: () => setAsking(false),
-  });
-
+  const itsDue = dueInspections(trip.motive.vehicleId, []);
   return (
     <>
       <p>
@@ -101,17 +94,45 @@ function OnTrip({ trip }: { trip: Trip }) {
           : "Towing nothing."}
       </p>
       {canAssign && (
-        <Button
-          ref={endButton}
-          variant="primary"
-          onClick={() => {
-            end.reset();
-            setAsking(true);
-          }}
-        >
-          End trip
-        </Button>
+        <div className="unit-form">
+          <Load of={itsDue} beside quietWhileLoading>
+            {(due) => (
+              <>
+                <EndTrip trip={trip} due={due} />
+                <Load of={itsDue} beside quietWhileLoading>
+                  {() => null}
+                </Load>
+              </>
+            )}
+          </Load>
+        </div>
       )}
+    </>
+  );
+}
+
+function EndTrip({ trip, due }: { trip: Trip; due: TripBlocker[] | null }) {
+  const tenantKey = getDevTenantId() ?? "default";
+  const [asking, setAsking] = useState(false);
+  const endButton = useRef<HTMLButtonElement>(null);
+  const end = useFormMutation({
+    mutate: () => endTrip(trip.id),
+    invalidate: tripWriteKeys(tenantKey),
+    onSuccess: () => setAsking(false),
+  });
+
+  return (
+    <>
+      <Button
+        ref={endButton}
+        variant="primary"
+        onClick={() => {
+          end.reset();
+          setAsking(true);
+        }}
+      >
+        End trip
+      </Button>
       <ConfirmDialog
         open={asking}
         title={
@@ -137,7 +158,7 @@ function OnTrip({ trip }: { trip: Trip }) {
             {trip.trailers.length === 1 ? " stays" : " stay"} coupled to it.
           </p>
         )}
-        <NextTrip motive={trip.motive} />
+        <NextTrip motive={trip.motive} due={due} />
         <p>
           <CannotBeUndone />
         </p>
@@ -146,13 +167,21 @@ function OnTrip({ trip }: { trip: Trip }) {
   );
 }
 
-function WaitsFor({ motive, due }: { motive: TripUnit; due: TripBlocker[] }) {
+function NextTrip({ motive, due }: { motive: TripUnit; due: TripBlocker[] | null }) {
+  if (due === null) {
+    return (
+      <p>
+        The truck may have an inspection to do before it can start another trip. We have not been
+        able to check.
+      </p>
+    );
+  }
   if (due.length === 0) return null;
   const units = [...new Map(due.map((d) => [d.vehicleId, d.fleetNumber]))];
   const inspections = due.length === 1 ? "inspection" : "inspections";
   const trucksOwn = units.length === 1 && units[0][0] === motive.vehicleId;
   return (
-    <>
+    <p>
       The truck cannot start another trip until{" "}
       {trucksOwn ? (
         `its ${inspections}`
@@ -167,15 +196,7 @@ function WaitsFor({ motive, due }: { motive: TripUnit; due: TripBlocker[] }) {
         </>
       )}{" "}
       {due.length === 1 ? "is" : "are"} done.
-    </>
-  );
-}
-
-function NextTrip({ motive }: { motive: TripUnit }) {
-  return (
-    <Load of={dueInspections(motive.vehicleId, [])} beside>
-      {(due) => <p aria-live="polite">{due !== null && <WaitsFor motive={motive} due={due} />}</p>}
-    </Load>
+    </p>
   );
 }
 
@@ -228,13 +249,14 @@ function StartTripForm({ unit, drivers }: { unit: Unit; drivers: Driver[] }) {
           onChange={setDriverId}
           placeholder="Choose…"
         />
-        <Load of={theRigs()} beside>
-          {(rigs) => (
+        <Load of={theRigs()} beside quietWhileLoading>
+          {(rigs, { loading: rigsLoading }) => (
             <>
               <CoupledNow trailers={coupledTo(unit.id, rigs ?? [])} />
-              <Load of={theUnits()} beside>
-                {(units) => (
+              <Load of={theUnits()} beside quietWhileLoading>
+                {(units, { loading }) => (
                   <AddTrailer
+                    placeholder={boxSays(rigsLoading ?? loading)}
                     offered={trailersFor(unit.id, rigs, units, added)}
                     pick={pick}
                     onPick={setPick}
@@ -266,18 +288,23 @@ function StartTripForm({ unit, drivers }: { unit: Unit; drivers: Driver[] }) {
       </form>
 
       <div className="unit-form">
-        <Load of={dueInspections(unit.id, addedIds)} beside>
-          {(due) => (
+        <Load of={dueInspections(unit.id, addedIds)} beside quietWhileLoading>
+          {(due, { loading }) => (
             <>
               {due !== null && due.length > 0 && <DueBeforeTheTrip due={due} />}
-              <Button
-                variant="primary"
-                type="submit"
-                form="trip-start"
-                disabled={driver === undefined || due === null || due.length > 0 || start.isPending}
-              >
-                {start.isPending ? "Starting…" : "Start trip"}
-              </Button>
+              <div className="unit-start">
+                <Button
+                  variant="primary"
+                  type="submit"
+                  form="trip-start"
+                  disabled={
+                    driver === undefined || due === null || due.length > 0 || start.isPending
+                  }
+                >
+                  {start.isPending ? "Starting…" : "Start trip"}
+                </Button>
+                {loading !== null && <p className="unit-hint">{loading}</p>}
+              </div>
             </>
           )}
         </Load>
@@ -296,11 +323,13 @@ function CoupledNow({ trailers }: { trailers: TripUnit[] }) {
 }
 
 function AddTrailer({
+  placeholder,
   offered,
   pick,
   onPick,
   onAdd,
 }: {
+  placeholder: string;
   offered: SelectOption[];
   pick: string;
   onPick: (vehicleId: string) => void;
@@ -308,13 +337,13 @@ function AddTrailer({
 }) {
   const picked = offered.find((o) => o.value === pick && !o.disabled);
   return (
-    <div className="unit-form unit-form--row">
+    <div className="unit-form unit-form--row unit-form--pick">
       <Field label="Add a trailer">
         <Select
           id="tripTrailer"
           value={pick}
           onChange={(e) => onPick(e.target.value)}
-          options={[{ value: "", label: "Choose…" }, ...offered]}
+          options={[{ value: "", label: placeholder }, ...offered]}
         />
       </Field>
       <Button
@@ -334,19 +363,20 @@ function DueBeforeTheTrip({ due }: { due: TripBlocker[] }) {
   return (
     <>
       <p>These inspections are due and must be done before the trip starts:</p>
-      <Load of={theDrivers()} beside>
-        {(drivers) => (
+      <Load of={theDrivers()} beside quietWhileLoading>
+        {(drivers, { loading }) => (
           <ul className="unit-rows" aria-label="Due inspections">
             {due.map((b) => (
               <li key={b.taskId}>
                 <span>
                   {b.fleetNumber}, due {asDate(b.dueAt)}
                 </span>
-                {drivers !== null && (
+                {(drivers !== null || loading !== null) && (
                   <NominateControl
                     taskId={b.taskId}
                     unitId={b.vehicleId}
-                    drivers={drivers}
+                    drivers={drivers ?? []}
+                    loading={loading}
                     label={`Driver for ${b.fleetNumber}`}
                   />
                 )}

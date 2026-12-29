@@ -25,6 +25,7 @@ import { clearDraft, db, saveUnits, startDraft } from "../capture/draft";
 import { DriverHome } from "./DriverHome";
 import { INSTALL_HINT_KEY, startInstallOffer } from "./installOffer";
 import { myTasksQuery, myTripQuery, takeAnsweredTasksOff, type MyTask } from "./driver.data";
+import { statusLine, statusLines } from "../test/statusLines";
 
 const DUE = "2026-10-23T06:00:00Z";
 const DUE_TEXT = formatTenantDate(DUE, "Africa/Johannesburg");
@@ -208,7 +209,7 @@ describe("the driver's home", () => {
 
     expect(await screen.findByText("You are not on a trip.")).toBeInTheDocument();
     expect(screen.queryByRole("list")).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
     expectNothingForbiddenSpoken(container, /not on a trip/);
   });
 
@@ -228,7 +229,7 @@ describe("the driver's home", () => {
     });
     const { container } = renderHome();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/trip/i);
+    expect(await statusLine()).toHaveTextContent(/trip/i);
     expect(hrefOf(/^H1,/)).toBe("/capture/h1?taskId=k1");
     expect(screen.getByRole("heading", { level: 1 })).toBeInTheDocument();
     expectNothingForbiddenSpoken(container, /could not load your trip/);
@@ -238,7 +239,7 @@ describe("the driver's home", () => {
     stub({ status: 500, body: {} }, ok(onTrip()));
     const { container } = renderHome();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/inspections/i);
+    expect(await statusLine()).toHaveTextContent(/inspections/i);
     const section = await screen.findByRole("region", { name: "Your trip" });
     expect(
       within(section)
@@ -834,7 +835,7 @@ describe("what is open on this phone (TYRE-319, TYRE-448)", () => {
 
     await taskRow();
     expect(screen.queryByRole("link", { name: /^Continue/ })).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
     expect(screen.queryByText(/^Loading/)).toBeNull();
   });
 

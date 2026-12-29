@@ -1,7 +1,14 @@
 import { focusManager, onlineManager, type QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Fragment, StrictMode, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  Fragment,
+  StrictMode,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,11 +19,15 @@ import { officeQueryClient } from "../api/queryClient";
 import { allowFreshTokenAgain } from "../api/token";
 import { fakeServer, held, ok, refuse, type Answer } from "../test/fakeServer";
 import { renderWithActor } from "../test/fixtures";
+import { TestMediaQueryList } from "../test/media";
+import { statusLine, statusLines } from "../test/statusLines";
 import { offTheNetwork, withoutSignal } from "../test/withoutSignal";
 import { Button } from "../ui/Button";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Dialog } from "../ui/Dialog";
 import { PageHeader } from "../ui/PageHeader";
 import { Load, type Loadable, type Reading } from "./Load";
+import { readFailed } from "../test/readFailed";
 
 vi.mock("../api/token", { spy: true });
 
@@ -180,10 +191,10 @@ describe.each([
       show(truckPage(part(trip)));
       const place = await screen.findByRole("region", { name: "Part" });
       expect(place).toHaveTextContent(/^Loading its trip…nothing yet$/);
-      const alert = await within(place).findByRole("alert");
+      const alert = await statusLine(place);
       expect(alert).toHaveTextContent(`${lead} its trip.${rest}`);
       expect(within(place).getByText("nothing yet")).toBeVisible();
-      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(statusLines()).toHaveLength(1);
       expect(screen.getAllByRole("heading")).toHaveLength(1);
       expect(
         within(place)
@@ -200,12 +211,56 @@ describe.each([
           {part(colours, "Colours")}
         </>,
       );
-      await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
-      for (const alert of screen.getAllByRole("alert")) {
+      await waitFor(() => expect(statusLines()).toHaveLength(2));
+      for (const alert of statusLines()) {
         expect(alert).toHaveTextContent("Something went wrong on our side.");
       }
       expect(server.sent(TRIP)).toHaveLength(1);
       expect(server.sent(COLOURS)).toHaveLength(1);
+    });
+
+    it("a part's sentence comes into a line that was there before it", async () => {
+      const answer = held();
+      const server = fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }), [TRIP]: answer.answer });
+      const { client } = show(truckPage(part(trip)));
+      const place = await screen.findByRole("region", { name: "Part" });
+      const [line] = within(place).getAllByRole("status");
+      expect(line).toBeEmptyDOMElement();
+      answer.settle(refused);
+      await waitFor(() => expect(line).toHaveTextContent("You are not allowed to see its trip."));
+      server.now(TRIP, ok("to Durban"));
+      await refreshed(client);
+      await screen.findByText("to Durban");
+      expect(line).toBeInTheDocument();
+      expect(line).toBeEmptyDOMElement();
+    });
+
+    it("two parts of one read have one line between them", async () => {
+      fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }), [TRIP]: ok("to Durban") });
+      show(
+        truckPage(
+          <Load of={trip} beside>
+            {() => part(trip)}
+          </Load>,
+        ),
+      );
+      await screen.findByText("to Durban");
+      expect(screen.getAllByRole("status")).toHaveLength(1);
+    });
+
+    it("a part interrupts nobody, and its button says what it is for", async () => {
+      const server = fakeServer({
+        [TRUCK]: ok({ name: "SBX-H01" }),
+        [TRIP]: ourFault,
+        [COLOURS]: ourFault,
+      });
+      show(truckPage([trip, colours].map((of) => <div key={of.what}>{part(of)}</div>)));
+      await waitFor(() => expect(statusLines()).toHaveLength(2));
+      expect(screen.queryByRole("alert")).toBeNull();
+      const [first, second] = screen.getAllByRole("button", { name: "Try again" });
+      expect(first).toHaveAccessibleDescription("We could not load its trip.");
+      expect(second).toHaveAccessibleDescription("We could not load the colours of the tyres.");
+      expect(server.sent(TRIP).length).toBeGreaterThan(0);
     });
 
     it("no signal is said after the first request, whole and beside, and fills in by itself", async () => {
@@ -252,7 +307,7 @@ describe.each([
       await withoutSignal(async () => {
         turnTo(truckPage(part(trip)));
         expect(await screen.findByRole("heading", { name: "SBX-H01" })).toBeVisible();
-        const alert = await screen.findByRole("alert");
+        const alert = await statusLine();
         expect(alert).toHaveTextContent(
           "We could not load its trip.Something went wrong on our side.",
         );
@@ -495,7 +550,7 @@ describe.each([
       expect(await screen.findByText("You are not allowed to see its trip.")).toBeVisible();
       expect(screen.getByText("nothing yet")).toBeVisible();
       expect(screen.getByRole("heading", { name: "SBX-H01" })).toBeVisible();
-      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(statusLines()).toHaveLength(1);
     });
 
     it("signed out keeps the data and leaves the words to the shell", async () => {
@@ -539,7 +594,7 @@ describe.each([
       expect(await screen.findByText("We could not check the colours of the tyres.")).toBeVisible();
       expect(screen.queryByText("red")).toBeNull();
       expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
-      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(statusLines()).toHaveLength(1);
     });
 
     it("a page left after a failed refresh and opened again loses the notice when the read works", async () => {
@@ -631,45 +686,97 @@ describe.each([
       expect(await screen.findByText("We could not check its trip.")).toBeVisible();
     });
 
-    it("uncovers the field that has the focus when it grows over it", async () => {
-      let top = 700;
-      const grown = new Set<() => void>();
-      vi.stubGlobal(
-        "ResizeObserver",
-        class {
-          observe: () => void;
-          constructor(changed: () => void) {
-            this.observe = () => grown.add(changed);
-          }
-          disconnect = vi.fn();
-        },
+    it("stands unchanged until all that were asked have answered", async () => {
+      const lines = [TRUCK, TRIP, COLOURS];
+      const server = fakeServer({
+        [TRUCK]: ok({ name: "SBX-H01" }),
+        [TRIP]: ok("to Durban"),
+        [COLOURS]: ok("red"),
+      });
+      const { client } = show(
+        truckPage([trip, colours].map((of) => <div key={of.what}>{part(of)}</div>)),
       );
-      const uncovered = vi.fn();
-      Element.prototype.scrollIntoView = uncovered;
-      const place = vi
-        .spyOn(Element.prototype, "getBoundingClientRect")
-        .mockImplementation(function (this: Element) {
-          return this.tagName === "INPUT"
-            ? new DOMRect(0, 640, 300, 44)
-            : new DOMRect(0, top, 0, 0);
-        });
+      await screen.findByText("red");
+      for (const line of lines) server.now(line, ourFault);
+      await refreshed(client);
+      await userEvent.click(await screen.findByRole("button", { name: "Check again" }));
+      const lead = "We still could not check this truck, its trip and the colours of the tyres.";
+      expect(await screen.findByText(lead)).toBeVisible();
+
+      const answers = lines.map(() => held());
+      lines.forEach((line, at) => server.now(line, answers[at].answer));
+      await userEvent.click(again());
+      answers[0].settle(ok({ name: "SBX-H02" }));
+      expect(await screen.findByRole("heading", { name: "SBX-H02" })).toBeVisible();
+      expect(screen.getByText(lead)).toBeVisible();
+      answers[1].settle(ourFault);
+      await waitFor(() => expect(client.isFetching()).toBe(1));
+      expect(screen.getByText(lead)).toBeVisible();
+      expect(again()).toHaveAttribute("aria-busy", "true");
+
+      answers[2].settle(ok("amber"));
+      expect(await screen.findByText("We still could not check its trip.")).toBeVisible();
+      expect(again()).not.toHaveAttribute("aria-busy");
+      expect(again()).toHaveFocus();
+    });
+
+    it("its button also asks for an old value that was taken away", async () => {
+      const server = fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }), [COLOURS]: ok("red") });
+      const { client } = show(truckPage(part({ ...colours, oldIsWrong: true })));
+      await screen.findByText("red");
+      for (const line of [TRUCK, COLOURS]) server.now(line, ourFault);
+      await refreshed(client);
+      expect(await screen.findByText("We could not check this truck.")).toBeVisible();
+      expect(await screen.findByText("We could not check the colours of the tyres.")).toBeVisible();
+
+      const answer = held();
+      server.now(TRUCK, ok({ name: "SBX-H01" }));
+      server.now(COLOURS, answer.answer);
+      await userEvent.click(again());
+      expect(screen.getByRole("button", { name: "Try again" })).toHaveAttribute(
+        "aria-busy",
+        "true",
+      );
+      answer.settle(ok("amber"));
+      expect(await screen.findByText("amber")).toBeVisible();
+      await waitFor(() => expect(screen.queryByText(/^We /)).toBeNull());
+    });
+
+    it.each<[string, Answer, string]>([
+      ["failed", ourFault, "Not checked.Read at 13:52."],
+      ["sign-in not renewed", notRenewed, "Sign-in not confirmed.Read at 13:52."],
+    ])("is short in a window that is low and narrow: %s", async (_, answer, words) => {
+      const everyQuery = vi
+        .spyOn(window, "matchMedia")
+        .mockImplementation((query) => new TestMediaQueryList(query, true));
       try {
         const server = fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }) });
         const { client } = show(truckPage());
-        await userEvent.click(await screen.findByLabelText("Note"));
-        server.now(TRUCK, ourFault);
+        await screen.findByRole("heading", { name: "SBX-H01" });
+        server.now(TRUCK, answer);
         await refreshed(client);
-        await screen.findByText("We could not check this truck.");
-        expect(uncovered).not.toHaveBeenCalled();
-
-        top = 660;
-        act(() => grown.forEach((changed) => changed()));
-        expect(uncovered.mock.contexts).toEqual([screen.getByLabelText("Note")]);
+        expect(await screen.findByRole("alert")).toHaveTextContent(words);
+        await userEvent.click(again());
+        expect(again()).toBeVisible();
       } finally {
-        place.mockRestore();
-        vi.unstubAllGlobals();
-        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+        everyQuery.mockRestore();
       }
+    });
+
+    it("gives its time a day when the tenant's day has changed under it", async () => {
+      const server = fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }) });
+      const { client } = show(truckPage());
+      await screen.findByRole("heading", { name: "SBX-H01" });
+      server.now(TRUCK, ourFault);
+      await refreshed(client);
+      expect(await screen.findByText("What you see was read at 13:52.")).toBeVisible();
+      vi.setSystemTime(new Date("2026-12-28T22:05:00Z"));
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      expect(
+        await screen.findByText("What you see was read at 13:52 on 28 Dec 2026."),
+      ).toBeVisible();
     });
 
     it("gives three names of twelve", async () => {
@@ -720,64 +827,76 @@ describe.each([
   });
 
   describe("an open question", () => {
-    function Question({ inside }: { inside?: ReactNode }) {
+    function Question() {
       const [open, setOpen] = useState(false);
       const [reason, setReason] = useState("");
+      const opener = useRef<HTMLButtonElement>(null);
       return (
         <>
-          <Button onClick={() => setOpen(true)}>Void</Button>
-          <Dialog
+          <Button ref={opener} onClick={() => setOpen(true)}>
+            Void
+          </Button>
+          <ConfirmDialog
             open={open}
-            onClose={() => setOpen(false)}
             title="Void this inspection?"
-            actions={<Button onClick={() => setOpen(false)}>Keep it</Button>}
+            action="Void it"
+            keep="Keep it"
+            busy={false}
+            onConfirm={() => undefined}
+            onClose={() => setOpen(false)}
+            returnTo={opener}
+            field={
+              <input
+                aria-label="Reason"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            }
           >
-            <input
-              aria-label="Reason"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-            />
-            {inside}
-          </Dialog>
+            It stays on record.
+          </ConfirmDialog>
         </>
       );
     }
 
-    it("holds the line and its button, also for a read of the page around it", async () => {
+    it("is left alone by a read of the page around it, which says so when it closes", async () => {
       const server = fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }) });
       const { client } = show(truckPage(<Question />));
-      await userEvent.click(await screen.findByRole("button", { name: "Void" }));
+      const opener = await screen.findByRole("button", { name: "Void" });
+      await userEvent.click(opener);
       const dialog = screen.getByRole("dialog");
       await userEvent.type(within(dialog).getByLabelText("Reason"), "wrong truck");
+      const before = dialog.outerHTML;
 
       server.now(TRUCK, ourFault);
       await refreshed(client);
-      expect(await within(dialog).findByText("We could not check this truck.")).toBeVisible();
-      expect(within(dialog).getByLabelText("Reason")).toHaveValue("wrong truck");
+      await readFailed(client);
+      expect(dialog.outerHTML).toBe(before);
       expect(within(dialog).getByLabelText("Reason")).toHaveFocus();
-      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(screen.queryByRole("alert")).toBeNull();
 
+      await userEvent.click(screen.getByRole("button", { name: "Keep it" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("We could not check this truck.");
+      expect(opener).toHaveFocus();
       server.now(TRUCK, ok({ name: "SBX-H01" }));
-      await userEvent.click(within(dialog).getByRole("button", { name: "Check again" }));
-      await waitFor(() => expect(within(dialog).queryByRole("alert")).toBeNull());
-      expect(dialog).toHaveFocus();
-      expect(within(dialog).getByLabelText("Reason")).toHaveValue("wrong truck");
+      await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     });
 
-    it("gives the line back to the page when it closes", async () => {
+    it("leaves the notice that stood before it where it is", async () => {
       const server = fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }) });
       const { client } = show(truckPage(<Question />));
       await screen.findByRole("heading", { name: "SBX-H01" });
       server.now(TRUCK, ourFault);
       await refreshed(client);
-      await screen.findByRole("alert");
-      const opener = screen.getByRole("button", { name: "Void" });
-      await userEvent.click(opener);
-      expect(within(screen.getByRole("dialog")).getByRole("alert")).toBeVisible();
+      const notice = await screen.findByRole("alert");
+      await userEvent.click(screen.getByRole("button", { name: "Void" }));
+      server.now(TRUCK, ok({ name: "SBX-H01" }));
+      await refreshed(client);
+      expect(notice).toBeInTheDocument();
+      expect(screen.getByRole("dialog")).not.toContainElement(notice);
       await userEvent.click(screen.getByRole("button", { name: "Keep it" }));
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.getByRole("alert")).toHaveTextContent("We could not check this truck.");
-      expect(opener).toHaveFocus();
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     });
 
     it("goes with a page that is refused, and the focus lands on the sentence", async () => {
@@ -793,15 +912,43 @@ describe.each([
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    it("a read of its own that fails says so in there, and one that is refused leaves the question", async () => {
-      const server = fakeServer({ [TRUCK]: ok({ name: "SBX-H01" }), [TRIP]: refused });
-      show(truckPage(<Question inside={part(trip)} />));
-      await userEvent.click(await screen.findByRole("button", { name: "Void" }));
-      const dialog = screen.getByRole("dialog");
-      expect(await within(dialog).findByText("You are not allowed to see its trip.")).toBeVisible();
-      expect(within(dialog).getByLabelText("Reason")).toBeVisible();
-      expect(server.sent(TRIP)).toHaveLength(1);
+    it("cannot hold a read of its own, whose answer would move what is about to be pressed", () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const open = () =>
+        show(
+          <ConfirmDialog
+            open
+            title="End the trip?"
+            action="End trip"
+            keep="Keep it going"
+            busy={false}
+            onConfirm={() => undefined}
+            onClose={() => undefined}
+            returnTo={{ current: null }}
+          >
+            {part(trip)}
+          </ConfirmDialog>,
+        );
+      expect(open).toThrow("Read it before the question opens");
+      vi.mocked(console.error).mockRestore();
     });
+  });
+
+  it("a form in a dialog reads what it needs, says there what failed, and keeps what was typed", async () => {
+    const server = fakeServer({ [TRIP]: ourFault });
+    show(
+      <Dialog open onClose={() => undefined} title="Transfer" actions={null}>
+        <input aria-label="Reason" />
+        {part(trip)}
+      </Dialog>,
+    );
+    const dialog = screen.getByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText("Reason"), "worn");
+    expect(await within(dialog).findByText("We could not load its trip.")).toBeVisible();
+    server.now(TRIP, ok("to Durban"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await within(dialog).findByText("to Durban")).toBeVisible();
+    expect(within(dialog).getByLabelText("Reason")).toHaveValue("worn");
   });
 
   describe("who speaks", () => {
@@ -937,12 +1084,12 @@ describe.each([
     turnTo(part(colours));
     await waitFor(() => expect(server.sent(COLOURS)).toHaveLength(2));
     expect(screen.getByText("Loading the colours of the tyres…")).toBeVisible();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
     answer.settle(ok("red"));
     expect(await screen.findByText("red")).toBeVisible();
   });
 
-  it("the body gets when the data was read and whether it is asked now", async () => {
+  it("the body gets when the data was read, whether it is asked now, and what to say meanwhile", async () => {
     const seen: (Reading | undefined)[] = [];
     const server = fakeServer({ [TRIP]: ok("to Durban") });
     const { client } = show(
@@ -955,13 +1102,19 @@ describe.each([
       </Load>,
     );
     await screen.findByText("to Durban");
-    expect(seen[0]).toEqual({ readAt: null, asking: true, failed: false });
-    expect(seen.at(-1)).toEqual({ readAt: JUST_READ.getTime(), asking: false, failed: false });
+    const read = { readAt: JUST_READ.getTime(), failed: false, loading: null };
+    expect(seen[0]).toEqual({
+      readAt: null,
+      asking: true,
+      failed: false,
+      loading: "Loading its trip…",
+    });
+    expect(seen.at(-1)).toEqual({ ...read, asking: false });
     server.now(TRIP, ourFault);
     await refreshed(client);
     await screen.findByRole("alert");
-    expect(seen).toContainEqual({ readAt: JUST_READ.getTime(), asking: true, failed: false });
-    expect(seen.at(-1)).toEqual({ readAt: JUST_READ.getTime(), asking: false, failed: false });
+    expect(seen).toContainEqual({ ...read, asking: true });
+    expect(seen.at(-1)).toEqual({ ...read, asking: false });
   });
 });
 

@@ -40,7 +40,9 @@ paths:
 ## Without signal
 
 - There is no service worker, so a reload without signal ends on the browser's error page. Retry
-  in place, and keep the shell and the outbox band on screen. Only the office routes may reload.
+  in place, also when sign-in is unavailable, and keep the shell and the outbox band on screen.
+  Only the office's error page and a page whose code did not come may reload, and only when the
+  server has just answered.
 - Never reset or remove the capture query for a unit. Fetch again and keep the old copy until
   the new one arrives.
 - The API's address comes from `/config.json` at the start. A production build that cannot

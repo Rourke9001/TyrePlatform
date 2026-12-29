@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { failureSoFar } from "../api/answerOf";
 import { askNow } from "../api/fetchNow";
+import { useFailure } from "../api/useFailure";
 import { myTasksQuery, useMyTasks, type MyTask } from "../driver/driver.data";
 import type { Draft } from "./draft";
 import { gateFor, openForUnit, type Gate, type TasksRead } from "./taskGate";
@@ -25,7 +25,7 @@ export function useTaskGate(args: {
   const { vehicleId, linkTaskId, needsTask, resumedDraft } = args;
   const client = useQueryClient();
   const query = useMyTasks(needsTask);
-  const failure = failureSoFar(query);
+  const failure = useFailure(query);
 
   let read: TasksRead;
   if (query.data !== undefined) read = query.data;

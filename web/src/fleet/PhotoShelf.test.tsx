@@ -16,6 +16,7 @@ import {
 import { offTheNetwork } from "../test/withoutSignal";
 import { usePhotoSources } from "./photos.data";
 import { PhotoShelf } from "./PhotoShelf";
+import { statusLines } from "../test/statusLines";
 
 let urls: ReturnType<typeof stubObjectUrls>;
 
@@ -55,8 +56,10 @@ describe("PhotoShelf", () => {
         ]}
       />,
     );
+    const line = screen.getByRole("status");
+    expect(line).toBeEmptyDOMElement();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load 1 photo.");
+    await waitFor(() => expect(line).toHaveTextContent("We could not load 1 photo."));
     expect(screen.getByRole("button", { name: "Open photo: Position 1" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open photo: Position 3" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open photo: Position 2" })).toBeNull();
@@ -68,7 +71,7 @@ describe("PhotoShelf", () => {
     expect(
       await screen.findByRole("button", { name: "Open photo: Position 2" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
     expect(photoReads("b")).toBe(2);
     expect(photoReads("a")).toBe(1);
     expect(photoReads("c")).toBe(1);
@@ -90,7 +93,7 @@ describe("PhotoShelf", () => {
       expect(screen.queryByText(/^Loading/)).toBeNull();
     });
     expect(await screen.findAllByRole("button", { name: /^Open photo: / })).toHaveLength(2);
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
   });
 
   it("keeps its sentence and a busy button until all have answered, then says that it still could not", async () => {
@@ -127,7 +130,7 @@ describe("PhotoShelf", () => {
     expect(screen.getByText("We still could not load 1 photo.")).toBeVisible();
 
     act(() => answers[2](jpegResponse()));
-    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    await waitFor(() => expect(statusLines()).toEqual([]));
     expect(document.body).not.toHaveFocus();
   });
 

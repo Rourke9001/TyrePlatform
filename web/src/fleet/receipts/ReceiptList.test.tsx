@@ -9,6 +9,7 @@ import { renderWithActor, testQueryClient } from "../../test/fixtures";
 import { keptWhole } from "../../test/keptWhole";
 import { said } from "../../test/said";
 import { ReceiptList } from "./ReceiptList";
+import { readFailed } from "../../test/readFailed";
 
 function receipt(overrides: Partial<OpenReceipt> & { id: string }): OpenReceipt {
   return {
@@ -163,10 +164,10 @@ describe("open receipts", () => {
 
     server.now(READ, refuse(500, "internal", "down"));
     await act(() => client.refetchQueries());
-    expect(
-      await within(question).findByText("We could not check the receipts."),
-    ).toBeInTheDocument();
+    await readFailed(client);
+    expect(screen.queryByText("We could not check the receipts.")).toBeNull();
     await answerWith(question, "Go back");
+    expect(await screen.findByText("We could not check the receipts.")).toBeInTheDocument();
     const row = await rowFor("BAC-00010");
     expect(within(row).getByLabelText("Unit price")).toHaveValue("4500.00");
     expect(within(row).getByLabelText("Invoice number (optional)")).toHaveValue("INV-7");

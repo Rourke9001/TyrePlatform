@@ -179,6 +179,5 @@ export function fitmentRefreshKeys(tenantKey: string, unitIds: string[]): QueryK
     tyresKey(tenantKey),
     openFitmentsKey(tenantKey),
     vehiclesKey(tenantKey),
-    ...dashboardRefreshKeys(tenantKey),
   ];
 }

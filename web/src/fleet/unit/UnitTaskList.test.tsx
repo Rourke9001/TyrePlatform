@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
@@ -151,6 +151,25 @@ describe("the unit's open inspections", () => {
     await rowOf("Sandbox Driver");
     const asked = vi.mocked(fetch).mock.calls.map(([input]) => requestedUrl(input));
     expect(asked).toEqual(["/api/vehicles/u9/inspection-tasks"]);
+  });
+
+  it("draws the box at once, and says in it that the drivers are loading", async () => {
+    stub(() => [task({ id: "t1", responsibleVia: null, responsibleDisplayName: null })]);
+    const answered = vi.mocked(fetch).getMockImplementation()!;
+    let answer: (response: Response) => void = () => undefined;
+    vi.mocked(fetch).mockImplementation((input, init) =>
+      requestedUrl(input) === "/api/drivers"
+        ? new Promise((resolve) => (answer = resolve))
+        : answered(input, init),
+    );
+    renderList(["ViewFleet", "ManageAssignments"]);
+    const box = await screen.findByLabelText("Driver");
+    expect(box).toHaveDisplayValue("Loading…");
+    expect(screen.getAllByText(/^Loading/)).toHaveLength(1);
+
+    answer(respond(200, DRIVERS));
+    await waitFor(() => expect(box).toHaveDisplayValue("Choose…"));
+    expect(screen.getByRole("option", { name: "Sipho" })).toBeInTheDocument();
   });
 
   it("nominates a driver for a row no trip holds, and reads the list again", async () => {

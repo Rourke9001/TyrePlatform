@@ -215,7 +215,14 @@ const importBans = (layer = [], allowed = []) => ({
   ],
 });
 
-const srcBans = [...colourBans, ...dynamicBans, pageTitleBan];
+const triesBan = {
+  selector:
+    ":matches(MemberExpression[property.name='failureReason'], ObjectPattern > Property[key.name='failureReason'])",
+  message:
+    "Ask useFailure (src/api/useFailure.ts) whether a read has failed. The last try alone does not say whether another one comes, and the signal can change without a redraw.",
+};
+
+const srcBans = [...colourBans, ...dynamicBans, pageTitleBan, triesBan];
 const screenBans = [...srcBans, rawAnchorBan];
 
 const uiBans = {
@@ -365,6 +372,16 @@ export default tseslint.config(
         "error",
         ...appBans,
         ...screenBans.filter((ban) => ban !== pageTitleBan),
+      ],
+    },
+  },
+  {
+    files: ["src/api/useFailure.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...appBans,
+        ...screenBans.filter((ban) => ban !== triesBan),
       ],
     },
   },

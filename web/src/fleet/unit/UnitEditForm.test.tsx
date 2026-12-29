@@ -9,7 +9,7 @@ import { operatingGroupsKey } from "./queryKeys";
 import { getDevTenantId } from "../../api/devTenant";
 import type { OperatingGroup, Unit } from "../../api/units";
 import { PageReads } from "../../office/PageReads";
-import { firstPageReads, theRigs } from "../../office/reads";
+import { theRigs } from "../../office/reads";
 import {
   type Answer,
   dropped,
@@ -20,6 +20,7 @@ import {
   refuse,
 } from "../../test/fakeServer";
 import { renderWithActor, signedInAs, testQueryClient, unit } from "../../test/fixtures";
+import { readTheFirstPage } from "../../test/readTheFirstPage";
 import { keptWhole } from "../../test/keptWhole";
 import { RigList } from "../rigs/RigList";
 
@@ -161,8 +162,7 @@ describe("editing a unit's description", () => {
 
   it("a save marks what the first page reads as out of date, so that it asks for the new number", async () => {
     const client = testQueryClient();
-    const reads = firstPageReads();
-    for (const key of reads) client.setQueryData([...key, "read"], "HORSE-1");
+    const { stillFresh } = readTheFirstPage(client);
     const user = userEvent.setup();
     renderForm({}, client);
     const fleetNumber = await screen.findByRole("textbox", { name: "Fleet number" });
@@ -170,9 +170,7 @@ describe("editing a unit's description", () => {
     await user.type(fleetNumber, "HORSE-2");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await screen.findByText("The unit was saved.");
-    for (const key of reads) {
-      expect(client.getQueryState([...key, "read"])?.isInvalidated, String(key[0])).toBe(true);
-    }
+    expect(stillFresh()).toEqual([]);
   });
 
   it("drops the standing confirmation when the next save sends nothing", async () => {

@@ -32,6 +32,8 @@ import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
 import { keptWhole } from "../../test/keptWhole";
 import { said } from "../../test/said";
 import { offTheNetwork, withoutSignal } from "../../test/withoutSignal";
+import { statusLine, statusLines } from "../../test/statusLines";
+import { readFailed } from "../../test/readFailed";
 
 const TENANT = getDevTenantId() ?? "default";
 const HORSE = unit({ id: "u9", fleetNumber: "HORSE-1", unitKind: "HORSE" });
@@ -172,8 +174,13 @@ describe("the trip panel", () => {
     expect(screen.getByText("Towing LINK-5, LINK-6")).toBeInTheDocument();
   });
 
-  async function askToEnd(): Promise<HTMLElement> {
-    await userEvent.click(await screen.findByRole("button", { name: "End trip" }));
+  async function askToEnd(client?: QueryClient): Promise<HTMLElement> {
+    const button = await screen.findByRole("button", { name: "End trip" });
+    if (client !== undefined) {
+      await waitFor(() => expect(client.isFetching({ queryKey: tripBlockersPrefix() })).toBe(0));
+      await act(() => new Promise((resolve) => setTimeout(resolve)));
+    }
+    await userEvent.click(button);
     return screen.getByRole("dialog", { name: "End the trip of HORSE-1?" });
   }
 
@@ -206,9 +213,8 @@ describe("the trip panel", () => {
     ["nothing of a trailer when there is none", [], []],
   ])("the question says %s", async (_, trailers, stays) => {
     serve({ trip: { ...TRIP, trailers }, pulledBy: null });
-    renderPanel();
-    const question = await askToEnd();
-    await waitFor(() => expect(said(question)).toEqual([...stays, "This cannot be undone."]));
+    const question = await askToEnd(renderPanel());
+    expect(said(question)).toEqual([...stays, "This cannot be undone."]);
     expect(keptWhole(question)).toEqual(["HORSE-1", ...trailers.map((t) => t.fleetNumber)]);
   });
 
@@ -240,98 +246,77 @@ describe("the trip panel", () => {
       taskId: `t${i}`,
     }));
     serve(ON_TRIP, { [DUE]: ok(due) });
-    renderPanel();
-    const question = await askToEnd();
-    await waitFor(() =>
-      expect(said(question)).toEqual([
-        "LINK-5 and LINK-6 stay coupled to it.",
-        `The truck cannot start another trip until ${until}`,
-        "This cannot be undone.",
-      ]),
-    );
+    const question = await askToEnd(renderPanel());
+    expect(said(question)).toEqual([
+      "LINK-5 and LINK-6 stay coupled to it.",
+      `The truck cannot start another trip until ${until}`,
+      "This cannot be undone.",
+    ]);
     expect(keptWhole(question)).toEqual(["HORSE-1", "LINK-5", "LINK-6", ...whole]);
   });
 
-  it("the question says nothing of the next trip when no inspection is due", async () => {
-    const reply = held();
-    serve(ON_TRIP, { [DUE]: reply.answer });
-    renderPanel();
-    const question = await askToEnd();
-    expect(within(question).getByText("Loading the due inspections…")).toBeInTheDocument();
+  const UNKNOWN =
+    "The truck may have an inspection to do before it can start another trip. We have not been able to check.";
 
-    reply.settle(ok([]));
-    await waitFor(() =>
-      expect(within(question).queryByText("Loading the due inspections…")).toBeNull(),
-    );
-    expect(question).not.toHaveTextContent("another trip");
+  it("the question says nothing of the next trip when no inspection is due", async () => {
+    serve(ON_TRIP);
+    expect(await askToEnd(renderPanel())).not.toHaveTextContent("another trip");
   });
 
   it.each([
-    ["is still running", held().answer, "Loading the due inspections…"],
-    ["failed", dropped, "We could not load the due inspections."],
-  ])("a trip can be ended while the check %s", async (_, answer, said) => {
-    const server = serve(ON_TRIP, { [DUE]: answer, [END]: ok(TRIP) });
+    ["has not answered yet", () => held().answer],
+    ["failed", () => dropped],
+  ])("a trip can be ended while the check %s, and the question says so", async (_, answer) => {
+    const server = serve(ON_TRIP, { [DUE]: answer(), [END]: ok(TRIP) });
     renderPanel();
     const question = await askToEnd();
-    expect(await within(question).findByText(said)).toBeInTheDocument();
+    expect(said(question)).toEqual([
+      "LINK-5 and LINK-6 stay coupled to it.",
+      UNKNOWN,
+      "This cannot be undone.",
+    ]);
     await answerEnd(question);
     await waitFor(() => expect(server.sent(END)).toEqual([{}]));
   });
 
-  it("says at once that the check failed without signal, and names the unit when the signal returns", async () => {
-    serve(ON_TRIP, { [DUE]: ok([dueInspection(LINK_6, "2026-09-04T22:30:00Z")]) });
-    renderPanel();
-    await screen.findByRole("button", { name: "End trip" });
-    await offTheNetwork(async () => {
-      const question = await askToEnd();
-      expect(question).toHaveTextContent(
-        "You have no signal.We will load the due inspections when it is back.",
-      );
-      expect(question).not.toHaveTextContent("Loading");
-    });
-    await waitFor(() =>
-      expect(screen.getByRole("dialog")).toHaveTextContent(
-        "The truck cannot start another trip until the inspection of LINK-6 is done.",
-      ),
-    );
-    expect(screen.getByRole("dialog")).not.toHaveTextContent("signal");
-  });
-
-  it("keeps the due inspections it has read when the signal goes", async () => {
-    const due = ok([dueInspection(LINK_6, "2026-09-04T22:30:00Z")]);
-    serve(ON_TRIP, { [DUE]: due });
-    renderPanel();
-    const until = "until the inspection of LINK-6 is done.";
-    const question = await askToEnd();
-    await waitFor(() => expect(question).toHaveTextContent(until));
-    await userEvent.click(within(question).getByRole("button", { name: "Keep it going" }));
-    await offTheNetwork(async () => {
-      const again = await askToEnd();
-      expect(again).toHaveTextContent(until);
-      expect(again).toHaveTextContent(/You have no signal\.What you see was read at \d\d:\d\d/);
-    });
-  });
-
-  it("keeps the unit it named when the check fails again, and asks again from inside the question", async () => {
-    const until = "until the inspection of LINK-6 is done.";
-    const server = serve(ON_TRIP, { [DUE]: ok([dueInspection(LINK_6, "2026-09-04T22:30:00Z")]) });
+  it("the open question does not change when the check answers, fails or is asked again", async () => {
+    const reply = held();
+    const server = serve(ON_TRIP, { [DUE]: reply.answer });
     const client = renderPanel();
     const question = await askToEnd();
-    await waitFor(() => expect(question).toHaveTextContent(until));
+    const before = question.outerHTML;
+
+    const due = ok([dueInspection(LINK_6, "2026-09-04T22:30:00Z")]);
+    reply.settle(due);
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(question.outerHTML).toBe(before);
 
     server.now(DUE, refuse(500, "boom", "down"));
     await act(() => client.refetchQueries({ queryKey: tripBlockersPrefix() }));
-    expect(question).toHaveTextContent(until);
-    expect(await within(question).findByRole("alert")).toHaveTextContent(
-      "We could not check the due inspections.",
-    );
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    await readFailed(client);
+    expect(question.outerHTML).toBe(before);
 
+    await userEvent.click(within(question).getByRole("button", { name: "Keep it going" }));
+    expect(await askToEnd(client)).toHaveTextContent("until the inspection of LINK-6 is done.");
+  });
+
+  it("the card says below End trip what could not be checked, and offers Try again", async () => {
+    const server = serve(ON_TRIP, { [DUE]: refuse(500, "boom", "down") });
+    renderPanel();
+    const said = await screen.findByText("We could not load the due inspections.");
+    const end = screen.getByRole("button", { name: "End trip" });
+    expect(end).toBeEnabled();
+    expect(end.compareDocumentPosition(said)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     server.now(DUE, ok([]));
-    await userEvent.click(within(question).getByRole("button", { name: "Check again" }));
-    await waitFor(() => expect(question).not.toHaveTextContent(until));
-    expect(within(question).queryByRole("alert")).toBeNull();
-    expect(question).toContainElement(document.activeElement as HTMLElement);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(statusLines()).toEqual([]));
+  });
+
+  it("asks for the due inspections only for somebody who may end the trip", async () => {
+    const server = serve(ON_TRIP);
+    renderPanel(["ViewFleet"]);
+    expect(await screen.findByText("Driver: Melusi")).toBeInTheDocument();
+    expect(server.sent(DUE)).toEqual([]);
   });
 
   it("keeps the open question when the trip itself cannot be read again", async () => {
@@ -342,11 +327,12 @@ describe("the trip panel", () => {
     server.now(READ_TRIP, refuse(500, "boom", "down"));
     await act(() => client.refetchQueries({ queryKey: unitTripsPrefix() }));
     expect(question).toBeInTheDocument();
+    await readFailed(client);
     expect(question).toHaveTextContent("LINK-5 and LINK-6 stay coupled to it.");
-    expect(await within(question).findByRole("alert")).toHaveTextContent(
-      "We could not check its trip.",
-    );
-    expect(within(question).getByRole("button", { name: "Check again" })).toBeEnabled();
+    expect(question).not.toHaveTextContent("could not check");
+    await userEvent.click(within(question).getByRole("button", { name: "Keep it going" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not check its trip.");
+    expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled();
   });
 
   it("the card says that the trip is loading, and then what it is", async () => {
@@ -371,7 +357,7 @@ describe("the trip panel", () => {
     expect(screen.queryByText("You have no signal.")).toBeNull();
   });
 
-  describe("each list that fills a box says how it stands beside its box", () => {
+  describe("each list that fills a box says how it stands at its box", () => {
     const BOXES = [
       ["the drivers", "GET /api/drivers", "Driver", "Melusi"],
       ["the units", READ_VEHICLES, "Add a trailer", "LINK-7"],
@@ -386,11 +372,11 @@ describe("the trip panel", () => {
       const reply = held();
       serve(OFF_TRIP, { [line]: reply.answer });
       renderPanel();
-      expect(await screen.findByText(`Loading ${what}…`)).toBeInTheDocument();
-      expect(choicesIn(box)).toEqual(["Choose…"]);
+      await waitFor(() => expect(choicesIn(box)).toEqual(["Loading…"]));
+      expect(screen.queryByText(`Loading ${what}…`)).toBeNull();
       reply.settle(ok({ [READ_VEHICLES]: VEHICLES, [READ_RIGS]: RIGS }[line as string] ?? DRIVERS));
       expect(await screen.findByRole("option", { name: choice })).toBeInTheDocument();
-      expect(screen.queryByText(`Loading ${what}…`)).toBeNull();
+      await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
     });
 
     it.each(BOXES)("%s wait for a signal", async (what, _line, box, choice) => {
@@ -410,7 +396,7 @@ describe("the trip panel", () => {
     it.each(BOXES)("%s failed", async (what, line, box, choice) => {
       const server = serve(OFF_TRIP, { [line]: refuse(429, "slow_down", "too many") });
       renderPanel();
-      expect(await screen.findByRole("alert")).toHaveTextContent(`We could not load ${what}.`);
+      expect(await statusLine()).toHaveTextContent(`We could not load ${what}.`);
       expect(choicesIn(box)).toEqual(["Choose…"]);
       server.now(
         line,
@@ -418,7 +404,7 @@ describe("the trip panel", () => {
       );
       await userEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await screen.findByRole("option", { name: choice })).toBeInTheDocument();
-      expect(screen.queryByRole("alert")).toBeNull();
+      expect(statusLines()).toEqual([]);
     });
   });
 
@@ -494,7 +480,7 @@ describe("the trip panel", () => {
       expect(start).toBeDisabled();
     });
     await waitFor(() => expect(start).toBeEnabled());
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
   });
 
   it("sends one end for a double press, and keeps the trip on Keep it going", async () => {
@@ -670,12 +656,11 @@ describe("the trip panel", () => {
     await screen.findByText("Not on a trip.");
     await waitFor(() => expect(client.getQueryData(vehiclesKey(TENANT))).toBeDefined());
 
-    expect(trailersOffered()).toHaveLength(1);
-    expect(screen.getByText("Loading the rigs…")).toBeInTheDocument();
+    expect(trailersOffered().map((o) => o.textContent)).toEqual(["Loading…"]);
 
     reply.settle(ok(RIGS));
     expect(await screen.findByRole("option", { name: "LINK-7" })).toBeInTheDocument();
-    expect(screen.queryByText("Loading the rigs…")).toBeNull();
+    expect(trailersOffered().map((o) => o.textContent)).not.toContain("Loading…");
   });
 
   it("offers no trailer, and Try again, when the rigs read fails", async () => {
@@ -733,7 +718,7 @@ describe("the trip panel", () => {
     await within(await screen.findByLabelText("Driver")).findByRole("option", { name: "Melusi" });
     await userEvent.selectOptions(screen.getByLabelText("Driver"), "d1");
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
+    expect(await statusLine()).toHaveTextContent(
       `We could not load the due inspections.${sentence}`,
     );
     expect(screen.getByRole("button", { name: "Start trip" })).toBeDisabled();

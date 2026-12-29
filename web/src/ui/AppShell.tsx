@@ -6,7 +6,8 @@ import { breakpoint } from "../theme/tokens";
 import { cx } from "./cx";
 import { focusRegion } from "./focusRegion";
 import { useFocusTrap } from "./focusTrap";
-import { useMediaQuery } from "./useMediaQuery";
+import { useFocusInWindow } from "./useFocusInWindow";
+import { LOW_QUERY, useMediaQuery } from "./useMediaQuery";
 import { useScrollPadding } from "./useScrollPadding";
 import { Icon } from "./Icon";
 import { MenuIcon } from "./icons/Menu";
@@ -54,8 +55,8 @@ export function AppShell({
   ...rest
 }: AppShellProps) {
   const [open, setOpen] = useState(false);
+  const shell = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
-  useScrollPadding(bar, "top");
   const menu = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
   const drawerId = useId();
@@ -64,6 +65,9 @@ export function AppShell({
   const groupId = useId();
   const groups = nav.filter((g) => g.items.length > 0);
   const narrow = useMediaQuery(DRAWER_QUERY);
+  const low = useMediaQuery(LOW_QUERY);
+  useScrollPadding(bar, "top", !(narrow && low));
+  useFocusInWindow(shell);
   if (open && !narrow) setOpen(false);
   const { key } = useLocation();
   const type = useNavigationType();
@@ -76,7 +80,12 @@ export function AppShell({
   useFocusTrap(drawer, covers, () => setOpen(false), menu);
 
   return (
-    <div className={cx("tr-shell", className)} data-open={open ? "true" : undefined} {...rest}>
+    <div
+      ref={shell}
+      className={cx("tr-shell", className)}
+      data-open={open ? "true" : undefined}
+      {...rest}
+    >
       <header ref={bar} className="tr-shell__top tr-focus-halo">
         <a
           className="tr-shell__skip"
@@ -109,8 +118,6 @@ export function AppShell({
         {actor ? <p className="tr-shell__actor">{actor}</p> : null}
         {signOut}
       </header>
-      {outbox}
-      {signIn}
       <div className={cx("tr-shell__frame", groups.length === 0 && "tr-shell__frame--bare")}>
         {groups.length > 0 ? (
           <>
@@ -170,6 +177,8 @@ export function AppShell({
           </>
         ) : null}
         <div className="tr-shell__main">
+          {outbox}
+          {signIn}
           <main ref={main} id={mainId} className="tr-shell__content">
             {children}
           </main>

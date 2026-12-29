@@ -4,6 +4,7 @@ import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { IconButton } from "./IconButton";
 import { CloseIcon } from "./icons/Close";
+import { InQuestion } from "./question";
 import "./ConfirmDialog.css";
 
 export interface ConfirmDialogProps {
@@ -85,8 +86,10 @@ function Question({
         </>
       }
     >
-      {asked.children}
-      {field}
+      <InQuestion value>
+        {asked.children}
+        {field}
+      </InQuestion>
     </Dialog>
   );
 }

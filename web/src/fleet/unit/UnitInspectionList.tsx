@@ -89,13 +89,11 @@ export function UnitInspectionList({ unitId }: { unitId: string }) {
               />
               {older.are && (
                 <div className="unit-inspection-more">
-                  {older.failure !== null && (
-                    <CouldNotLoad
-                      what="the older inspections"
-                      failure={older.failure}
-                      press={older.press}
-                    />
-                  )}
+                  <CouldNotLoad
+                    what="the older inspections"
+                    failure={older.failure}
+                    press={older.press}
+                  />
                   <LeavingButton loading={older.asking} onClick={older.ask}>
                     Show older inspections
                   </LeavingButton>

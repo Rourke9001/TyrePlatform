@@ -447,11 +447,10 @@ describe("Exceptions while a filter hides them or a read fails", () => {
     });
     show("/exceptions?depot=d1");
     expect(await screen.findByText("One depot may be hiding the rest.")).toBeVisible();
-    expect(await screen.findAllByText("We could not load the depots.")).toHaveLength(1);
+    const said = await screen.findByText("We could not load the depots.");
     expect(screen.getByText("0 exceptions, as inspected, at one depot")).toBeVisible();
-    const alert = screen.getByRole("alert");
-    expect(heading().compareDocumentPosition(alert)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(alert.compareDocumentPosition(screen.getByRole("group", { name: "Filters" }))).toBe(
+    expect(heading().compareDocumentPosition(said)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(said.compareDocumentPosition(screen.getByRole("group", { name: "Filters" }))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     screen.getByRole("button", { name: "Clear it" }).focus();

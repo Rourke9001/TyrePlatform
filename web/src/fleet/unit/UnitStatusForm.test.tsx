@@ -9,6 +9,7 @@ import type { Unit } from "../../api/units";
 import { fakeServer, held, noContent, refuse } from "../../test/fakeServer";
 import { signedInAs, testQueryClient, unit } from "../../test/fixtures";
 import { keptWhole } from "../../test/keptWhole";
+import { readTheFirstPage } from "../../test/readTheFirstPage";
 import { said } from "../../test/said";
 
 const SET = "POST /api/vehicles/u9/status";
@@ -67,6 +68,17 @@ describe("setting a unit's status", () => {
 
     await user.selectOptions(screen.getByRole("combobox", { name: "Status" }), "DISPOSED");
     expect(screen.getByRole("textbox", { name: "Reason" })).toBeTruthy();
+  });
+
+  it("a unit that leaves service is counted again on the first page", async () => {
+    fakeServer({ [SET]: noContent });
+    const client = testQueryClient();
+    const { stillFresh } = readTheFirstPage(client);
+    render(tree(unit({ id: "u9" }), client));
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Status" }), "WORKSHOP");
+    await userEvent.click(screen.getByRole("button", { name: "Set status" }));
+    await screen.findByText("The status was changed.");
+    expect(stillFresh()).toEqual([]);
   });
 
   async function askToDispose(reason = "Sold at auction"): Promise<HTMLElement> {

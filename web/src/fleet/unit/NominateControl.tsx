@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { nominate } from "../../api/tasks";
 import type { Driver } from "../../api/trips";
+import { boxSays } from "../../office/words";
 import { Button } from "../../ui/Button";
 import { useFormMutation } from "../useFormMutation";
 import { DriverSelect } from "./DriverPicker";
@@ -18,11 +19,13 @@ export function NominateControl({
   taskId,
   unitId,
   drivers,
+  loading,
   label = "Driver",
 }: {
   taskId: string;
   unitId: string;
   drivers: Driver[];
+  loading: string | null;
   label?: string;
 }) {
   const [userId, setUserId] = useState("");
@@ -41,13 +44,13 @@ export function NominateControl({
   }
 
   return (
-    <form className="unit-form unit-form--row" onSubmit={submit}>
+    <form className="unit-form unit-form--row unit-form--pick" onSubmit={submit}>
       <DriverSelect
         id={`nominate-${taskId}`}
         label={label}
         value={driver?.userId ?? ""}
         onChange={setUserId}
-        placeholder="Choose…"
+        placeholder={boxSays(loading)}
         drivers={drivers}
       />
       <Button

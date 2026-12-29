@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { backTo, inHand, loading, nothingInHand } from "./words";
+import { backTo, inHand, inHandShortly, loading, nothingInHand } from "./words";
 
 const spoken = ({ lead, rest }: { lead: string; rest: string }) => `${lead} ${rest}`.trim();
 
@@ -70,6 +70,18 @@ describe("nothingInHand", () => {
     expect(spoken(nothingInHand("the colours of the tyres", trouble, { verb: "check" }))).toBe(
       words,
     );
+  });
+});
+
+describe("inHandShortly", () => {
+  it.each([
+    ["no answer", false, "Not checked. Read at 13:52."],
+    ["failed", false, "Not checked. Read at 13:52."],
+    ["failed", true, "Still not checked. Read at 13:52."],
+    ["no signal", true, "No signal. Read at 13:52."],
+    ["not renewed", true, "Sign-in not confirmed. Read at 13:52."],
+  ] as const)("%s, still: %s", (trouble, still, words) => {
+    expect(spoken(inHandShortly(trouble, "at 13:52", still))).toBe(words);
   });
 });
 

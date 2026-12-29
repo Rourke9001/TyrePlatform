@@ -284,6 +284,19 @@ describe("AppShell", () => {
     );
   });
 
+  it("prints the sidebar once, and not on every page of the paper", () => {
+    const print = /@media print \{([\s\S]*?)\n\}/.exec(shellCss)?.[1] ?? "";
+    expect(print).toMatch(/\.tr-shell__side \{[^}]*position: absolute;/);
+  });
+
+  it("puts the outbox and sign-in lines beside the sidebar, never under it", () => {
+    renderShell();
+    const column = screen.getByRole("main").parentElement;
+    expect(column).toContainElement(screen.getByText("Nothing waiting to send"));
+    expect(column).toContainElement(screen.getByText("Signed in"));
+    expect(column).not.toContainElement(screen.getByRole("navigation", { name: "Main" }));
+  });
+
   it("renders no nav and no menu button when the actor may open no page", () => {
     renderShell("/", [{ items: [] }]);
     expect(screen.queryByRole("navigation")).toBeNull();

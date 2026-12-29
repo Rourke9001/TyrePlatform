@@ -16,6 +16,7 @@ import {
   testQueryClient,
 } from "../../test/fixtures";
 import { depotsKey, tyresKey } from "../unit/queryKeys";
+import { statusLine } from "../../test/statusLines";
 
 function tyre(overrides: Partial<Tyre> = {}): Tyre {
   return registerTyre({ depotId: "d1", depotName: "Johannesburg", ...overrides });
@@ -326,9 +327,7 @@ describe("transferring a tyre in stock", () => {
     await user.selectOptions(picker, "d2");
     await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "No other depot or store to transfer to.",
-    );
+    expect(await statusLine()).toHaveTextContent("No other depot or store to transfer to.");
     expect(screen.getByRole("alert")).toHaveTextContent("Durban is not an active depot or store");
   });
 
@@ -382,9 +381,7 @@ describe("transferring a tyre in stock", () => {
 
     await user.click(screen.getByRole("button", { name: "Transfer" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "No other depot or store to transfer to.",
-    );
+    expect(await statusLine()).toHaveTextContent("No other depot or store to transfer to.");
     expect(screen.queryByRole("button", { name: "Transfer tyre" })).toBeNull();
   });
 

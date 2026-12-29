@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
@@ -7,6 +7,7 @@ import { DriverPicker } from "./DriverPicker";
 import type { Driver } from "../../api/trips";
 import { PageReads } from "../../office/PageReads";
 import { requestedUrl, respond, testQueryClient } from "../../test/fixtures";
+import { statusLine } from "../../test/statusLines";
 
 function driver(overrides: Partial<Driver> & { userId: string }): Driver {
   return { displayName: "Sandbox Driver", staffNumber: null, onTrip: null, ...overrides };
@@ -62,6 +63,18 @@ describe("the driver picker", () => {
     ]);
   });
 
+  it("says in the box itself that the drivers are loading", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    vi.mocked(fetch).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    renderPicker();
+    const box = screen.getByLabelText("Driver");
+    expect(box).toHaveDisplayValue("Loading…");
+    expect(screen.getAllByText(/^Loading/)).toHaveLength(1);
+
+    answer(respond(200, []));
+    await waitFor(() => expect(box).toHaveDisplayValue("Nobody yet"));
+  });
+
   it("calls onChange with the chosen driver's id", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(200, [driver({ userId: "d1" })]));
     const onChange = renderPicker();
@@ -75,7 +88,7 @@ describe("the driver picker", () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(500, { code: "boom", message: "down" }));
     renderPicker();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the drivers.");
+    expect(await statusLine()).toHaveTextContent("We could not load the drivers.");
     vi.mocked(fetch).mockResolvedValueOnce(respond(200, [driver({ userId: "d1" })]));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("option", { name: "Sandbox Driver" });

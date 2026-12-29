@@ -19,6 +19,7 @@ import {
   testQueryClient,
   unitInspection,
 } from "../../test/fixtures";
+import { readFailed } from "../../test/readFailed";
 
 const PATH = "/api/vehicles/u9/inspections/i1";
 
@@ -803,7 +804,7 @@ describe("the inspection page", () => {
     await waitFor(() => expect(document.title).toBe(`Inspection, ${TEST_TENANT}`));
   });
 
-  it("keeps the reason typed for a void through a refresh that fails, and says so in the dialog", async () => {
+  it("keeps the reason typed for a void through a refresh that fails, and says so when the question closes", async () => {
     let failing = false;
     serve(() => Promise.resolve(failing ? respond(500, {}) : respond(200, DETAIL)));
     const client = testQueryClient();
@@ -820,9 +821,12 @@ describe("the inspection page", () => {
 
     failing = true;
     await act(() => client.refetchQueries());
-    expect(await within(dialog).findByText("We could not check this inspection.")).toBeVisible();
+    await readFailed(client);
+    expect(screen.queryByText("We could not check this inspection.")).toBeNull();
     expect(reason).toHaveValue("wrong rig");
     expect(reason).toHaveFocus();
+    await user.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    expect(await screen.findByText("We could not check this inspection.")).toBeVisible();
   });
 
   it("does not call an inspection freshly read because it was voided here", async () => {

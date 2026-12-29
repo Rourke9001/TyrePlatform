@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { Children, useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { ruleBody } from "../test/cssRules";
 import { Dialog } from "./Dialog";
 import dialogCss from "./Dialog.css?raw";
 import { Sheet } from "./Sheet";
@@ -98,10 +97,6 @@ describe("Dialog", () => {
   it("keeps the panel inside the viewport and scrolls its body", () => {
     expect(dialogCss).toMatch(/\.tr-dialog \{[^}]*max-height: 100%;/);
     expect(dialogCss).toMatch(/\.tr-dialog__body \{[^}]*overflow-y: auto;/);
-  });
-
-  it("draws no place for a notice while there is none", () => {
-    expect(ruleBody(dialogCss, ".tr-dialog__notice:empty")).toContain("display: none");
   });
 
   it("breaks a word that is wider than the panel", () => {

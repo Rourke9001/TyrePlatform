@@ -1,4 +1,4 @@
-import { notifyManager, type QueryClient } from "@tanstack/react-query";
+import { notifyManager, onlineManager, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 
 import { saidAtOnce } from "../api/answerOf";
@@ -6,10 +6,15 @@ import { askNow } from "../api/fetchNow";
 import { allowFreshTokenAgain } from "../api/token";
 import type { TroubleInHand } from "./words";
 
+export interface LoadAround {
+  id: string;
+  whole: boolean;
+}
+
 export interface Reader {
   read: string;
   whole: boolean;
-  inside: readonly string[];
+  inside: readonly LoadAround[];
 }
 
 export interface Trouble {
@@ -17,7 +22,7 @@ export interface Trouble {
   kind: TroubleInHand;
   says: string | null;
   readAt: number;
-  seenAt: number;
+  oldStands: boolean;
 }
 
 export interface Press {
@@ -32,14 +37,14 @@ export interface PageStore {
   report: (id: string, trouble: Trouble) => () => void;
   troubles: () => ReadonlyMap<string, Trouble>;
   presses: () => ReadonlyMap<string, Press>;
-  ask: (reads: readonly string[]) => void;
+  ask: (reads: readonly string[]) => Promise<unknown>;
 }
 
 function speakersOf(readers: ReadonlyMap<string, Reader>): ReadonlySet<string> {
   const speakers = new Set(readers.keys());
   for (const { read, whole, inside } of readers.values()) {
     for (const [other, its] of readers) {
-      if (its.read === read && ((whole && !its.whole) || inside.includes(other))) {
+      if (its.read === read && ((whole && !its.whole) || inside.some(({ id }) => id === other))) {
         speakers.delete(other);
       }
     }
@@ -82,24 +87,32 @@ export function pageStore(client: QueryClient): PageStore {
     changed();
   };
 
-  const answered = (read: string, press: Press | null) =>
-    notifyManager.schedule(() => pressIs(read, press));
-
-  const askOne = async (read: string) => {
-    const query = client.getQueryCache().get(read);
-    if (query === undefined) return;
-    const asked = askNow(client, query.queryKey);
-    pressIs(read, { asking: true, still: presses.get(read)?.still ?? false });
-    const stopWatching = client.getQueryCache().subscribe((event) => {
-      if (event.query !== query || !saidAtOnce(query.state.fetchFailureReason)) return;
-      stopWatching();
-      answered(read, { asking: false, still: true });
+  const askOne = (read: string) =>
+    new Promise<void>((resolve) => {
+      const query = client.getQueryCache().get(read);
+      if (query === undefined) return resolve();
+      const answered = (press: Press | null) =>
+        notifyManager.schedule(() => {
+          pressIs(read, press);
+          resolve();
+        });
+      const asked = askNow(client, query.queryKey);
+      pressIs(read, { asking: true, still: presses.get(read)?.still ?? false });
+      const stopWatching = client.getQueryCache().subscribe((event) => {
+        if (
+          event.query !== query ||
+          !saidAtOnce(query.state.fetchFailureReason, onlineManager.isOnline())
+        )
+          return;
+        stopWatching();
+        answered({ asking: false, still: true });
+      });
+      void asked.then(() => {
+        stopWatching();
+        const failedAgain = query.state.status === "error" && query.state.fetchStatus === "idle";
+        answered(failedAgain ? { asking: false, still: true } : null);
+      });
     });
-    await asked;
-    stopWatching();
-    const failedAgain = query.state.status === "error" && query.state.fetchStatus === "idle";
-    answered(read, failedAgain ? { asking: false, still: true } : null);
-  };
 
   return {
     subscribe: (watcher) => {
@@ -127,7 +140,7 @@ export function pageStore(client: QueryClient): PageStore {
     presses: () => presses,
     ask: (reads) => {
       allowFreshTokenAgain();
-      for (const read of reads) void askOne(read);
+      return Promise.all(reads.map(askOne));
     },
   };
 }

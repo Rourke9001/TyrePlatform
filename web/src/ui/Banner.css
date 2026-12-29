@@ -8,6 +8,10 @@
   color: var(--ink);
 }
 
+.tr-banner--silent {
+  position: absolute;
+}
+
 .tr-banner--info {
   background: var(--info-soft);
 }

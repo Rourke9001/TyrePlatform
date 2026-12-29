@@ -46,6 +46,15 @@ describe("Banner", () => {
     },
   );
 
+  it("keeps its live region while it says nothing, for the words to come", () => {
+    const { rerender } = render(<Banner tone="success" title={null} />);
+    const line = screen.getByRole("status");
+    expect(line).toBeEmptyDOMElement();
+    rerender(<Banner tone="success" title="Inspection sent" />);
+    expect(screen.getByRole("status")).toBe(line);
+    expect(line).toHaveTextContent("Inspection sent");
+  });
+
   it("refuses a place for an action it does not have", () => {
     // @ts-expect-error -- there is no action to place
     render(<Banner title="Sandbox data" actionBelow />);
