@@ -6,13 +6,12 @@ import { EmptyState } from "../EmptyState";
 import { TruckIcon } from "../icons/Truck";
 import { TyreIcon } from "../icons/Tyre";
 import { SeverityBadge } from "../SeverityBadge";
-import { Skeleton } from "../Skeleton";
 import { StatusBadge } from "../StatusBadge";
 import type { GallerySection } from "./types";
 
 export const section: GallerySection = {
   id: "status",
-  title: "Status: badges, banners, empty and loading",
+  title: "Status: badges, banners and empty lists",
   render: () => (
     <div className="tr-stack">
       <div className="tr-cluster">
@@ -79,7 +78,6 @@ export const section: GallerySection = {
         onClear={() => undefined}
         headingLevel={4}
       />
-      <Skeleton />
     </div>
   ),
 };
