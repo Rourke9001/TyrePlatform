@@ -1,15 +1,16 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 
+import { getDevTenantId } from "../../api/devTenant";
 import { DESTINATIONS, dispatchTyre, type Destination, type Tyre } from "../../api/tyres";
-import { fetchDepots } from "../../api/units";
 import type { RefusalWording } from "../../api/refusal";
-import { Banner } from "../../ui/Banner";
+import type { Depot } from "../../api/units";
+import { Load } from "../../office/Load";
+import { theDepotsOf } from "../../office/reads";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
 import { RefusalAlert } from "../RefusalAlert";
-import { depotsKey, retreadJobsKey, tyresKey } from "../unit/queryKeys";
+import { retreadJobsKey, tyresKey } from "../unit/queryKeys";
 import { useFormMutation } from "../useFormMutation";
 
 const DISPATCH_WORDING: RefusalWording = {
@@ -20,22 +21,17 @@ const DISPATCH_WORDING: RefusalWording = {
 
 export function DispatchForm({
   tyre,
-  tenantKey,
   onSuccess,
 }: {
   tyre: Tyre;
-  tenantKey: string;
   onSuccess?: (destination: Destination) => void;
 }) {
+  const tenantKey = getDevTenantId() ?? "default";
   const [destination, setDestination] = useState<Destination | "">("");
   const [depotId, setDepotId] = useState("");
   const [sentOn, setSentOn] = useState("");
 
   const depotType = DESTINATIONS.find((d) => d.value === destination)?.depotType;
-  const depots = useQuery({
-    queryKey: [...depotsKey(tenantKey), destination],
-    queryFn: depotType === undefined ? skipToken : () => fetchDepots(depotType),
-  });
 
   const dispatch = useFormMutation({
     mutate: (vars: { destination: Destination; depotId: string; sentOn?: string }) =>
@@ -49,18 +45,18 @@ export function DispatchForm({
     },
   });
 
-  function submit(e: FormEvent) {
+  function submit(e: FormEvent, depot: Depot | undefined) {
     e.preventDefault();
-    if (destination === "" || depotId === "") return;
+    if (destination === "" || depot === undefined) return;
     dispatch.submit({
       destination,
-      depotId,
+      depotId: depot.id,
       sentOn: sentOn === "" ? undefined : sentOn,
     });
   }
 
-  return (
-    <form onSubmit={submit} className="fleet-row-form">
+  const form = (depot: Depot | undefined) => (
+    <form onSubmit={(e) => submit(e, depot)} className="fleet-row-form">
       <div role="radiogroup" aria-label="Destination" className="fleet-choices">
         {DESTINATIONS.map((d) => (
           <label key={d.value}>
@@ -79,30 +75,20 @@ export function DispatchForm({
         ))}
       </div>
 
-      {destination !== "" && depots.isError && (
-        <Banner
-          tone="critical"
-          title={<h2 className="fleet-banner-heading">Depots didn&apos;t load</h2>}
-          action={<Button onClick={() => void depots.refetch()}>Retry</Button>}
-        >
-          The server could not be reached. Check your connection, then retry.
-        </Banner>
-      )}
-
-      {destination !== "" && !depots.isError && (
-        <Select
-          aria-label={`Depot for ${tyre.displayCode}`}
-          value={depotId}
-          onChange={(e) => setDepotId(e.target.value)}
-          options={[
-            {
-              value: "",
-              label: depots.isPending ? "Loading…" : "Choose…",
-              disabled: depots.isPending,
-            },
-            ...(depots.data ?? []).map((d) => ({ value: d.id, label: d.name })),
-          ]}
-        />
+      {depotType !== undefined && (
+        <Load of={theDepotsOf(depotType)} beside>
+          {(depots) => (
+            <Select
+              aria-label={`Depot for ${tyre.displayCode}`}
+              value={depot?.id ?? ""}
+              onChange={(e) => setDepotId(e.target.value)}
+              options={[
+                { value: "", label: "Choose…" },
+                ...(depots ?? []).map((d) => ({ value: d.id, label: d.name })),
+              ]}
+            />
+          )}
+        </Load>
       )}
 
       <TextInput
@@ -112,11 +98,17 @@ export function DispatchForm({
         onChange={(e) => setSentOn(e.target.value)}
       />
 
-      <Button type="submit" disabled={destination === "" || depotId === "" || dispatch.isPending}>
+      <Button type="submit" disabled={depot === undefined || dispatch.isPending}>
         {dispatch.isPending ? "Dispatching…" : "Dispatch"}
       </Button>
 
       <RefusalAlert error={dispatch.error} wording={DISPATCH_WORDING} />
     </form>
+  );
+
+  return (
+    <Load of={theDepotsOf(depotType)} beside quietWhileLoading>
+      {(depots) => form(depots?.find((d) => d.id === depotId))}
+    </Load>
   );
 }

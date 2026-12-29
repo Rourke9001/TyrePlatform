@@ -65,6 +65,22 @@ export function VoidInspectionDialog({
       onConfirm={confirm}
       onClose={onClose}
       returnTo={returnTo}
+      field={
+        <Field label="Reason" error={missing ? "Give a reason for the void." : undefined}>
+          <TextArea
+            ref={field}
+            name="reason"
+            autoComplete="off"
+            readOnly={write.isPending}
+            value={reason}
+            maxLength={MAX_NOTE_LENGTH}
+            onChange={(e) => {
+              setReason(e.target.value);
+              setMissing(false);
+            }}
+          />
+        </Field>
+      }
     >
       <p>
         Read on <Whole>{inspectedAtText}</Whole> by {inspection.driver.displayName}:{" "}
@@ -79,20 +95,6 @@ export function VoidInspectionDialog({
         It stays on record as voided, its readings stop counting, and no new inspection is asked
         for. <CannotBeUndone />
       </p>
-      <Field label="Reason" error={missing ? "Give a reason for the void." : undefined}>
-        <TextArea
-          ref={field}
-          name="reason"
-          autoComplete="off"
-          readOnly={write.isPending}
-          value={reason}
-          maxLength={MAX_NOTE_LENGTH}
-          onChange={(e) => {
-            setReason(e.target.value);
-            setMissing(false);
-          }}
-        />
-      </Field>
     </ConfirmDialog>
   );
 }

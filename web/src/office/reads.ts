@@ -11,6 +11,7 @@ import {
   type ExceptionsParams,
   type SparesBody,
 } from "../api/dashboard";
+import { fetchTyreCatalogue, type TyreCatalogue } from "../api/catalogue";
 import { fetchRigs, type Rig } from "../api/combinations";
 import { getDevTenantId } from "../api/devTenant";
 import { fetchException, type ExceptionRecord } from "../api/exceptions";
@@ -20,6 +21,13 @@ import {
   type InspectionDetail,
   type UnitCondition,
 } from "../api/inspections";
+import {
+  fetchOpenReceipts,
+  fetchPriceEstimate,
+  type OpenReceipts,
+  type PriceEstimate,
+} from "../api/receipts";
+import { fetchRetreadJobs, type RetreadJob } from "../api/retreads";
 import { fetchUnitTasks, type UnitTask } from "../api/tasks";
 import {
   fetchDrivers,
@@ -29,14 +37,25 @@ import {
   type TripBlocker,
   type UnitTrip,
 } from "../api/trips";
-import { fetchTyres, type Tyre } from "../api/tyres";
+import {
+  fetchTyreHistory,
+  fetchTyreRegister,
+  fetchTyres,
+  type Tyre,
+  type TyreHistoryRecord,
+  type TyreRegister,
+  type TyreRegisterFilters,
+} from "../api/tyres";
 import {
   fetchDepots,
+  fetchOpenFitments,
   fetchOperatingGroups,
   fetchUnit,
   fetchUnitFitments,
   type Depot,
+  type DepotType,
   type FitmentHistoryRow,
+  type FleetFitment,
   type OperatingGroup,
   type Unit,
 } from "../api/units";
@@ -55,10 +74,16 @@ import {
   exceptionRecordKey,
   exceptionsKey,
   onboardingProgressKey,
+  openFitmentsKey,
+  openReceiptsKey,
   operatingGroupsKey,
+  priceEstimateKey,
+  retreadJobsKey,
   rigsKey,
   sparesKey,
   tripBlockersKey,
+  tyreCatalogueKey,
+  tyreHistoryKey,
   tyresKey,
   unitConditionKey,
   unitFitmentsKey,
@@ -135,6 +160,15 @@ export const theDepots = (): Loadable<Depot[]> => depots();
 
 export const theDepotsFor = (depot: string | undefined): Loadable<Depot[] | null> =>
   depot === undefined ? { what: "the depots", queryKey: ["no-depot"], ...nothingToAsk } : depots();
+
+export const theDepotsOf = (type: DepotType | undefined): Loadable<Depot[] | null> =>
+  type === undefined
+    ? { what: "the depots", queryKey: ["no-depot"], ...nothingToAsk }
+    : {
+        what: "the depots",
+        queryKey: [...depotsKey(tenant()), type],
+        queryFn: () => fetchDepots(type),
+      };
 
 export const theUnits = (): Loadable<Vehicle[]> => ({
   what: "the units",
@@ -226,4 +260,66 @@ export const thisInspection = (unitId: string, id: string): Loadable<InspectionD
   list: { label: "the truck", to: `/fleet/units/${unitId}` },
   queryKey: unitInspectionKey(unitId, id),
   queryFn: () => fetchUnitInspection(unitId, id),
+});
+
+export const theFitments = (): Loadable<FleetFitment[]> => ({
+  what: "the fitments",
+  queryKey: openFitmentsKey(tenant()),
+  queryFn: fetchOpenFitments,
+});
+
+const registerInOrder = (register: TyreRegister): TyreRegister => ({
+  ...register,
+  tyres: [...register.tyres].sort((a, b) => byNaturalCode(a.displayCode, b.displayCode)),
+});
+
+export const theTyres = (filters: TyreRegisterFilters): Loadable<TyreRegister> => ({
+  what: "the tyres",
+  queryKey: [...tyresKey(tenant()), filters],
+  queryFn: () => fetchTyreRegister(filters),
+  select: registerInOrder,
+});
+
+export const tyresPlace = { label: "Tyres", to: "/fleet/tyres" };
+
+export const thisTyre = (id: string): Loadable<TyreHistoryRecord> => ({
+  what: "this tyre",
+  list: tyresPlace,
+  queryKey: tyreHistoryKey(tenant(), id),
+  queryFn: () => fetchTyreHistory(id),
+});
+
+export const theTyreCatalogue = (): Loadable<TyreCatalogue> => ({
+  what: "the tyre catalogue",
+  queryKey: tyreCatalogueKey(tenant()),
+  queryFn: fetchTyreCatalogue,
+});
+
+export const theListPrice = (of: {
+  sizeId: string;
+  patternId: string;
+  brandId: string;
+  receivedDate: string;
+}): Loadable<PriceEstimate | null> => {
+  const { sizeId, patternId, brandId, receivedDate } = of;
+  const what = "the list price";
+  if (sizeId === "" || patternId === "") return { what, queryKey: ["no-tyre"], ...nothingToAsk };
+  return {
+    what,
+    oldIsWrong: true,
+    queryKey: priceEstimateKey(tenant(), sizeId, patternId, brandId, receivedDate),
+    queryFn: () => fetchPriceEstimate(of),
+  };
+};
+
+export const theReceipts = (): Loadable<OpenReceipts> => ({
+  what: "the receipts",
+  queryKey: openReceiptsKey(tenant()),
+  queryFn: fetchOpenReceipts,
+});
+
+export const theRetreads = (): Loadable<RetreadJob[]> => ({
+  what: "the retreads",
+  queryKey: retreadJobsKey(tenant()),
+  queryFn: fetchRetreadJobs,
 });

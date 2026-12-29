@@ -49,7 +49,7 @@ export function FitForm({
   const tenantKey = getDevTenantId() ?? "default";
   const labels = useUnitLabels();
 
-  const [tyre, setTyre] = useState<Tyre | null>(null);
+  const [tyreId, setTyreId] = useState("");
   const [fitTread, setFitTread] = useState("");
   const [orientation, setOrientation] = useState<MountOrientation>("UNKNOWN");
   const [fitOdometer, setFitOdometer] = useState("");
@@ -65,7 +65,7 @@ export function FitForm({
     invalidate: fitmentRefreshKeys(tenantKey, [unit.id]),
     onSuccess: ({ code, fitmentId, warnings }) => {
       onActed({ kind: "fit", code, fitmentId, warnings });
-      setTyre(null);
+      setTyreId("");
       setFitTread("");
       setFitOdometer("");
       setDay("");
@@ -73,9 +73,9 @@ export function FitForm({
     },
   });
 
-  function submitFit(e: FormEvent) {
+  function submitFit(e: FormEvent, tyre: Tyre | undefined) {
     e.preventDefault();
-    if (tyre === null || fitTread.trim() === "") return;
+    if (tyre === undefined || fitTread.trim() === "") return;
     if (treadBad) {
       onRefused("");
       focusInvalid(e.currentTarget);
@@ -108,15 +108,15 @@ export function FitForm({
     });
   }
 
-  return (
-    <form className="unit-form" onSubmit={submitFit}>
+  const form = (tyre: Tyre | undefined) => (
+    <form className="unit-form" onSubmit={(e) => submitFit(e, tyre)}>
       <Load of={theTyresInStock()}>
         {(stock) => (
           <Field label="Tyre">
             <Select
               id={`fit-tyre-${position.id}`}
               value={tyre?.id ?? ""}
-              onChange={(e) => setTyre(stock.find((t) => t.id === e.target.value) ?? null)}
+              onChange={(e) => setTyreId(e.target.value)}
               options={[
                 { value: "", label: "Choose…" },
                 ...stock.map((t) => ({ value: t.id, label: t.displayCode })),
@@ -175,11 +175,17 @@ export function FitForm({
         ask={askWhy(day, today, fit.error)}
       />
 
-      <Button variant="primary" type="submit" disabled={tyre === null || fit.isPending}>
+      <Button variant="primary" type="submit" disabled={tyre === undefined || fit.isPending}>
         {fit.isPending ? "Fitting…" : "Fit tyre"}
       </Button>
 
       <RefusalAlert error={fit.error} wording={FIT_WORDING} />
     </form>
+  );
+
+  return (
+    <Load of={theTyresInStock()} beside quietWhileLoading>
+      {(stock) => form(stock?.find((t) => t.id === tyreId))}
+    </Load>
   );
 }

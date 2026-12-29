@@ -10,6 +10,7 @@ export interface ConfirmDialogProps {
   open: boolean;
   title: ReactNode;
   children: ReactNode;
+  field?: ReactNode;
   action: string;
   keep: string;
   tone?: "default" | "danger";
@@ -20,10 +21,14 @@ export interface ConfirmDialogProps {
   returnTo: RefObject<HTMLElement | null>;
 }
 
-export function ConfirmDialog({
-  open,
+export function ConfirmDialog({ open, ...question }: ConfirmDialogProps) {
+  return open ? <Question {...question} /> : null;
+}
+
+function Question({
   title,
   children,
+  field,
   action,
   keep,
   tone = "default",
@@ -32,7 +37,8 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
   returnTo,
-}: ConfirmDialogProps) {
+}: Omit<ConfirmDialogProps, "open">) {
+  const [asked] = useState({ title, children });
   const [refusedBefore, setRefusedBefore] = useState<ReactNode>(null);
   const close = () => {
     if (!busy) onClose();
@@ -43,9 +49,9 @@ export function ConfirmDialog({
   };
   return (
     <Dialog
-      open={open}
+      open
       onClose={close}
-      title={title}
+      title={asked.title}
       returnTo={returnTo}
       className="tr-confirm"
       actions={
@@ -79,7 +85,8 @@ export function ConfirmDialog({
         </>
       }
     >
-      {children}
+      {asked.children}
+      {field}
     </Dialog>
   );
 }

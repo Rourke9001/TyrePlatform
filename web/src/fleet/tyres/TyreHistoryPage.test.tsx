@@ -62,51 +62,40 @@ describe("one tyre's history", () => {
   it("says what is loading while it waits", () => {
     vi.mocked(fetch).mockReturnValue(new Promise(() => undefined));
     renderPage();
-    expect(screen.getByRole("status")).toHaveTextContent("Loading the tyre's history");
+    expect(screen.getByText("Loading this tyre…")).toBeInTheDocument();
   });
 
-  it("answers a tyre the fleet does not hold with an empty state and a way back, without retrying", async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      respond(404, { code: "not_found", message: "no such tyre in this fleet" }),
-    );
+  it.each([
+    ["a tyre the fleet does not hold", 404, "not_found", "no such tyre in this fleet"],
+    ["an address that cannot be a tyre", 400, "bad_request", "malformed id in path"],
+  ])("says that it could not find %s, after one request", async (_, status, code, message) => {
+    vi.mocked(fetch).mockResolvedValue(respond(status, { code, message }));
     renderPage();
     expect(
-      await screen.findByRole("heading", { name: "No such tyre in this fleet." }),
-    ).toBeDefined();
-    expect(screen.getByRole("link", { name: "Back to tyres" })).toHaveAttribute(
+      await screen.findByRole("heading", { level: 1, name: "We could not find this tyre." }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Tyres" })).toHaveAttribute(
       "href",
       "/fleet/tyres",
     );
     expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps the page's own title for a tyre the fleet does not hold", async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      respond(404, { code: "not_found", message: "no such tyre in this fleet" }),
-    );
-    renderPage();
-    await screen.findByRole("heading", { name: "No such tyre in this fleet." });
     await waitFor(() => expect(document.title).toBe(`Tyre, ${TEST_TENANT}`));
   });
 
-  it("answers a malformed id the same way, without retrying", async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      respond(400, { code: "bad_request", message: "malformed id in path" }),
-    );
-    renderPage();
-    expect(
-      await screen.findByRole("heading", { name: "No such tyre in this fleet." }),
-    ).toBeDefined();
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("offers a retry when the read fails", async () => {
+  it("asks again on Try again when the read fails", async () => {
     vi.mocked(fetch).mockResolvedValue(respond(500, { code: "internal", message: "boom" }));
     renderPage();
-    expect(await screen.findByText("The tyre's history did not load.")).toBeDefined();
+    expect(await screen.findByText("We could not load this tyre.")).toBeInTheDocument();
     const calls = vi.mocked(fetch).mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await vi.waitFor(() => expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(calls));
+  });
+
+  it("puts the tyre's code in the title", async () => {
+    vi.mocked(fetch).mockResolvedValue(respond(200, tyreHistoryRecord()));
+    renderPage();
+    const code = (await screen.findByRole("heading", { level: 1 })).textContent;
+    await waitFor(() => expect(document.title).toBe(`Tyre ${code}, ${TEST_TENANT}`));
   });
 
   it("says when nothing is recorded for the tyre", async () => {

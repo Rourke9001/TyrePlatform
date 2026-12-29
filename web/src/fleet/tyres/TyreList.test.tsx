@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -14,7 +14,7 @@ import {
   ok,
   refuse,
 } from "../../test/fakeServer";
-import { registerTyre, renderWithActor } from "../../test/fixtures";
+import { registerTyre, renderWithActor, testQueryClient } from "../../test/fixtures";
 import { keptWhole } from "../../test/keptWhole";
 import { said } from "../../test/said";
 
@@ -24,8 +24,8 @@ const DISPOSE = "POST /api/tyres/t1/dispose";
 const COST = "POST /api/tyres/t1/cost";
 const TRANSFER = "POST /api/tyres/t1/transfer";
 
-function renderScreen(capabilities: string[] = ["ManageAssets"]) {
-  return renderWithActor(<TyreList />, { capabilities, withRouter: true });
+function renderScreen(capabilities: string[] = ["ManageAssets"], client = testQueryClient()) {
+  return renderWithActor(<TyreList />, { capabilities, withRouter: true, client });
 }
 
 function cellUnder(row: HTMLTableRowElement, header: string): HTMLElement {
@@ -1111,17 +1111,132 @@ describe("the tyre register", () => {
     expect(screen.queryByRole("link", { name: /^retreads$/i })).not.toBeInTheDocument();
   });
 
-  it("shows an alert with a retry action when the register fails to load, and recovers on retry", async () => {
+  it("says that the tyres did not load, and shows them on Try again", async () => {
     fakeServer({
       [READ]: [refuse(500, "boom", "down"), ok({ tyres: [registerTyre({ id: "t1" })] })],
     });
     renderScreen();
 
-    await screen.findByRole("alert");
-    await userEvent.click(screen.getByRole("button", { name: /retry/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the tyres.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     await screen.findAllByRole("rowheader");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("a register with nothing to show", () => {
+  const nothing = ok({ tyres: [], codesToMark: 3 });
+
+  it("offers the first step when no filter is on", async () => {
+    fakeServer({ [READ]: nothing });
+    renderScreen();
+    const heading = await screen.findByRole("heading", { name: "No tyres yet" });
+    const empty = heading.closest<HTMLElement>(".tr-empty");
+    if (empty === null) throw new Error("the heading stands in no empty state");
+    expect(within(empty).getByRole("link", { name: "Receive tyres" })).toHaveAttribute(
+      "href",
+      "/fleet/tyres/new",
+    );
+  });
+
+  it("names both filters that are on, keeps the focus on each, and clears them by keyboard", async () => {
+    fakeServer({
+      [READ]: ok({ tyres: [registerTyre({ id: "t1" })], codesToMark: 3 }),
+      "GET /api/tyres?awaitingCost=true": nothing,
+      "GET /api/tyres?awaitingCost=true&codesToMark=true": nothing,
+    });
+    const user = userEvent.setup();
+    renderScreen();
+    const awaiting = await screen.findByRole("checkbox", { name: "Awaiting cost only" });
+    awaiting.focus();
+    await user.keyboard(" ");
+    expect(
+      await screen.findByText("Awaiting cost only may be hiding the rest."),
+    ).toBeInTheDocument();
+    expect(awaiting).toHaveFocus();
+
+    const toMark = screen.getByRole("checkbox", { name: "Codes to mark (3)" });
+    toMark.focus();
+    await user.keyboard(" ");
+    expect(
+      await screen.findByText("Awaiting cost only and Codes to mark may be hiding the rest."),
+    ).toBeInTheDocument();
+    expect(toMark).toHaveFocus();
+
+    screen.getByRole("button", { name: "Clear them" }).focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("rowheader", { name: "POS1" });
+    expect(awaiting).not.toBeChecked();
+    expect(toMark).not.toBeChecked();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  });
+
+  it("names the code and its day, and clears them out of their boxes", async () => {
+    fakeServer({
+      [READ]: ok({ tyres: [registerTyre({ id: "t1" })] }),
+      "GET /api/tyres?code=GONE1&on=2026-02-01": nothing,
+    });
+    renderScreen();
+    await userEvent.type(screen.getByLabelText("Display code"), "GONE1");
+    fireEvent.change(screen.getByLabelText("As of date"), { target: { value: "2026-02-01" } });
+    await userEvent.click(screen.getByRole("button", { name: "Find tyre" }));
+
+    expect(
+      await screen.findByText("Code GONE1 on 01 Feb 2026 may be hiding the rest."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear it" }));
+    await screen.findByRole("rowheader", { name: "POS1" });
+    expect(screen.getByLabelText("Display code")).toHaveValue("");
+    expect(screen.getByLabelText("As of date")).toHaveValue("");
+  });
+});
+
+describe("a refresh of the register that fails", () => {
+  const down = refuse(500, "internal", "down");
+
+  it("keeps the rows, the count, an open form and what is typed in it", async () => {
+    const server = fakeServer({
+      [READ]: ok({
+        codesToMark: 2,
+        tyres: [
+          registerTyre({ id: "t1", awaitingCost: true }),
+          registerTyre({ id: "t2", displayCode: "POS2" }),
+        ],
+      }),
+      [READ_DEPOTS]: ok([{ id: "d9", name: "Durban", type: "DEPOT" }]),
+    });
+    const client = testQueryClient();
+    renderScreen(undefined, client);
+    const row = (await screen.findByRole("rowheader", { name: "POS2" })).closest("tr");
+    if (row === null) throw new Error("no row for POS2");
+    await userEvent.click(within(row).getByRole("button", { name: "Transfer" }));
+    const picker = await screen.findByRole("combobox", { name: "Destination for POS2" });
+    await userEvent.selectOptions(picker, "d9");
+    const cost = screen.getByLabelText("Purchase price for POS1");
+    await userEvent.type(cost, "4319.91");
+
+    server.now(READ, down);
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText("We could not check the tyres.")).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("checkbox", { name: "Codes to mark (2)" })).toBeInTheDocument();
+    expect(picker).toHaveValue("d9");
+    expect(cost).toHaveValue("4319.91");
+    expect(cost).toHaveFocus();
+  });
+
+  it("is said inside an open question, which stays", async () => {
+    const server = fakeServer({ [READ]: ok({ tyres: [registerTyre({ id: "t1" })] }) });
+    const client = testQueryClient();
+    renderScreen(undefined, client);
+    const question = await askToDispose("SCRAPPED", "sidewall cut");
+
+    server.now(READ, down);
+    await act(() => client.refetchQueries());
+    expect(await within(question).findByText("We could not check the tyres.")).toBeInTheDocument();
+    await answerWith(question, "Keep it");
+    expect(screen.getByLabelText("Reason for POS1")).toHaveValue("sidewall cut");
   });
 });
 

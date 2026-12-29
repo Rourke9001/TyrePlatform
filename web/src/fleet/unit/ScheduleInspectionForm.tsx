@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 
 import { scheduleTask, type NewTask } from "../../api/tasks";
-import type { UnitTrip } from "../../api/trips";
 import type { Unit } from "../../api/units";
 import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { Load } from "../../office/Load";
@@ -35,10 +34,10 @@ export function ScheduleInspectionForm({ unit }: { unit: Unit }) {
     },
   });
 
-  function submit(e: FormEvent, holder: UnitTrip | null) {
+  function submit(e: FormEvent, free: boolean) {
     e.preventDefault();
     const body: NewTask = {};
-    if (holder !== null && holder.trip === null && nomineeId !== "") {
+    if (free && nomineeId !== "") {
       body.nomineeUserId = nomineeId;
     }
     if (dueOn.trim() !== "") {
@@ -51,15 +50,18 @@ export function ScheduleInspectionForm({ unit }: { unit: Unit }) {
     <Card title="Schedule an inspection" padding="md">
       <div className="tr-stack">
         <Load of={itsTrip(unit.id)} beside>
-          {(holder) => (
-            <form className="unit-form" onSubmit={(e) => submit(e, holder)}>
-              {holder !== null &&
-                (holder.trip !== null ? (
+          {(holder) => {
+            const trip = holder?.trip ?? null;
+            const free = holder !== null && trip === null;
+            return (
+              <form className="unit-form" onSubmit={(e) => submit(e, free)}>
+                {trip !== null && (
                   <p className="unit-hint">
-                    This inspection goes to {holder.trip.driver.displayName}, on the trip with{" "}
-                    {holder.trip.motive.fleetNumber}.
+                    This inspection goes to {trip.driver.displayName}, on the trip with{" "}
+                    {trip.motive.fleetNumber}.
                   </p>
-                ) : (
+                )}
+                {free && (
                   <DriverPicker
                     id="taskDriver"
                     label="Driver"
@@ -67,22 +69,23 @@ export function ScheduleInspectionForm({ unit }: { unit: Unit }) {
                     onChange={setNomineeId}
                     placeholder="Nobody yet"
                   />
-                ))}
+                )}
 
-              <Field label="Due" hint="Leave empty for today.">
-                <TextInput
-                  id="taskDueOn"
-                  type="date"
-                  value={dueOn}
-                  onChange={(e) => setDueOn(e.target.value)}
-                />
-              </Field>
+                <Field label="Due" hint="Leave empty for today.">
+                  <TextInput
+                    id="taskDueOn"
+                    type="date"
+                    value={dueOn}
+                    onChange={(e) => setDueOn(e.target.value)}
+                  />
+                </Field>
 
-              <Button variant="primary" type="submit" disabled={schedule.isPending}>
-                {schedule.isPending ? "Scheduling…" : "Schedule inspection"}
-              </Button>
-            </form>
-          )}
+                <Button variant="primary" type="submit" disabled={schedule.isPending}>
+                  {schedule.isPending ? "Scheduling…" : "Schedule inspection"}
+                </Button>
+              </form>
+            );
+          }}
         </Load>
       </div>
 

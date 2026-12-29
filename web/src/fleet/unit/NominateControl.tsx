@@ -32,10 +32,12 @@ export function NominateControl({
     onSuccess: () => setUserId(""),
   });
 
+  const driver = drivers.find((d) => d.userId === userId);
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (userId === "") return;
-    nomination.submit(userId);
+    if (driver === undefined) return;
+    nomination.submit(driver.userId);
   }
 
   return (
@@ -43,12 +45,16 @@ export function NominateControl({
       <DriverSelect
         id={`nominate-${taskId}`}
         label={label}
-        value={userId}
+        value={driver?.userId ?? ""}
         onChange={setUserId}
         placeholder="Choose…"
         drivers={drivers}
       />
-      <Button variant="primary" type="submit" disabled={userId === "" || nomination.isPending}>
+      <Button
+        variant="primary"
+        type="submit"
+        disabled={driver === undefined || nomination.isPending}
+      >
         {nomination.isPending ? "Nominating…" : "Nominate"}
       </Button>
       {nomination.error !== null && (

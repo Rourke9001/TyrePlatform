@@ -6,6 +6,7 @@ import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
   endTrip,
   startTrip,
+  type Driver,
   type NewTrip,
   type Trip,
   type TripBlocker,
@@ -180,15 +181,21 @@ function NextTrip({ motive }: { motive: TripUnit }) {
 
 function StartTripFormFor({ unit }: { unit: Unit }) {
   const canAssign = useCan("ManageAssignments");
-  return canAssign ? <StartTripForm unit={unit} /> : null;
+  if (!canAssign) return null;
+  return (
+    <Load of={theDrivers()} beside quietWhileLoading>
+      {(drivers) => <StartTripForm unit={unit} drivers={drivers ?? []} />}
+    </Load>
+  );
 }
 
-function StartTripForm({ unit }: { unit: Unit }) {
+function StartTripForm({ unit, drivers }: { unit: Unit; drivers: Driver[] }) {
   const tenantKey = getDevTenantId() ?? "default";
   const [driverId, setDriverId] = useState("");
   const [pick, setPick] = useState("");
   const [added, setAdded] = useState<TripUnit[]>([]);
   const addedIds = added.map((trailer) => trailer.vehicleId);
+  const driver = drivers.find((d) => d.userId === driverId);
 
   const start = useFormMutation({
     mutate: (body: NewTrip) => startTrip(body),
@@ -201,8 +208,12 @@ function StartTripForm({ unit }: { unit: Unit }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (driverId === "") return;
-    start.submit({ motiveVehicleId: unit.id, driverUserId: driverId, addTrailers: addedIds });
+    if (driver === undefined) return;
+    start.submit({
+      motiveVehicleId: unit.id,
+      driverUserId: driver.userId,
+      addTrailers: addedIds,
+    });
   }
 
   // HTML forbids nested forms and NominateControl renders one, so Start sits
@@ -213,7 +224,7 @@ function StartTripForm({ unit }: { unit: Unit }) {
         <DriverPicker
           id="tripDriver"
           label="Driver"
-          value={driverId}
+          value={driver?.userId ?? ""}
           onChange={setDriverId}
           placeholder="Choose…"
         />
@@ -263,7 +274,7 @@ function StartTripForm({ unit }: { unit: Unit }) {
                 variant="primary"
                 type="submit"
                 form="trip-start"
-                disabled={driverId === "" || due === null || due.length > 0 || start.isPending}
+                disabled={driver === undefined || due === null || due.length > 0 || start.isPending}
               >
                 {start.isPending ? "Starting…" : "Start trip"}
               </Button>

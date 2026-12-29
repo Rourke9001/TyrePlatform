@@ -1,21 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useId, useRef, useState } from "react";
 
-import { fetchTyreCatalogue, type TyrePattern } from "../api/catalogue";
+import type { TyrePattern } from "../api/catalogue";
 import { getDevTenantId } from "../api/devTenant";
-import {
-  fetchRetreadJobs,
-  logRetreadReturn,
-  type RetreadJob,
-  type RetreadReturn,
-} from "../api/retreads";
+import { logRetreadReturn, type RetreadJob, type RetreadReturn } from "../api/retreads";
 import type { RefusalWording } from "../api/refusal";
+import { Load } from "../office/Load";
+import { theRetreads, theTyreCatalogue } from "../office/reads";
 import { useTenantDate } from "../time/tenantTime";
-import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { CannotBeUndone } from "../ui/CannotBeUndone";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { EmptyState } from "../ui/EmptyState";
 import { Field } from "../ui/Field";
 import { PageHeader } from "../ui/PageHeader";
 import { Select } from "../ui/Select";
@@ -25,7 +21,7 @@ import { useFocusInvalid } from "../ui/useFocusInvalid";
 import { Whole } from "../ui/Whole";
 import { priceMisshapen, priceShapeError, treadMisshapen, TREAD_SHAPE_ERROR } from "./figureShapes";
 import { RefusalAlert } from "./RefusalAlert";
-import { retreadJobsKey, tyreCatalogueKey, tyresKey } from "./unit/queryKeys";
+import { retreadJobsKey, tyresKey } from "./unit/queryKeys";
 import { useFormMutation } from "./useFormMutation";
 import "./fleet.css";
 
@@ -319,15 +315,6 @@ export function RetreadQueue() {
   const asDate = useTenantDate();
   const [closedCode, setClosedCode] = useState<string | null>(null);
 
-  const jobs = useQuery({ queryKey: retreadJobsKey(tenantKey), queryFn: fetchRetreadJobs });
-  const catalogue = useQuery({
-    queryKey: tyreCatalogueKey(tenantKey),
-    queryFn: fetchTyreCatalogue,
-  });
-  const patterns = catalogue.data
-    ? catalogue.data.patterns.filter((p) => p.appliesTo !== "NEW")
-    : null;
-
   return (
     <section aria-labelledby="retreads-heading" className="fleet-page tr-stack">
       <PageHeader
@@ -338,62 +325,55 @@ export function RetreadQueue() {
 
       {closedCode !== null && <p role="status">{`The return for ${closedCode} was logged.`}</p>}
 
-      {jobs.isPending && <p>Loading…</p>}
-
-      {catalogue.isError && catalogue.data === undefined && (
-        <Banner
-          tone="critical"
-          title="The tyre catalogue could not be loaded. Check your connection, then retry."
-          action={<Button onClick={() => void catalogue.refetch()}>Retry</Button>}
-        />
-      )}
-
-      {jobs.isError && (
-        <Banner
-          tone="critical"
-          title={<h2 className="fleet-banner-heading">Retreads didn&apos;t load</h2>}
-          action={<Button onClick={() => void jobs.refetch()}>Retry</Button>}
-        >
-          The server could not be reached. Check your connection, then retry.
-        </Banner>
-      )}
-
-      {jobs.isSuccess && jobs.data.length === 0 && (
-        <p className="fleet-note">No casings are out for retread.</p>
-      )}
-
-      {jobs.isSuccess && jobs.data.length > 0 && (
-        <Card padding="none">
-          <TableScroll label="Retreads table">
-            <table className="fleet-table">
-              <thead>
-                <tr>
-                  <th scope="col">Code</th>
-                  <th scope="col">Depot</th>
-                  <th scope="col">Sent on</th>
-                  <th scope="col" data-align="right">
-                    Days out
-                  </th>
-                  <th scope="col">Return</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jobs.data.map((job: RetreadJob) => (
-                  <RetreadReturnRow
-                    key={job.id}
-                    job={job}
-                    tenantKey={tenantKey}
-                    sentOnDisplay={asDate(job.sentAt)}
-                    patterns={patterns}
-                    onSuccess={() => setClosedCode(job.displayCode)}
-                    onStart={() => setClosedCode(null)}
+      <Load of={theTyreCatalogue()} beside>
+        {(catalogue) => {
+          const patterns = catalogue?.patterns.filter((p) => p.appliesTo !== "NEW") ?? null;
+          return (
+            <Load of={theRetreads()}>
+              {(jobs) =>
+                jobs.length === 0 ? (
+                  <EmptyState
+                    kind="nothing to do"
+                    title="No casings are out for retread."
+                    headingLevel={2}
                   />
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
-        </Card>
-      )}
+                ) : (
+                  <Card padding="none">
+                    <TableScroll label="Retreads table">
+                      <table className="fleet-table">
+                        <thead>
+                          <tr>
+                            <th scope="col">Code</th>
+                            <th scope="col">Depot</th>
+                            <th scope="col">Sent on</th>
+                            <th scope="col" data-align="right">
+                              Days out
+                            </th>
+                            <th scope="col">Return</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {jobs.map((job) => (
+                            <RetreadReturnRow
+                              key={job.id}
+                              job={job}
+                              tenantKey={tenantKey}
+                              sentOnDisplay={asDate(job.sentAt)}
+                              patterns={patterns}
+                              onSuccess={() => setClosedCode(job.displayCode)}
+                              onStart={() => setClosedCode(null)}
+                            />
+                          ))}
+                        </tbody>
+                      </table>
+                    </TableScroll>
+                  </Card>
+                )
+              }
+            </Load>
+          );
+        }}
+      </Load>
     </section>
   );
 }

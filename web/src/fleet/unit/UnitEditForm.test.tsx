@@ -442,15 +442,22 @@ describe("a truck that is read again under the form", () => {
     expect(server.sent(SAVE)).toEqual([{ registration: "" }]);
   });
 
-  it("the question names what the newest read holds", async () => {
+  it("the question names what the newest read held at the press, and stays as it is", async () => {
     const { user, box, save, readAgain } = renderOver();
     await user.clear(box("Registration"));
     readAgain(NEWER);
     await save();
     const question = screen.getByRole("dialog");
     expect(question).toHaveTextContent("RegistrationSBX777GP");
-    readAgain({ ...NEWER, registration: "SBX888GP" }, 3);
-    expect(question).toHaveTextContent("RegistrationSBX888GP");
+    const before = question.outerHTML;
+    readAgain({ ...NEWER, fleetNumber: "HORSE-9", registration: "SBX888GP" }, 3);
+    expect(question.outerHTML).toBe(before);
+
+    await user.click(within(question).getByRole("button", { name: "Go back" }));
+    await save();
+    expect(screen.getByRole("dialog", { name: "Remove details from HORSE-9?" })).toHaveTextContent(
+      "RegistrationSBX888GP",
+    );
   });
 });
 

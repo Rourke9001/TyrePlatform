@@ -1,85 +1,81 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 
-import { getDevTenantId } from "../api/devTenant";
-import { fetchOpenFitments, type FleetFitment } from "../api/units";
+import type { FleetFitment } from "../api/units";
+import { useCan } from "../auth/actorContext";
 import { formatCount } from "../format/numbers";
+import { Load } from "../office/Load";
+import { theFitments } from "../office/reads";
 import { useTenantDate } from "../time/tenantTime";
-import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
-import { PageHeader } from "../ui/PageHeader";
 import { TableScroll } from "../ui/DataTable";
-import { byNaturalCode } from "../format/naturalOrder";
-import { openFitmentsKey } from "./unit/queryKeys";
+import { EmptyState } from "../ui/EmptyState";
+import { TyreIcon } from "../ui/icons/Tyre";
+import { PageHeader } from "../ui/PageHeader";
 import "./fleet.css";
 
-function inFleetOrder(rows: FleetFitment[]): FleetFitment[] {
-  return [...rows].sort(
-    (a, b) => byNaturalCode(a.fleetNumber, b.fleetNumber) || a.sequence - b.sequence,
-  );
-}
-
 export function FitmentList() {
-  const asDate = useTenantDate();
-  const tenantKey = getDevTenantId() ?? "default";
-
-  const fitments = useQuery({ queryKey: openFitmentsKey(tenantKey), queryFn: fetchOpenFitments });
-
   return (
     <section aria-labelledby="fitments-heading" className="fleet-page tr-stack">
       <PageHeader title="Fitments" headingId="fitments-heading" />
-
-      {fitments.isPending && <p>Loading…</p>}
-
-      {fitments.isError && (
-        <Banner
-          tone="critical"
-          title={<h2 className="fleet-banner-heading">Fitments didn&apos;t load</h2>}
-          action={<Button onClick={() => void fitments.refetch()}>Retry</Button>}
-        >
-          The server could not be reached. Check your connection, then retry.
-        </Banner>
-      )}
-
-      {fitments.isSuccess && fitments.data.length === 0 && (
-        <p className="fleet-note">No positions are currently fitted.</p>
-      )}
-
-      {fitments.isSuccess && fitments.data.length > 0 && (
-        <Card padding="none">
-          <TableScroll label="Fitments table">
-            <table className="fleet-table">
-              <thead>
-                <tr>
-                  <th scope="col">Unit</th>
-                  <th scope="col">Position</th>
-                  <th scope="col">Tyre</th>
-                  <th scope="col">Fitted on</th>
-                  <th scope="col" data-align="right">
-                    Days fitted
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {inFleetOrder(fitments.data).map((f: FleetFitment) => (
-                  <tr key={f.fitmentId}>
-                    <th scope="row" data-mono="true">
-                      <Link to={`/fleet/units/${f.vehicleId}`}>{f.fleetNumber}</Link>
-                    </th>
-                    <td data-mono="true">{f.positionCode}</td>
-                    <td data-mono="true">{f.displayCode}</td>
-                    <td data-nowrap="true">{asDate(f.fittedAt)}</td>
-                    <td data-align="right" data-mono="true">
-                      {formatCount(f.daysFitted)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
-        </Card>
-      )}
+      <Load of={theFitments()}>
+        {(fitments) => (fitments.length === 0 ? <NoneFitted /> : <Fitments rows={fitments} />)}
+      </Load>
     </section>
+  );
+}
+
+function NoneFitted() {
+  const canFit = useCan("ManageAssets");
+  return (
+    <EmptyState
+      kind="nothing yet"
+      icon={TyreIcon}
+      title="No tyres fitted yet"
+      headingLevel={2}
+      action={canFit && <Button to="/fleet">Go to Units</Button>}
+    >
+      {canFit
+        ? "Fit a tyre on the page of its unit."
+        : "Ask someone who manages assets to fit the first one."}
+    </EmptyState>
+  );
+}
+
+function Fitments({ rows }: { rows: FleetFitment[] }) {
+  const asDate = useTenantDate();
+  return (
+    <Card padding="none">
+      <TableScroll label="Fitments table">
+        <table className="fleet-table">
+          <thead>
+            <tr>
+              <th scope="col">Unit</th>
+              <th scope="col">Position</th>
+              <th scope="col">Tyre</th>
+              <th scope="col">Fitted on</th>
+              <th scope="col" data-align="right">
+                Days fitted
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((f) => (
+              <tr key={f.fitmentId}>
+                <th scope="row" data-mono="true">
+                  <Link to={`/fleet/units/${f.vehicleId}`}>{f.fleetNumber}</Link>
+                </th>
+                <td data-mono="true">{f.positionCode}</td>
+                <td data-mono="true">{f.displayCode}</td>
+                <td data-nowrap="true">{asDate(f.fittedAt)}</td>
+                <td data-align="right" data-mono="true">
+                  {formatCount(f.daysFitted)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </Card>
   );
 }

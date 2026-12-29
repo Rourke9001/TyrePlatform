@@ -1,23 +1,19 @@
 import { Fragment } from "react";
-import { Link } from "react-router";
 
-import { ApiError } from "../../api/apiError";
 import { moneyText, useCurrency } from "../../api/money";
 import type { TyreHistoryRecord } from "../../api/tyres";
 import { inspectionMarkLabel } from "../../domain/vocabulary";
+import { Load } from "../../office/Load";
+import { thisTyre, tyresPlace } from "../../office/reads";
 import { useRecordTitle } from "../../shell/pageTitle";
 import { useTenantDate, useTenantInstant } from "../../time/tenantTime";
 import { Badge } from "../../ui/Badge";
-import { Banner } from "../../ui/Banner";
-import { Button } from "../../ui/Button";
 import { EmptyState } from "../../ui/EmptyState";
 import { TyreIcon } from "../../ui/icons/Tyre";
 import { PageHeader } from "../../ui/PageHeader";
-import { Skeleton } from "../../ui/Skeleton";
 import { Timeline } from "../../ui/Timeline";
 import { TreadText } from "../../ui/TreadText";
 import { useUnitLabels } from "../../units/units";
-import { useTyreHistory } from "./tyreHistory.data";
 import {
   historyItems,
   tyreSummary,
@@ -26,59 +22,12 @@ import {
 } from "./tyreHistory.view";
 import "../fleet.css";
 
-const BACK = { label: "Tyres", to: "/fleet/tyres" };
-
 export function TyreHistoryPage({ tyreId }: { tyreId: string }) {
-  const read = useTyreHistory(tyreId);
-  const gone =
-    read.error instanceof ApiError && (read.error.status === 404 || read.error.status === 400);
-  useRecordTitle(!gone && read.data !== undefined ? `Tyre ${read.data.tyre.displayCode}` : null);
-
-  if (read.isPending) {
-    return (
-      <section className="fleet-page tr-stack">
-        <PageHeader title="Tyre" back={BACK} />
-        <Skeleton lines={6} label="Loading the tyre's history…" />
-      </section>
-    );
-  }
-
-  if (gone) {
-    return (
-      <section className="fleet-page tr-stack">
-        <PageHeader title="Tyre" back={BACK} />
-        <EmptyState
-          kind="nothing yet"
-          icon={TyreIcon}
-          headingLevel={2}
-          title="No such tyre in this fleet."
-          action={<Link to="/fleet/tyres">Back to tyres</Link>}
-        />
-      </section>
-    );
-  }
-
-  if (read.data === undefined) {
-    return (
-      <section className="fleet-page tr-stack">
-        <PageHeader title="Tyre" back={BACK} />
-        <Banner
-          tone="critical"
-          title="The tyre's history did not load."
-          action={
-            <Button variant="primary" onClick={() => void read.refetch()}>
-              Retry
-            </Button>
-          }
-        />
-      </section>
-    );
-  }
-
-  return <HistoryView record={read.data} />;
+  return <Load of={thisTyre(tyreId)}>{(record) => <HistoryView record={record} />}</Load>;
 }
 
 function HistoryView({ record }: { record: TyreHistoryRecord }) {
+  useRecordTitle(`Tyre ${record.tyre.displayCode}`);
   const currency = useCurrency();
   const f: HistoryFormat = {
     day: useTenantDate(),
@@ -93,7 +42,7 @@ function HistoryView({ record }: { record: TyreHistoryRecord }) {
         title={<span data-mono="true">{record.tyre.displayCode}</span>}
         headingId="tyre-history-heading"
         description={tyreSummary(record.tyre)}
-        back={BACK}
+        back={tyresPlace}
       />
       {items.length === 0 ? (
         <EmptyState

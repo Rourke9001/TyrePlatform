@@ -103,6 +103,26 @@ export function ExceptionNoteDialog({
       onConfirm={send}
       onClose={onClose}
       returnTo={returnTo}
+      field={
+        <Field
+          label="What was done"
+          optional={!noteRequired}
+          error={missing ? "Say what was done." : undefined}
+        >
+          <TextArea
+            ref={field}
+            name="note"
+            autoComplete="off"
+            readOnly={busy}
+            value={note}
+            maxLength={MAX_NOTE_LENGTH}
+            onChange={(e) => {
+              setNote(e.target.value);
+              setMissing(false);
+            }}
+          />
+        </Field>
+      }
     >
       <p>
         <Problem exception={exception} />
@@ -110,24 +130,6 @@ export function ExceptionNoteDialog({
       <p>
         <CannotBeUndone />
       </p>
-      <Field
-        label="What was done"
-        optional={!noteRequired}
-        error={missing ? "Say what was done." : undefined}
-      >
-        <TextArea
-          ref={field}
-          name="note"
-          autoComplete="off"
-          readOnly={busy}
-          value={note}
-          maxLength={MAX_NOTE_LENGTH}
-          onChange={(e) => {
-            setNote(e.target.value);
-            setMissing(false);
-          }}
-        />
-      </Field>
     </ConfirmDialog>
   );
 }

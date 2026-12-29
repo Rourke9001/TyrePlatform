@@ -1,12 +1,11 @@
-import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TyreCatalogue } from "../api/catalogue";
-import { ActorContext } from "../auth/actorContext";
-import { me, requestedUrl, respond, signedInAs, testQueryClient } from "../test/fixtures";
-import { withoutSignal } from "../test/withoutSignal";
+import { me, renderWithActor, requestedUrl, respond, testQueryClient } from "../test/fixtures";
+import { officeQueryClient } from "../api/queryClient";
+import { offTheNetwork, withoutSignal } from "../test/withoutSignal";
 import { ReceiveTyre } from "./ReceiveTyre";
 
 const CATALOGUE: TyreCatalogue = {
@@ -95,20 +94,14 @@ function minted(...codes: string[]): Reply {
     respond(201, { tyres: codes.map((code, i) => ({ id: `t${i}`, displayCode: code })) });
 }
 
-function renderScreen(policy = "FREE", depots: string[] = []) {
+function renderScreen(policy = "FREE", depots: string[] = [], client = testQueryClient()) {
   const actor = me({
     displayName: "Controller",
     capabilities: ["ManageAssets"],
     displayCodePolicy: policy,
     depots,
   });
-  return render(
-    <ActorContext.Provider value={signedInAs(actor)}>
-      <QueryClientProvider client={testQueryClient()}>
-        <ReceiveTyre />
-      </QueryClientProvider>
-    </ActorContext.Provider>,
-  );
+  return renderWithActor(<ReceiveTyre />, { actor, withRouter: true, client });
 }
 
 async function chooseEntries({ size = "s2", pattern = "p1", tread = "25.0" } = {}) {
@@ -191,7 +184,7 @@ describe("receiving tyres into the fleet", () => {
 
     await withoutSignal(async () => {
       await submit();
-      expect(await screen.findByRole("alert")).toHaveTextContent(/could not be received/i);
+      expect(await screen.findByText(/could not be received/i)).toBeInTheDocument();
     });
 
     await userEvent.type(screen.getByLabelText(/new tread/i), "0");
@@ -471,12 +464,11 @@ describe("receiving tyres into the fleet", () => {
     await userEvent.type(screen.getByLabelText(/display code/i), "TYRE1");
     await chooseEntries();
 
+    expect(await screen.findByText("We could not check the list price.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     expect(
-      await screen.findByText(
-        "The price list could not be read. Retry, or type the invoice price.",
-      ),
+      screen.getByText("Type the invoice price to receive these tyres without the list price."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^retry$/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^receive$/i })).toBeDisabled();
     await forceSubmit(container);
     expect(receivedBodies()).toHaveLength(0);
@@ -573,6 +565,156 @@ describe("receiving tyres into the fleet", () => {
     await waitFor(() => expect(screen.getByLabelText(/unit price/i)).toHaveValue("4500.00"));
     expect(estimateUrls()).toHaveLength(2);
   });
+
+  it("holds Receive back on an old price while it is read again", async () => {
+    mockApi({ estimates: [listed("4319.91"), null] });
+    const client = testQueryClient();
+    renderScreen("FREE", [], client);
+    await chooseEntries();
+    await waitFor(() => expect(screen.getByLabelText(/unit price/i)).toHaveValue("4319.91"));
+    expect(screen.getByRole("button", { name: /^receive$/i })).toBeEnabled();
+    act(() => void client.refetchQueries({ queryKey: ["price-estimate"] }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^receive$/i })).toBeDisabled());
+    expect(screen.getByLabelText(/unit price/i)).toHaveValue("4319.91");
+  });
+
+  it("takes an old price away when it was refused and cannot be read again", async () => {
+    mockApi({
+      estimates: [listed("4319.91"), () => respond(500, { code: "internal", message: "no" })],
+      receives: [() => respond(422, { code: "TY011", message: "the estimate is 4500.00" })],
+    });
+    renderScreen("FREE");
+    await userEvent.type(screen.getByLabelText(/display code/i), "TYRE1");
+    await chooseEntries();
+    await waitFor(() => expect(screen.getByLabelText(/unit price/i)).toHaveValue("4319.91"));
+    await submit();
+
+    expect(await screen.findByText("We could not check the list price.")).toBeInTheDocument();
+    expect(screen.getByLabelText(/unit price/i)).toHaveValue("");
+    expect(screen.getByRole("button", { name: /^receive$/i })).toBeDisabled();
+  });
+
+  it("never takes an old price for today's while there is no signal to ask for it", async () => {
+    mockApi({ estimates: [listed("4319.91")], receives: [minted("TYRE1")] });
+    const { container } = renderScreen("FREE", [], officeQueryClient());
+    await userEvent.type(screen.getByLabelText(/display code/i), "TYRE1");
+    await chooseEntries();
+    await waitFor(() => expect(screen.getByLabelText(/unit price/i)).toHaveValue("4319.91"));
+    await offTheNetwork(async () => {
+      await userEvent.selectOptions(screen.getByLabelText(/^size$/i), "s10");
+      await userEvent.selectOptions(screen.getByLabelText(/^size$/i), "s2");
+      await new Promise((r) => setTimeout(r, 50));
+      expect(screen.getByRole("button", { name: /^receive$/i })).toBeDisabled();
+      await forceSubmit(container);
+    });
+    expect(receivedBodies()).toHaveLength(0);
+  });
+
+  it("keeps the focus on the pattern while its price is read, and says so at the price", async () => {
+    mockApi({ estimates: [null] });
+    renderScreen("FREE");
+    await userEvent.selectOptions(await screen.findByLabelText(/^size$/i), "s2");
+    expect(screen.queryByText("Loading the list price…")).toBeNull();
+    const pattern = screen.getByLabelText(/^pattern$/i);
+    pattern.focus();
+    fireEvent.change(pattern, { target: { value: "p1" } });
+    const loading = await screen.findByText("Loading the list price…");
+    expect(loading.parentElement).toContainElement(screen.getByLabelText(/unit price/i));
+    expect(screen.getByLabelText(/^pattern$/i)).toBe(pattern);
+    expect(pattern).toHaveFocus();
+    expect(pattern).toHaveValue("p1");
+  });
+
+  it("keeps everything typed and chosen through a refresh that fails, with one notice", async () => {
+    mockApi({
+      depots: () => respond(200, [{ id: "d1", name: "Johannesburg", type: "DEPOT" }]),
+    });
+    const client = testQueryClient();
+    renderScreen("FREE", [], client);
+    await userEvent.type(screen.getByLabelText(/display code/i), "TYRE1");
+    await chooseEntries();
+    await userEvent.selectOptions(await screen.findByLabelText(/^depot$/i), "d1");
+    await userEvent.type(screen.getByLabelText(/unit price/i), "4500.00");
+
+    const down = () => respond(500, { code: "internal", message: "no" });
+    mockApi({ catalogue: down, depots: down });
+    await act(() => client.refetchQueries());
+    expect(
+      await screen.findByText("We could not check the tyre catalogue and the depots."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    for (const [label, value] of [
+      [/display code/i, "TYRE1"],
+      [/^size$/i, "s2"],
+      [/^pattern$/i, "p1"],
+      [/new tread/i, "25.0"],
+      [/^depot$/i, "d1"],
+      [/unit price/i, "4500.00"],
+    ] as const) {
+      expect(screen.getByLabelText(label)).toHaveValue(value);
+    }
+    expect(screen.getByRole("button", { name: /^receive$/i })).toBeEnabled();
+  });
+
+  it("keeps a brand that has left the catalogue since it was chosen, and sends it for the server to refuse", async () => {
+    const client = testQueryClient();
+    mockApi({ receives: [minted("TYRE1")] });
+    renderScreen("FREE", [], client);
+    await userEvent.type(await screen.findByLabelText(/display code/i), "TYRE1");
+    await chooseEntries();
+    await userEvent.selectOptions(screen.getByLabelText(/^pattern$/i), "p2");
+    await userEvent.selectOptions(screen.getByLabelText(/^brand$/i), "b2");
+    const brands = CATALOGUE.brands.filter((b) => b.id !== "b2");
+    const refused = "that brand is not in this fleet's active catalogue; choose another";
+    mockApi({
+      catalogue: () => respond(200, { ...CATALOGUE, brands }),
+      receives: [() => respond(422, { code: "TY011", message: refused })],
+    });
+    await act(() => client.refetchQueries({ queryKey: ["tyre-catalogue"] }));
+    const brand = screen.getByLabelText(/^brand$/i);
+    const name = CATALOGUE.brands.find((b) => b.id === "b2")!.name;
+    await waitFor(() => expect(brand).toHaveDisplayValue(`${name} (no longer listed)`));
+    await submit();
+    expect(await screen.findByText(refused)).toBeVisible();
+    expect(receivedBodies()).toMatchObject([{ sizeId: "s2", patternId: "p2", brandId: "b2" }]);
+  });
+
+  it.each([
+    { filled: "chosen", own: [] },
+    { filled: "filled in by itself", own: ["d1"] },
+  ])(
+    "keeps the only depot, $filled, when it closes, and receives into none only when the box is emptied",
+    async ({ own }) => {
+      const client = testQueryClient();
+      const catalogue = () => respond(200, CATALOGUE);
+      mockApi({
+        catalogue,
+        depots: () => respond(200, [{ id: "d1", name: "Isando", type: "STORE" }]),
+      });
+      renderScreen("FREE", own, client);
+      await userEvent.type(await screen.findByLabelText(/display code/i), "TYRE1");
+      await chooseEntries();
+      const depot = await screen.findByLabelText(/^depot$/i);
+      if (own.length === 0) await userEvent.selectOptions(depot, "d1");
+      const refused = "no such active depot or store in this fleet";
+      mockApi({
+        catalogue,
+        depots: () => respond(200, []),
+        receives: [() => respond(422, { code: "TY011", message: refused }), minted("TYRE1")],
+      });
+      await act(() => client.invalidateQueries());
+      await waitFor(() => expect(depot).toHaveDisplayValue("Isando (no longer listed)"));
+      await submit();
+      expect(await screen.findByText(refused)).toBeVisible();
+
+      await userEvent.selectOptions(depot, "");
+      expect(depot).toHaveFocus();
+      await submit();
+      expect(await screen.findByText("1 tyre received.")).toBeVisible();
+      expect(receivedBodies()[0]).toMatchObject({ depotId: "d1" });
+      expect(receivedBodies()[1]).not.toHaveProperty("depotId");
+    },
+  );
 
   it("purchase and received dates are sent when given, and left out when blank", async () => {
     mockApi({ receives: [minted("TYRE1"), minted("TYRE2")] });
@@ -735,7 +877,8 @@ describe("receiving tyres into the fleet", () => {
     mockApi({ catalogue: () => respond(500, { code: "internal", message: "internal error" }) });
     const { container } = renderScreen("GENERATED");
 
-    expect(await screen.findByText(/tyre catalogue could not be loaded/i)).toBeInTheDocument();
+    const sentence = await screen.findByText("We could not load the tyre catalogue.");
+    expect(sentence.closest("form")).toBe(container.querySelector("form"));
     expect(screen.getByRole("button", { name: /^receive$/i })).toBeDisabled();
     await forceSubmit(container);
     expect(receivedBodies()).toHaveLength(0);
@@ -831,12 +974,9 @@ describe("receiving tyres into the fleet", () => {
       const { container } = renderScreen("GENERATED");
       await chooseEntries();
 
-      expect(
-        await screen.findByText(
-          "The depots could not be loaded. Check your connection, then retry.",
-        ),
-      ).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      const sentence = await screen.findByText("We could not load the depots.");
+      expect(sentence.closest("form")).toBe(container.querySelector("form"));
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /^receive$/i })).toBeDisabled();
       await forceSubmit(container);
       expect(receivedBodies()).toHaveLength(0);

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
@@ -61,10 +61,10 @@ function postIndex(): number {
     );
 }
 
-function renderForm() {
+function renderForm(client = testQueryClient()) {
   return render(
     <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet", "ManageAssignments"] })}>
-      <QueryClientProvider client={testQueryClient()}>
+      <QueryClientProvider client={client}>
         <PageReads>
           <ScheduleInspectionForm unit={UNIT} />
         </PageReads>
@@ -155,6 +155,28 @@ describe("scheduling an inspection", () => {
     expect(status).toHaveTextContent("Inspection scheduled for Sandbox Driver, due 05 Sept 2026.");
     expect(screen.getByLabelText(/^driver$/i)).toHaveValue("");
     expect(screen.getByLabelText(/^due$/i)).toHaveValue("");
+  });
+
+  it("keeps a chosen driver who has left the list, and sends them for the server to refuse", async () => {
+    let drivers = DRIVERS;
+    stub({
+      drivers: () => respond(200, drivers),
+      post: () => respond(422, { code: "TY018", message: "Sandbox Driver is no longer active" }),
+    });
+    const client = testQueryClient();
+    renderForm(client);
+    await screen.findByRole("option", { name: "Sandbox Driver" });
+    await userEvent.selectOptions(screen.getByLabelText(/^driver$/i), "d1");
+    drivers = [];
+    await act(() => client.invalidateQueries());
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^driver$/i)).toHaveDisplayValue(
+        "Sandbox Driver (no longer listed)",
+      ),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Schedule inspection" }));
+    expect(await screen.findByText("Sandbox Driver is no longer active")).toBeVisible();
+    expect(sentBody(postIndex())).toStrictEqual({ nomineeUserId: "d1" });
   });
 
   it("never prefills the due date", async () => {

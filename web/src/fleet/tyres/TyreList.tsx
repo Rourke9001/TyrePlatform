@@ -1,14 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link } from "react-router";
 
 import { getDevTenantId } from "../../api/devTenant";
 import { type Money, moneyText, useCurrency } from "../../api/money";
 import {
-  fetchTyreRegister,
   isDisposed,
   type Destination,
   type Tyre,
+  type TyreRegister,
   type TyreRegisterFilters,
 } from "../../api/tyres";
 import { useCan } from "../../auth/actorContext";
@@ -19,19 +18,21 @@ import {
   tyreStateLabel,
 } from "../../domain/vocabulary";
 import { formatCount } from "../../format/numbers";
+import { Load } from "../../office/Load";
+import { theTyres } from "../../office/reads";
 import { useTenantDate } from "../../time/tenantTime";
-import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Checkbox } from "../../ui/Checkbox";
+import { EmptyState } from "../../ui/EmptyState";
 import { Field } from "../../ui/Field";
 import { PlusIcon } from "../../ui/icons/Plus";
 import { RefreshIcon } from "../../ui/icons/Refresh";
+import { TyreIcon } from "../../ui/icons/Tyre";
 import { PageHeader } from "../../ui/PageHeader";
 import { TextInput } from "../../ui/TextInput";
 import { TableScroll } from "../../ui/DataTable";
 import { byNaturalCode } from "../../format/naturalOrder";
-import { tyresKey } from "../unit/queryKeys";
 import { CostForm } from "./CostForm";
 import { DispatchForm } from "./DispatchForm";
 import { DisposeForm } from "./DisposeForm";
@@ -107,7 +108,6 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
         <div className="tyres-row-actions">
           <TransferForm
             tyre={t}
-            tenantKey={tenantKey}
             onSuccess={(depotName) => onActed({ kind: "transfer", code: t.displayCode, depotName })}
           />
           <DisposeForm
@@ -127,7 +127,6 @@ function rowActions(t: Tyre, tenantKey: string, onActed: (acted: ActedOn) => voi
           />
           <DispatchForm
             tyre={t}
-            tenantKey={tenantKey}
             onSuccess={(destination) =>
               onActed({ kind: "dispatch", code: t.displayCode, destination })
             }
@@ -162,8 +161,6 @@ function locationText(t: Tyre): string {
 }
 
 export function TyreList() {
-  const tenantKey = getDevTenantId() ?? "default";
-  const currency = useCurrency();
   const canLogRetread = useCan("LogRetread");
   const asOf = useTenantDate();
 
@@ -176,10 +173,13 @@ export function TyreList() {
 
   const filters: TyreRegisterFilters = lookup ?? { awaitingCost, onlyCodesToMark };
 
-  const tyres = useQuery({
-    queryKey: [...tyresKey(tenantKey), filters],
-    queryFn: () => fetchTyreRegister(filters),
-  });
+  const tyres = theTyres(filters);
+  const hiding =
+    lookup === null
+      ? [awaitingCost && "Awaiting cost only", onlyCodesToMark && "Codes to mark"].filter(
+          (name) => name !== false,
+        )
+      : [`Code ${lookup.code} on ${asOf(lookup.codeAsOfDate)}`];
 
   function submitLookup(e: FormEvent) {
     e.preventDefault();
@@ -195,16 +195,10 @@ export function TyreList() {
     setActed(null);
   }
 
-  const rows = tyres.isSuccess
-    ? [...tyres.data.tyres].sort((a, b) => byNaturalCode(a.displayCode, b.displayCode))
-    : [];
-  const moneyVisible = tyres.data?.moneyVisible ?? false;
-
-  function sharesPendingReceipt(t: Tyre): boolean {
-    return (
-      t.receiptId !== null &&
-      rows.some((o) => o.id !== t.id && o.codePending && o.receiptId === t.receiptId)
-    );
+  function clearFilters() {
+    clearLookup();
+    setAwaitingCost(false);
+    setOnlyCodesToMark(false);
   }
 
   return (
@@ -261,9 +255,12 @@ export function TyreList() {
           />
           <Checkbox
             label={
-              tyres.isSuccess
-                ? `Codes to mark (${formatCount(tyres.data.codesToMark)})`
-                : "Codes to mark"
+              <>
+                Codes to mark
+                <Load of={tyres} beside>
+                  {(register) => register && ` (${formatCount(register.codesToMark)})`}
+                </Load>
+              </>
             }
             checked={onlyCodesToMark}
             onChange={(e) => {
@@ -274,131 +271,164 @@ export function TyreList() {
         </div>
       )}
 
-      {lookup && tyres.isSuccess && rows.length > 1 && (
-        <p className="tyres-lookup-note">{multiMatchNote(rows.length, lookup.code)}</p>
+      {lookup && (
+        <Load of={tyres} beside>
+          {(register) =>
+            register !== null &&
+            register.tyres.length > 1 && (
+              <p className="tyres-lookup-note">
+                {multiMatchNote(register.tyres.length, lookup.code)}
+              </p>
+            )
+          }
+        </Load>
       )}
 
       {acted !== null && <p role="status">{actedMessage(acted)}</p>}
 
-      {tyres.isPending && <p>Loading…</p>}
-
-      {tyres.isError && (
-        <Banner
-          tone="critical"
-          title={<h2 className="fleet-banner-heading">Tyres didn&apos;t load</h2>}
-          action={<Button onClick={() => void tyres.refetch()}>Retry</Button>}
-        >
-          The server could not be reached. Check your connection, then retry.
-        </Banner>
-      )}
-
-      {tyres.isSuccess && rows.length === 0 && <p className="fleet-note">No tyres match.</p>}
-
-      {tyres.isSuccess && rows.length > 0 && (
-        <Card padding="none">
-          <TableScroll label="Tyres table">
-            <table className="fleet-table">
-              <thead>
-                <tr>
-                  <th scope="col">Code</th>
-                  <th scope="col">Sidewall code</th>
-                  <th scope="col">Size</th>
-                  <th scope="col">Brand</th>
-                  <th scope="col">Pattern</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Location</th>
-                  <th scope="col">Retreads</th>
-                  <th scope="col">Received</th>
-                  <th scope="col">Awaiting cost</th>
-                  <th scope="col">Set cost</th>
-                  {moneyVisible && <th scope="col">Purchase price</th>}
-                  {moneyVisible && <th scope="col">Cost per mm</th>}
-                  {moneyVisible && <th scope="col">Casing value</th>}
-                  <th scope="col">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((t) => (
-                  <tr key={t.id}>
-                    <th scope="row" data-mono="true">
-                      <Link to={`/fleet/tyres/${t.id}/history`}>{t.displayCode}</Link>
-                    </th>
-                    <td>
-                      {t.codePending ? (
-                        <>
-                          <p className="fleet-hint">Code not yet on the sidewall</p>
-                          <MarkCodeForm
-                            tyre={t}
-                            tenantKey={tenantKey}
-                            wholeReceipt={sharesPendingReceipt(t)}
-                            onMarked={(marked) =>
-                              setActed({
-                                kind: "mark",
-                                codes: marked
-                                  .map((m) => m.displayCode)
-                                  .sort((a, b) => byNaturalCode(a, b)),
-                              })
-                            }
-                          />
-                        </>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td data-mono="true">{t.sizeName ?? "—"}</td>
-                    <td>{t.brandName ?? "—"}</td>
-                    <td>{t.patternName ?? "—"}</td>
-                    <td>{tyreStateLabel(t.state)}</td>
-                    <td>{locationText(t)}</td>
-                    <td data-align="right" data-mono="true">
-                      {formatCount(t.retreadCount)}
-                    </td>
-                    <td data-nowrap="true">
-                      {t.receivedDate ? asOf(t.receivedDate) : "Not received"}
-                    </td>
-                    <td>{t.awaitingCost ? "Yes" : "No"}</td>
-                    <td>
-                      {t.awaitingCost && t.receiptId !== null ? (
-                        <Link to="/fleet/tyres/receipts">Price it on its receipt</Link>
-                      ) : t.awaitingCost ? (
-                        <CostForm
-                          tyre={t}
-                          tenantKey={tenantKey}
-                          onSuccess={() => setActed({ kind: "cost", code: t.displayCode })}
-                        />
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    {moneyVisible && (
-                      <MoneyCell
-                        value={t.purchasePrice}
-                        basis={costSourceLabel(t.costSource ?? "UNKNOWN")}
-                        currency={currency}
-                      />
-                    )}
-                    {moneyVisible && (
-                      <MoneyCell
-                        value={t.randPerMm}
-                        basis={rateBasisLabel(t.rateBasis ?? "UNKNOWN")}
-                        currency={currency}
-                      />
-                    )}
-                    {moneyVisible && (
-                      <MoneyCell
-                        value={t.casingValue}
-                        basis={casingBasisLabel(t.casingBasis ?? "UNVALUED")}
-                        currency={currency}
-                      />
-                    )}
-                    <td>{rowActions(t, tenantKey, setActed)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
-        </Card>
-      )}
+      <Load of={tyres}>
+        {(register) =>
+          register.tyres.length > 0 ? (
+            <Register {...register} onActed={setActed} />
+          ) : hiding.length > 0 ? (
+            <EmptyState
+              kind="nothing matches"
+              hiding={hiding}
+              onClear={clearFilters}
+              headingLevel={2}
+            />
+          ) : (
+            <EmptyState
+              kind="nothing yet"
+              icon={TyreIcon}
+              title="No tyres yet"
+              headingLevel={2}
+              action={<Button to="/fleet/tyres/new">Receive tyres</Button>}
+            />
+          )
+        }
+      </Load>
     </section>
+  );
+}
+
+function Register({
+  tyres,
+  moneyVisible,
+  onActed,
+}: TyreRegister & { onActed: (acted: ActedOn) => void }) {
+  const tenantKey = getDevTenantId() ?? "default";
+  const currency = useCurrency();
+  const asOf = useTenantDate();
+
+  function sharesPendingReceipt(t: Tyre): boolean {
+    return (
+      t.receiptId !== null &&
+      tyres.some((o) => o.id !== t.id && o.codePending && o.receiptId === t.receiptId)
+    );
+  }
+
+  return (
+    <Card padding="none">
+      <TableScroll label="Tyres table">
+        <table className="fleet-table">
+          <thead>
+            <tr>
+              <th scope="col">Code</th>
+              <th scope="col">Sidewall code</th>
+              <th scope="col">Size</th>
+              <th scope="col">Brand</th>
+              <th scope="col">Pattern</th>
+              <th scope="col">State</th>
+              <th scope="col">Location</th>
+              <th scope="col">Retreads</th>
+              <th scope="col">Received</th>
+              <th scope="col">Awaiting cost</th>
+              <th scope="col">Set cost</th>
+              {moneyVisible && <th scope="col">Purchase price</th>}
+              {moneyVisible && <th scope="col">Cost per mm</th>}
+              {moneyVisible && <th scope="col">Casing value</th>}
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tyres.map((t) => (
+              <tr key={t.id}>
+                <th scope="row" data-mono="true">
+                  <Link to={`/fleet/tyres/${t.id}/history`}>{t.displayCode}</Link>
+                </th>
+                <td>
+                  {t.codePending ? (
+                    <>
+                      <p className="fleet-hint">Code not yet on the sidewall</p>
+                      <MarkCodeForm
+                        tyre={t}
+                        tenantKey={tenantKey}
+                        wholeReceipt={sharesPendingReceipt(t)}
+                        onMarked={(marked) =>
+                          onActed({
+                            kind: "mark",
+                            codes: marked
+                              .map((m) => m.displayCode)
+                              .sort((a, b) => byNaturalCode(a, b)),
+                          })
+                        }
+                      />
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td data-mono="true">{t.sizeName ?? "—"}</td>
+                <td>{t.brandName ?? "—"}</td>
+                <td>{t.patternName ?? "—"}</td>
+                <td>{tyreStateLabel(t.state)}</td>
+                <td>{locationText(t)}</td>
+                <td data-align="right" data-mono="true">
+                  {formatCount(t.retreadCount)}
+                </td>
+                <td data-nowrap="true">{t.receivedDate ? asOf(t.receivedDate) : "Not received"}</td>
+                <td>{t.awaitingCost ? "Yes" : "No"}</td>
+                <td>
+                  {t.awaitingCost && t.receiptId !== null ? (
+                    <Link to="/fleet/tyres/receipts">Price it on its receipt</Link>
+                  ) : t.awaitingCost ? (
+                    <CostForm
+                      tyre={t}
+                      tenantKey={tenantKey}
+                      onSuccess={() => onActed({ kind: "cost", code: t.displayCode })}
+                    />
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                {moneyVisible && (
+                  <MoneyCell
+                    value={t.purchasePrice}
+                    basis={costSourceLabel(t.costSource ?? "UNKNOWN")}
+                    currency={currency}
+                  />
+                )}
+                {moneyVisible && (
+                  <MoneyCell
+                    value={t.randPerMm}
+                    basis={rateBasisLabel(t.rateBasis ?? "UNKNOWN")}
+                    currency={currency}
+                  />
+                )}
+                {moneyVisible && (
+                  <MoneyCell
+                    value={t.casingValue}
+                    basis={casingBasisLabel(t.casingBasis ?? "UNVALUED")}
+                    currency={currency}
+                  />
+                )}
+                <td>{rowActions(t, tenantKey, onActed)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroll>
+    </Card>
   );
 }

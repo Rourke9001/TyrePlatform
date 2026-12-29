@@ -1,5 +1,5 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -420,6 +420,38 @@ describe("the trip panel", () => {
       expect(await screen.findByRole("option", { name: choice })).toBeInTheDocument();
       expect(screen.queryByRole("alert")).toBeNull();
     });
+  });
+
+  it("lets go of a driver who has left the list, for the trip and for a due inspection", async () => {
+    const server = serve(OFF_TRIP, {
+      [DUE]: [ok([]), ok([dueInspection(LINK_6, "2026-09-04T22:30:00Z")])],
+      [START]: ok(TRIP),
+    });
+    const client = renderPanel();
+    await screen.findByRole("option", { name: "Melusi" });
+    const driver = screen.getByLabelText("Driver");
+    await userEvent.selectOptions(driver, "d1");
+    const start = screen.getByRole("button", { name: "Start trip" });
+    await waitFor(() => expect(start).toBeEnabled());
+
+    const withoutMelusi = DRIVERS.filter(({ userId }) => userId !== "d1");
+    server.now("GET /api/drivers", ok(withoutMelusi));
+    await act(() => client.invalidateQueries({ queryKey: driversKey(TENANT) }));
+    await waitFor(() => expect(driver).toHaveValue(""));
+    expect(start).toBeDisabled();
+    fireEvent.submit(driver.closest("form")!);
+    expect(server.sent(START)).toEqual([]);
+
+    server.now("GET /api/drivers", ok(DRIVERS));
+    await act(() => client.invalidateQueries());
+    const nominee = await screen.findByLabelText("Driver for LINK-6");
+    await userEvent.selectOptions(nominee, "d1");
+    const nominate = screen.getByRole("button", { name: "Nominate" });
+    expect(nominate).toBeEnabled();
+    server.now("GET /api/drivers", ok(withoutMelusi));
+    await act(() => client.invalidateQueries({ queryKey: driversKey(TENANT) }));
+    await waitFor(() => expect(nominee).toHaveValue(""));
+    expect(nominate).toBeDisabled();
   });
 
   it("starts a trip on the answer it has when the due inspections cannot be checked again", async () => {

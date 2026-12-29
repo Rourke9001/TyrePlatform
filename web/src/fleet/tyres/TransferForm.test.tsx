@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { TransferForm } from "./TransferForm";
+import { getDevTenantId } from "../../api/devTenant";
 import type { Tyre } from "../../api/tyres";
 import { deferred } from "../../test/deferred";
 import {
@@ -28,6 +29,7 @@ const DEPOTS = [
   { id: "b1", name: "Roadside", type: "BREAKDOWN_SUPPLIER" },
 ];
 
+const TENANT = getDevTenantId() ?? "default";
 const TRANSFER_URL = "/api/tyres/t1/transfer";
 
 function stub(
@@ -49,7 +51,7 @@ function calls(url: string): number[] {
 }
 
 function renderForm(t: Tyre = tyre(), onSuccess?: (depotName: string) => void) {
-  return renderWithActor(<TransferForm tyre={t} tenantKey="tenant-a" onSuccess={onSuccess} />);
+  return renderWithActor(<TransferForm tyre={t} onSuccess={onSuccess} />);
 }
 
 async function open(user: ReturnType<typeof userEvent.setup>) {
@@ -147,8 +149,8 @@ describe("transferring a tyre in stock", () => {
     const user = userEvent.setup();
     renderWithActor(
       <>
-        <TransferForm tyre={tyre()} tenantKey="tenant-a" />
-        <TransferForm tyre={tyre({ id: "t2", displayCode: "POS2" })} tenantKey="tenant-a" />
+        <TransferForm tyre={tyre()} />
+        <TransferForm tyre={tyre({ id: "t2", displayCode: "POS2" })} />
       </>,
     );
     const [toggleA, toggleB] = screen.getAllByRole("button", { name: "Transfer" });
@@ -257,9 +259,9 @@ describe("transferring a tyre in stock", () => {
       Promise.resolve(respond(422, { code: "TY014", message: "this tyre is already at Durban" })),
     );
     const client = testQueryClient();
-    client.setQueryData(tyresKey("tenant-a"), { tyres: [], codesToMark: 0 });
+    client.setQueryData(tyresKey(TENANT), { tyres: [], codesToMark: 0 });
     const user = userEvent.setup();
-    renderWithActor(<TransferForm tyre={tyre()} tenantKey="tenant-a" />, { client });
+    renderWithActor(<TransferForm tyre={tyre()} />, { client });
 
     const picker = await open(user);
     await offered(picker);
@@ -267,7 +269,7 @@ describe("transferring a tyre in stock", () => {
     await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
     await screen.findByRole("alert");
 
-    expect(client.getQueryState(tyresKey("tenant-a"))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(tyresKey(TENANT))?.isInvalidated).toBe(true);
   });
 
   it("reads the depots again when the chosen one is refused", async () => {
@@ -337,9 +339,9 @@ describe("transferring a tyre in stock", () => {
   ])("leaves the register alone after %s", async (_name, status, body) => {
     stub(DEPOTS, () => Promise.resolve(respond(status, body)));
     const client = testQueryClient();
-    client.setQueryData(tyresKey("tenant-a"), { tyres: [], codesToMark: 0 });
+    client.setQueryData(tyresKey(TENANT), { tyres: [], codesToMark: 0 });
     const user = userEvent.setup();
-    renderWithActor(<TransferForm tyre={tyre()} tenantKey="tenant-a" />, { client });
+    renderWithActor(<TransferForm tyre={tyre()} />, { client });
 
     const picker = await open(user);
     await offered(picker);
@@ -347,7 +349,7 @@ describe("transferring a tyre in stock", () => {
     await user.click(screen.getByRole("button", { name: "Transfer tyre" }));
     await screen.findByRole("alert");
 
-    expect(client.getQueryState(tyresKey("tenant-a"))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(tyresKey(TENANT))?.isInvalidated).toBe(false);
   });
 
   it("shows the server's refusal in its words, and the general sentence for an unknown one", async () => {
@@ -413,7 +415,7 @@ describe("transferring a tyre in stock", () => {
     stub();
     const client = testQueryClient();
     const user = userEvent.setup();
-    renderWithActor(<TransferForm tyre={tyre()} tenantKey="tenant-a" />, { client });
+    renderWithActor(<TransferForm tyre={tyre()} />, { client });
 
     const picker = await open(user);
     await offered(picker);
@@ -422,7 +424,7 @@ describe("transferring a tyre in stock", () => {
 
     act(() => {
       client.setQueryData(
-        depotsKey("tenant-a"),
+        depotsKey(TENANT),
         DEPOTS.filter((d) => d.id !== "d2"),
       );
     });
@@ -435,7 +437,7 @@ describe("transferring a tyre in stock", () => {
     expect(calls(TRANSFER_URL)).toHaveLength(0);
   });
 
-  it("offers a retry when the depots do not load, and reads them again", async () => {
+  it("says that the depots did not load, and reads them again on Try again", async () => {
     let failed = false;
     vi.mocked(fetch).mockImplementation((input: RequestInfo | URL) => {
       if (requestedUrl(input).startsWith("/api/depots") && !failed) {
@@ -448,12 +450,95 @@ describe("transferring a tyre in stock", () => {
     renderForm();
 
     await user.click(screen.getByRole("button", { name: "Transfer" }));
-    expect(await screen.findByText("Depots didn't load")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("We could not load the depots.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
 
     const picker = await screen.findByRole("combobox", { name: "Destination for POS1" });
     expect(await offered(picker)).toEqual(["Choose…", "Durban", "Main Store"]);
     expect(calls("/api/depots")).toHaveLength(2);
+  });
+});
+
+describe("the depots of the forms that are open", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("are said to be loading, and never called none, until they are read", async () => {
+    const waiting = deferred<Response>();
+    vi.mocked(fetch).mockImplementation(() => waiting.promise);
+    const user = userEvent.setup();
+    renderForm();
+    await user.click(screen.getByRole("button", { name: "Transfer" }));
+    expect(await screen.findByText("Loading the depots…")).toBeInTheDocument();
+    expect(screen.queryByText("No other depot or store to transfer to.")).toBeNull();
+    waiting.resolve(respond(200, DEPOTS));
+    expect(
+      await screen.findByRole("combobox", { name: "Destination for POS1" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Loading the depots…")).toBeNull();
+  });
+
+  it("are said to have failed in each open form, and one press serves both", async () => {
+    let failing = true;
+    vi.mocked(fetch).mockImplementation(() =>
+      Promise.resolve(
+        failing ? respond(500, { code: "boom", message: "down" }) : respond(200, DEPOTS),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithActor(
+      <>
+        <TransferForm tyre={tyre()} />
+        <TransferForm tyre={tyre({ id: "t2", displayCode: "POS2" })} />
+      </>,
+    );
+    for (const toggle of screen.getAllByRole("button", { name: "Transfer" })) {
+      await user.click(toggle);
+    }
+    await waitFor(() =>
+      expect(screen.getAllByText("We could not load the depots.")).toHaveLength(2),
+    );
+
+    failing = false;
+    const asked = calls("/api/depots").length;
+    await user.click(screen.getAllByRole("button", { name: "Try again" })[1]);
+    for (const code of ["POS1", "POS2"]) {
+      expect(
+        await screen.findByRole("combobox", { name: `Destination for ${code}` }),
+      ).toBeInTheDocument();
+    }
+    expect(calls("/api/depots")).toHaveLength(asked + 1);
+  });
+
+  it("stay, with what was chosen and typed, through a refresh that fails", async () => {
+    vi.useFakeTimers({ now: new Date("2026-11-25T10:00:00Z"), toFake: ["Date"] });
+    try {
+      stub();
+      const client = testQueryClient();
+      const user = userEvent.setup();
+      renderWithActor(<TransferForm tyre={tyre()} />, { client });
+      const picker = await open(user);
+      await user.selectOptions(picker, "d2");
+      fireEvent.change(screen.getByLabelText("Occurred on"), { target: { value: "2026-11-20" } });
+      const why = screen.getByRole("textbox", { name: "Why it is recorded late" });
+      await user.type(why, "yard book");
+
+      vi.mocked(fetch).mockImplementation(() =>
+        Promise.resolve(respond(500, { code: "boom", message: "down" })),
+      );
+      await act(() => client.refetchQueries());
+      expect(await screen.findByText("We could not check the depots.")).toBeInTheDocument();
+      expect(picker).toHaveValue("d2");
+      expect(why).toHaveValue("yard book");
+      expect(why).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Transfer tyre" })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

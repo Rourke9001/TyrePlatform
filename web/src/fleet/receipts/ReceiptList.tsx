@@ -1,21 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import { getDevTenantId } from "../../api/devTenant";
 import { formatMoney, moneyText, useCurrency } from "../../api/money";
 import {
   applyReceiptListPrice,
-  fetchOpenReceipts,
   keepReceiptEstimate,
   type MoveResult,
   type OpenReceipt,
 } from "../../api/receipts";
+import { Load } from "../../office/Load";
+import { theReceipts } from "../../office/reads";
 import { useTenantDate } from "../../time/tenantTime";
-import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { EmptyState } from "../../ui/EmptyState";
 import { PageHeader } from "../../ui/PageHeader";
 import { TableScroll } from "../../ui/DataTable";
 import { Whole } from "../../ui/Whole";
@@ -168,7 +168,6 @@ function ReceiptRow({
 export function ReceiptList() {
   const tenantKey = getDevTenantId() ?? "default";
   const [moved, setMoved] = useState<string | null>(null);
-  const receipts = useQuery({ queryKey: openReceiptsKey(tenantKey), queryFn: fetchOpenReceipts });
 
   return (
     <section aria-labelledby="receipts-heading" className="fleet-page tr-stack">
@@ -180,57 +179,51 @@ export function ReceiptList() {
 
       {moved !== null && <p role="status">{moved}</p>}
 
-      {receipts.isPending && <p>Loading…</p>}
-
-      {receipts.isError && (
-        <Banner
-          tone="critical"
-          title={<h2 className="fleet-banner-heading">Receipts didn&apos;t load</h2>}
-          action={<Button onClick={() => void receipts.refetch()}>Retry</Button>}
-        >
-          The server could not be reached. Check your connection, then retry.
-        </Banner>
-      )}
-
-      {receipts.isSuccess && receipts.data.receipts.length === 0 && (
-        <p className="fleet-note">No receipts are waiting for their price.</p>
-      )}
-
-      {receipts.isSuccess && receipts.data.receipts.length > 0 && (
-        <Card padding="none">
-          <TableScroll label="Receipts table">
-            <table className="fleet-table">
-              <thead>
-                <tr>
-                  <th scope="col">Codes</th>
-                  <th scope="col">Received</th>
-                  <th scope="col">Depot</th>
-                  <th scope="col">Size</th>
-                  <th scope="col">Brand</th>
-                  <th scope="col">Pattern</th>
-                  <th scope="col">Quantity</th>
-                  <th scope="col" data-align="right">
-                    Unit price
-                  </th>
-                  <th scope="col">State</th>
-                  <th scope="col">Price it</th>
-                </tr>
-              </thead>
-              <tbody>
-                {receipts.data.receipts.map((r) => (
-                  <ReceiptRow
-                    key={r.id}
-                    receipt={r}
-                    tenantKey={tenantKey}
-                    moneyVisible={receipts.data.moneyVisible}
-                    onMoved={setMoved}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
-        </Card>
-      )}
+      <Load of={theReceipts()}>
+        {({ receipts, moneyVisible }) =>
+          receipts.length === 0 ? (
+            <EmptyState
+              kind="nothing to do"
+              title="No receipts are waiting for their price."
+              headingLevel={2}
+            />
+          ) : (
+            <Card padding="none">
+              <TableScroll label="Receipts table">
+                <table className="fleet-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Codes</th>
+                      <th scope="col">Received</th>
+                      <th scope="col">Depot</th>
+                      <th scope="col">Size</th>
+                      <th scope="col">Brand</th>
+                      <th scope="col">Pattern</th>
+                      <th scope="col">Quantity</th>
+                      <th scope="col" data-align="right">
+                        Unit price
+                      </th>
+                      <th scope="col">State</th>
+                      <th scope="col">Price it</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {receipts.map((r) => (
+                      <ReceiptRow
+                        key={r.id}
+                        receipt={r}
+                        tenantKey={tenantKey}
+                        moneyVisible={moneyVisible}
+                        onMoved={setMoved}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </TableScroll>
+            </Card>
+          )
+        }
+      </Load>
     </section>
   );
 }

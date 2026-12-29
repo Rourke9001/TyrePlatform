@@ -1,5 +1,5 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
@@ -84,6 +84,31 @@ describe("a position panel", () => {
     const picker = await screen.findByRole("combobox", { name: "Tyre" });
     expect(await within(picker).findByRole("option", { name: "TY007" })).toBeTruthy();
     expect(within(picker).queryByRole("option", { name: "TY008" })).toBeNull();
+  });
+
+  it("lets go of a tyre that somebody else has fitted meanwhile, and sends nothing", async () => {
+    stubFetch();
+    const client = testQueryClient();
+    const u = unit({ positions: [unitPosition({ id: "p1" })], hasOdometer: false });
+    const capabilities = ["ManageAssets", "ViewFleet"];
+    renderWithActor(<PositionPanel unit={u} position={u.positions[0]} />, { capabilities, client });
+    const picker = await screen.findByRole("combobox", { name: "Tyre" });
+    await userEvent.selectOptions(
+      picker,
+      await within(picker).findByRole("option", { name: "TY007" }),
+    );
+    await userEvent.type(screen.getByLabelText("Tread (mm)"), "14.0");
+    const fit = screen.getByRole("button", { name: "Fit tyre" });
+    expect(fit).toBeEnabled();
+
+    const fitted = STOCK.map((t) => ({ ...t, state: "FITTED" }));
+    vi.mocked(fetch).mockImplementation(() => Promise.resolve(respond(200, { tyres: fitted })));
+    await act(() => client.invalidateQueries());
+    await waitFor(() => expect(picker).toHaveValue(""));
+    expect(fit).toBeDisabled();
+    fireEvent.submit(picker.closest("form")!);
+    expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+    expect(screen.getByLabelText("Tread (mm)")).toHaveValue("14.0");
   });
 
   it("asks for an odometer on a unit that has one and never on a unit that does not", async () => {

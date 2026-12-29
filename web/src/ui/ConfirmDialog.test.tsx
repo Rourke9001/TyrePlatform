@@ -54,6 +54,52 @@ describe("ConfirmDialog", () => {
     expect(button("End trip")).toHaveClass("tr-btn--danger");
   });
 
+  it("keeps the words that it opened with, follows what is typed, and opens again with the newest", async () => {
+    const user = userEvent.setup();
+    function Harness({ truck }: { truck: string }) {
+      const [open, setOpen] = useState(true);
+      const [reason, setReason] = useState("");
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Ask again
+          </button>
+          <ConfirmDialog
+            open={open}
+            title={`End the trip of ${truck}?`}
+            action="End trip"
+            keep="Keep it going"
+            busy={false}
+            onConfirm={() => undefined}
+            onClose={() => setOpen(false)}
+            returnTo={{ current: null }}
+            field={
+              <input
+                aria-label="Reason"
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            }
+          >
+            <p>{truck} goes home.</p>
+          </ConfirmDialog>
+        </>
+      );
+    }
+    const { rerender } = render(<Harness truck="TRK-01" />);
+    const dialog = screen.getByRole("dialog");
+    rerender(<Harness truck="TRK-02" />);
+    await user.type(screen.getByLabelText("Reason"), "Done");
+    expect(dialog).toHaveAccessibleName("End the trip of TRK-01?");
+    expect(dialog).toHaveTextContent("TRK-01 goes home.");
+    expect(screen.getByLabelText("Reason")).toHaveValue("Done");
+
+    await user.click(button("Keep it going"));
+    await user.click(button("Ask again"));
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("End the trip of TRK-02?");
+    expect(screen.getByRole("dialog")).toHaveTextContent("TRK-02 goes home.");
+  });
+
   it.each([...WAYS_OUT, ["the backdrop", pressBackdrop] as const])(
     "does nothing on %s while it is busy",
     async (_, leave) => {

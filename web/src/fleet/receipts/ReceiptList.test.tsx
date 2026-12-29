@@ -1,11 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import type { OpenReceipt } from "../../api/receipts";
 import type { Money } from "../../api/money";
 import { type Answer, fakeServer, held, noContent, ok, refuse } from "../../test/fakeServer";
-import { renderWithActor } from "../../test/fixtures";
+import { renderWithActor, testQueryClient } from "../../test/fixtures";
 import { keptWhole } from "../../test/keptWhole";
 import { said } from "../../test/said";
 import { ReceiptList } from "./ReceiptList";
@@ -145,6 +145,68 @@ describe("open receipts", () => {
     expect(bodyRows[0]?.firstElementChild).toHaveTextContent("BAC-00010, BAC-00011");
     expect(screen.getAllByRole("columnheader")[0]).toHaveTextContent("Codes");
   });
+
+  it("says that the receipts did not load, and shows them on Try again", async () => {
+    const server = serve({ [READ]: refuse(500, "internal", "down") });
+    renderScreen();
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the receipts.");
+    server.now(READ, ok({ receipts: OPEN, moneyVisible: true }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await rowFor("BAC-00010")).toBeInTheDocument();
+  });
+
+  it("keeps the question and the typed invoice through a refresh that fails", async () => {
+    const server = serve();
+    const client = testQueryClient();
+    renderWithActor(<ReceiptList />, { capabilities: ["ManageAssets"], withRouter: true, client });
+    const question = await askToSave("BAC-00010", "4500.00", { number: "INV-7" });
+
+    server.now(READ, refuse(500, "internal", "down"));
+    await act(() => client.refetchQueries());
+    expect(
+      await within(question).findByText("We could not check the receipts."),
+    ).toBeInTheDocument();
+    await answerWith(question, "Go back");
+    const row = await rowFor("BAC-00010");
+    expect(within(row).getByLabelText("Unit price")).toHaveValue("4500.00");
+    expect(within(row).getByLabelText("Invoice number (optional)")).toHaveValue("INV-7");
+  });
+
+  it.each([
+    ["Save invoice", "BAC-00010", (code: string) => askToSave(code, "4500.00")],
+    [
+      "Keep the estimate",
+      "BAC-00012",
+      async (code: string) => {
+        await answerWith(await rowFor(code), "Keep the estimate");
+        return screen.getByRole("dialog");
+      },
+    ],
+  ])(
+    "%s asks with what was known at the press, whatever is read behind it",
+    async (_, code, ask) => {
+      const server = serve();
+      const client = testQueryClient();
+      renderWithActor(<ReceiptList />, {
+        capabilities: ["ManageAssets"],
+        withRouter: true,
+        client,
+      });
+      const question = await ask(code);
+      const before = question.outerHTML;
+
+      const changed = OPEN.map((r) => ({
+        ...r,
+        receivedDate: "2026-10-09",
+        inFleet: 0,
+        unitPrice: "9999.99" as Money,
+      }));
+      server.now(READ, ok({ receipts: changed, moneyVisible: true }));
+      await act(() => client.refetchQueries());
+      expect(await screen.findAllByRole("cell", { name: "09 Oct 2026" })).toHaveLength(2);
+      expect(question.outerHTML).toBe(before);
+    },
+  );
 
   it("says so when no receipt is open", async () => {
     serve({}, []);

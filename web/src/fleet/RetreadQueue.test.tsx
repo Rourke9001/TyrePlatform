@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -14,7 +14,7 @@ import {
   ok,
   refuse,
 } from "../test/fakeServer";
-import { renderWithActor } from "../test/fixtures";
+import { renderWithActor, testQueryClient } from "../test/fixtures";
 import { keptWhole } from "../test/keptWhole";
 import { said } from "../test/said";
 
@@ -459,18 +459,15 @@ describe("the retread queue", () => {
       await waitFor(() => expect(picker).toHaveValue("rp1"));
     });
 
-    it("says the catalogue could not be loaded and offers a retry", async () => {
-      serve([[job({ id: "j1" })]], {
+    it("says once, above the table, that the catalogue did not load", async () => {
+      serve([[job({ id: "j1" }), job({ id: "j2", displayCode: "POS2" })]], {
         [READ_CATALOGUE]: refuse(500, "internal", "internal error"),
       });
       renderScreen();
 
-      expect(
-        await screen.findByText(
-          "The tyre catalogue could not be loaded. Check your connection, then retry.",
-        ),
-      ).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+      expect(await screen.findByText("We could not load the tyre catalogue.")).toBeInTheDocument();
+      expect(await screen.findByRole("rowheader", { name: "POS2" })).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
     });
   });
 
@@ -482,6 +479,38 @@ describe("the retread queue", () => {
       "href",
       "/fleet/tyres",
     );
+  });
+
+  it("asks for the retreads and the catalogue at once", async () => {
+    const waiting = held();
+    const server = serve([], { [READ]: waiting.answer, [READ_CATALOGUE]: waiting.answer });
+    renderScreen();
+    await waitFor(() => expect(server.sent(READ_CATALOGUE)).toHaveLength(1));
+    expect(server.sent(READ)).toHaveLength(1);
+  });
+
+  it("keeps the question and the typed return through a refresh that fails", async () => {
+    const server = serve([[job({ id: "j1" })]]);
+    const client = testQueryClient();
+    const user = userEvent.setup();
+    renderWithActor(<RetreadQueue />, { capabilities: ["LogRetread"], withRouter: true, client });
+    await screen.findByRole("rowheader", { name: "POS1" });
+    await user.click(screen.getByRole("radio", { name: "Rejected" }));
+    await user.type(screen.getByLabelText("Report reference for POS1"), "RR-7");
+    fireEvent.change(screen.getByLabelText("Returned on for POS1"), {
+      target: { value: "2026-08-10" },
+    });
+    await user.click(screen.getByRole("button", { name: "Log return" }));
+    const question = screen.getByRole("dialog", { name: "Scrap POS1?" });
+
+    for (const line of [READ, READ_CATALOGUE]) server.now(line, refuse(500, "internal", "down"));
+    await act(() => client.refetchQueries());
+    expect(
+      await within(question).findByText("We could not check the tyre catalogue and the retreads."),
+    ).toBeInTheDocument();
+    await user.click(within(question).getByRole("button", { name: "Keep it at the retreader" }));
+    expect(screen.getByLabelText("Report reference for POS1")).toHaveValue("RR-7");
+    expect(screen.getByRole("radio", { name: "Rejected" })).toBeChecked();
   });
 
   it("shows a note card when no casings are out for retread", async () => {
