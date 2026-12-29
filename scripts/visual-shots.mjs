@@ -237,11 +237,57 @@ async function startApp(side, sha, name) {
   return app;
 }
 
+const NETWORK_CHANGED = 'net::ERR_NETWORK_CHANGED';
+const LOADS = 3;
+
+// A container that starts gives this PC a new network address, and Chromium then fails the requests it has waiting.
+export function watchPages(browser) {
+  const heard = new WeakMap();
+  const lost = [];
+  const isLost = (request) => request.failure()?.errorText === NETWORK_CHANGED;
+
+  const watch = (page) => {
+    const errors = [];
+    let losses = 0;
+    heard.set(page, errors);
+    page.on('console', (message) => message.type() === 'error' && errors.push(message.text()));
+    page.on('pageerror', (error) => errors.push(String(error)));
+    page.on('requestfailed', (request) => isLost(request) && losses++);
+    for (const name of ['goto', 'reload']) {
+      const load = page[name].bind(page);
+      page[name] = async (...args) => {
+        const address = name === 'goto' ? args[0] : page.url();
+        for (let count = 1; ; count++) {
+          const before = { losses, errors: errors.length };
+          const [loaded] = await Promise.allSettled([load(...args)]);
+          await page.waitForLoadState('networkidle', { timeout: 3_000 }).catch(() => {});
+          const hit = losses > before.losses;
+          const again = hit && count < LOADS;
+          if (hit) console.log(`the network changed while ${address} loaded, ${again ? `so it is loaded again, load ${count + 1} of ${LOADS}` : `and it is not loaded again after ${LOADS} loads`}`);
+          if (again) errors.length = before.errors;
+          else if (loaded.status === 'rejected') throw loaded.reason;
+          else return loaded.value;
+        }
+      };
+    }
+  };
+
+  browser.on('context', (context) => {
+    context.on('page', watch);
+    context.on('requestfailed', (request) => isLost(request) && lost.push(`${request.method()} ${request.url()}`));
+  });
+  return {
+    errors: (page) => heard.get(page),
+    networkChanged: () =>
+      lost.length > 0 ? `\n${NETWORK_CHANGED} stopped requests during the walk (${lost.length}, the last one ${lost.at(-1)}): a container that starts changes this PC's network` : '',
+  };
+}
+
 async function takeWalk(walk, side, app, isNew, look) {
   const { chromium, devices } = playwright();
   const browser = await chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
   undo.push(() => browser.close());
-  const errors = new WeakMap();
+  const pages = watchPages(browser);
   const taken = new Map();
 
   const open = async (role, { phone = role === 'driver' } = {}) => {
@@ -254,6 +300,7 @@ async function takeWalk(walk, side, app, isNew, look) {
     context.setDefaultTimeout(15_000);
     await context.addInitScript(
       (who) => {
+        if (location.href === 'about:blank') return;
         localStorage.setItem('tyre.dev.user-id', who.user);
         localStorage.setItem('tyre.dev.tenant-id', who.tenant);
         const style = Object.assign(document.createElement('style'), { textContent: '.dev-bar{display:none!important}' });
@@ -261,12 +308,7 @@ async function takeWalk(walk, side, app, isNew, look) {
       },
       { user, tenant: SANDBOX },
     );
-    const page = await context.newPage();
-    const heard = [];
-    errors.set(page, heard);
-    page.on('console', (message) => message.type() === 'error' && heard.push(message.text()));
-    page.on('pageerror', (error) => heard.push(String(error)));
-    return page;
+    return context.newPage();
   };
 
   const take = async (page, name, { form, width, height }, theme) => {
@@ -302,7 +344,7 @@ async function takeWalk(walk, side, app, isNew, look) {
       const png = await page.screenshot({ ...(drawn.whole && { fullPage: true, clip }), animations: 'disabled', scale: 'css' });
       const twin = join(look, file.replace(/^after/, 'before'));
       const same = side === 'after' && existsSync(twin) && png.equals(readFileSync(twin));
-      const facts = { ...drawn, file, side, name, width, theme, new: isNew(page), same, errors: errors.get(page)?.splice(0) ?? [] };
+      const facts = { ...drawn, file, side, name, width, theme, new: isNew(page), same, errors: pages.errors(page).splice(0) };
       taken.set(file, { png, facts });
       const words = [`${file}, ${drawn.whole ? 'the whole page' : 'the window'}`, ...(same ? ['same as before'] : []), ...(drawn.sideways ? ['the page scrolls sideways'] : [])];
       console.log([...words, ...drawn.inside, ...facts.errors.map((error) => `console error: ${error}`)].join('\n  '));
@@ -330,7 +372,7 @@ async function takeWalk(walk, side, app, isNew, look) {
   const failure = await Promise.resolve({ open, shot, side }).then(walk).then(() => null, (error) => error);
   const others = await (await fetch(app + OTHERS)).text();
   if (others) throw new Error(`the walk asked for the data of another tenant, ${others}, so no picture was saved`);
-  if (failure) throw new Error(`the walk failed, so no picture was saved: ${stripVTControlCharacters(String(failure.stack ?? failure))}`);
+  if (failure) throw new Error(`the walk failed, so no picture was saved: ${stripVTControlCharacters(String(failure.stack ?? failure))}${pages.networkChanged()}`);
   return [...taken.values()];
 }
 
