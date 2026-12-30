@@ -93,6 +93,7 @@ export function inHandShortly(trouble: TroubleInHand, at: string, still: boolean
 }
 
 export const loading = (what: string) => `Loading ${what}…`;
+export const inAnotherDepot = (what: string) => `${what} (belongs to another depot)`;
 
 export const boxSays = (waits: string | null, otherwise = "Choose…") =>
   waits === null ? otherwise : "Loading…";

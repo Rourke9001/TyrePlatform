@@ -1,7 +1,7 @@
 import { type QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, onTestFinished, vi, beforeEach, afterEach } from "vitest";
 
 import { RotateForm } from "./RotateForm";
 import {
@@ -17,6 +17,8 @@ import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
 import { officeQueryClient } from "../../api/queryClient";
 import type { Unit } from "../../api/units";
+import { Load } from "../../office/Load";
+import { thisTruck } from "../../office/reads";
 import {
   openFitment,
   renderWithActor,
@@ -145,6 +147,8 @@ function renderForm(overrides: Partial<Unit> = {}, client: QueryClient = testQue
     }),
   };
 }
+
+const elsewhere = () => respond(404, { code: "not_found", message: "no such vehicle" });
 
 async function rigsSettled(client: QueryClient) {
   await waitFor(() => {
@@ -721,16 +725,21 @@ describe("what the rotation could not read", () => {
     expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "Loading LINK-5…"]);
   });
 
-  it("does not blame the server for a truck of the rig in another depot", async () => {
-    wireFetch({
-      rigs: [rig()],
-      trailer: () => respond(404, { code: "not_found", message: "no such vehicle" }),
-    });
+  it("shows a truck of the rig in another depot as a choice that cannot be picked, and no error", async () => {
+    wireFetch({ rigs: [rig()], trailer: elsewhere });
+    const user = userEvent.setup();
     renderForm();
-    expect(await screen.findByText("We could not find LINK-5.")).toBeInTheDocument();
-    expect(statusLines()[0]).toHaveTextContent("it may be outside your depots.");
-    expect(screen.getByRole("link", { name: "Back to Units" })).toHaveAttribute("href", "/fleet");
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    await user.click(await screen.findByRole("checkbox", { name: "Rotate POS1" }));
+    await waitFor(() =>
+      expect(optionNames("Unit for POS1")).toEqual([
+        "HORSE-1",
+        "LINK-5 (belongs to another depot)",
+      ]),
+    );
+    expect(screen.getByRole("option", { name: /LINK-5/ })).toBeDisabled();
+    expect(screen.queryByText(/could not find/)).toBeNull();
+    expect(statusLines()).toEqual([]);
+    expect(screen.queryByRole("link", { name: "Back to Units" })).toBeNull();
   });
 
   it("says in the page's notice that a truck of the rig could not be checked", async () => {
@@ -741,6 +750,374 @@ describe("what the rotation could not read", () => {
     wireFetch({ rigs: [rig()], trailer: boom });
     await act(() => client.refetchQueries());
     expect(await screen.findByText("We could not check LINK-5.")).toBeInTheDocument();
+  });
+});
+
+describe("a choice that leaves its list while the form is open", () => {
+  const ENDED = rig({ effectiveTo: "2026-08-20T06:00:00Z" });
+  const NOT_IN_THE_RIG = "LINK-5 is not in this unit's rig at that time";
+  const chooseAgain = (code: string) => `Choose another unit for ${code}.`;
+  const box = (name: string) => screen.getByRole("combobox", { name });
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+    wireFetch({ rigs: [rig()], units: [sibling()] });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function sendPos1ToTheTrailer(user: ReturnType<typeof userEvent.setup>, target = true) {
+    const form = renderForm({ hasOdometer: true });
+    await siblingSettled(form.client);
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS2" }));
+    await user.selectOptions(box("Unit for POS1"), "u5");
+    if (target) await user.selectOptions(box("Target for POS1"), "p2");
+    await user.selectOptions(box("Target for POS2"), "p1");
+    await user.type(screen.getByRole("textbox", { name: "Tread for POS1" }), "11.0");
+    await user.type(screen.getByRole("textbox", { name: "Tread for POS2" }), "12.5");
+    await user.type(screen.getByRole("textbox", { name: "Odometer for HORSE-1" }), "220000");
+    return form;
+  }
+
+  async function nowAnswers(client: QueryClient, wiring: Wiring) {
+    wireFetch(wiring);
+    await act(() => client.refetchQueries());
+  }
+
+  it("keeps the unit and its target by their names when the rig ends, and says the server's words", async () => {
+    const user = userEvent.setup();
+    const { client } = await sendPos1ToTheTrailer(user);
+    const odometer = screen.getByRole("textbox", { name: "Odometer for HORSE-1" });
+    const rotation = () => respond(422, { code: "TY014", message: NOT_IN_THE_RIG });
+    await nowAnswers(client, { rigs: [ENDED], rotation });
+
+    await waitFor(() =>
+      expect(box("Unit for POS1")).toHaveDisplayValue("LINK-5 (no longer listed)"),
+    );
+    expect(box("Target for POS1")).toHaveDisplayValue("POS2 (no longer listed)");
+    expect(odometer).toHaveFocus();
+    expect(screen.queryByRole("combobox", { name: "Unit for POS2" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Rotate" }));
+    expect(await screen.findByText(NOT_IN_THE_RIG)).toBeVisible();
+    expect(rotationBody()).toEqual({
+      moves: [
+        { tyreId: "t1", toVehicleId: "u5", toPositionId: "p2", treadMm: "11.0" },
+        { tyreId: "t2", toPositionId: "p1", treadMm: "12.5" },
+      ],
+      odometers: { u9: 220000 },
+    });
+  });
+
+  it("can be put right after the rig has ended, without losing the place", async () => {
+    const user = userEvent.setup();
+    const { client } = await sendPos1ToTheTrailer(user);
+    await nowAnswers(client, { rigs: [ENDED] });
+    await waitFor(() =>
+      expect(optionNames("Unit for POS1")).toEqual(["HORSE-1", "LINK-5 (no longer listed)"]),
+    );
+
+    await user.selectOptions(box("Unit for POS1"), "u9");
+    expect(box("Unit for POS1")).toHaveFocus();
+    expect(optionNames("Unit for POS1")).toEqual(["HORSE-1"]);
+    expect(box("Target for POS1")).toHaveDisplayValue("Choose…");
+    await user.selectOptions(box("Target for POS1"), "p2");
+    expect(screen.getByRole("textbox", { name: "Odometer" })).toHaveValue("220000");
+    await user.click(screen.getByRole("button", { name: "Rotate" }));
+
+    await screen.findByText("The rotation was applied.");
+    expect(rotationBody()).toEqual({
+      moves: [
+        { tyreId: "t1", toPositionId: "p2", treadMm: "11.0" },
+        { tyreId: "t2", toPositionId: "p1", treadMm: "12.5" },
+      ],
+      odometer: 220000,
+    });
+  });
+
+  it("asks for another unit when the rig ended before a target was chosen", async () => {
+    const user = userEvent.setup();
+    const { client } = await sendPos1ToTheTrailer(user, false);
+    await nowAnswers(client, { rigs: [ENDED] });
+    await screen.findByRole("option", { name: "LINK-5 (no longer listed)" });
+    await user.click(screen.getByRole("button", { name: "Rotate" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(chooseAgain("POS1"));
+    expect(rotationCalls()).toEqual([]);
+  });
+
+  it("names a chosen unit once when it moves to another depot, and sends no tyre there", async () => {
+    const user = userEvent.setup();
+    const { client } = await sendPos1ToTheTrailer(user);
+    await nowAnswers(client, { rigs: [rig()], trailer: elsewhere });
+    await waitFor(() =>
+      expect(optionNames("Unit for POS1")).toEqual([
+        "HORSE-1",
+        "LINK-5 (belongs to another depot)",
+      ]),
+    );
+    expect(box("Unit for POS1")).toHaveDisplayValue("LINK-5 (belongs to another depot)");
+    expect(statusLines()).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Rotate" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(chooseAgain("POS1"));
+    expect(rotationCalls()).toEqual([]);
+
+    await nowAnswers(client, { rigs: [rig()], units: [sibling()] });
+    await waitFor(() => expect(box("Unit for POS1")).toHaveDisplayValue("LINK-5"));
+    expect(box("Target for POS1")).toHaveDisplayValue("POS2");
+  });
+
+  it("keeps asking for the odometer of a chosen unit after the rig has ended", async () => {
+    const horse = sibling({ hasOdometer: true });
+    wireFetch({ rigs: [rig()], units: [horse] });
+    const user = userEvent.setup();
+    const { client } = await sendPos1ToTheTrailer(user);
+    await user.type(screen.getByRole("textbox", { name: "Odometer for LINK-5" }), "88000");
+    await nowAnswers(client, { rigs: [ENDED], units: [horse] });
+    await screen.findByRole("option", { name: "LINK-5 (no longer listed)" });
+    expect(screen.getByRole("textbox", { name: "Odometer for LINK-5" })).toHaveValue("88000");
+    await user.click(screen.getByRole("button", { name: "Rotate" }));
+    await screen.findByText("The rotation was applied.");
+    expect(rotationBody()).toHaveProperty("odometers", { u9: 220000, u5: 88000 });
+  });
+
+  it("calls a chosen unit by its newest name, and keeps its odometer", async () => {
+    const horse = sibling({ hasOdometer: true });
+    wireFetch({ rigs: [rig()], units: [horse] });
+    const user = userEvent.setup();
+    const { client } = await sendPos1ToTheTrailer(user);
+    await user.type(screen.getByRole("textbox", { name: "Odometer for LINK-5" }), "88000");
+    await nowAnswers(client, { rigs: [rig()], units: [{ ...horse, fleetNumber: "LINK-6" }] });
+    expect(await screen.findByRole("textbox", { name: "Odometer for LINK-6" })).toHaveValue(
+      "88000",
+    );
+  });
+
+  it("forgets the unit of a position that is no longer picked", async () => {
+    const user = userEvent.setup();
+    const { client } = await sendPos1ToTheTrailer(user);
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    expect(box("Unit for POS1")).toHaveDisplayValue("HORSE-1");
+    expect(box("Target for POS1")).toHaveDisplayValue("Choose…");
+
+    await user.selectOptions(box("Unit for POS1"), "u5");
+    await nowAnswers(client, { rigs: [ENDED] });
+    await screen.findByRole("option", { name: "LINK-5 (no longer listed)" });
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+    expect(screen.queryByRole("combobox", { name: "Unit for POS1" })).toBeNull();
+    expect(optionNames("Target for POS1")).toEqual(["Choose…", "POS1", "POS2", "POS3"]);
+  });
+
+  it("keeps a target on the trailer when the same position of this unit is no longer picked", async () => {
+    const user = userEvent.setup();
+    await sendPos1ToTheTrailer(user);
+    await user.click(screen.getByRole("checkbox", { name: "Rotate POS2" }));
+    expect(box("Target for POS1")).toHaveDisplayValue("POS2");
+  });
+
+  it("keeps a target by its name when a colleague has fitted a tyre there", async () => {
+    const taken = "position POS2 carries a tyre this rotation does not move";
+    const user = userEvent.setup();
+    const { client } = await sendPos1ToTheTrailer(user);
+    const [p1, p2, p3] = sibling().positions;
+    const fitment = openFitment({ fitmentId: "f6", tyreId: "t6", displayCode: "TY006" });
+    await nowAnswers(client, {
+      rigs: [rig()],
+      units: [sibling({ positions: [p1, { ...p2, fitment }, p3] })],
+      rotation: () => respond(422, { code: "TY014", message: taken }),
+    });
+    await waitFor(() =>
+      expect(box("Target for POS1")).toHaveDisplayValue("POS2 (no longer listed)"),
+    );
+    await user.click(screen.getByRole("button", { name: "Rotate" }));
+    expect(await screen.findByText(taken)).toBeVisible();
+  });
+});
+
+describe("a pick belongs to the tyre that stood there", () => {
+  const [first, second, empty] = threePositions();
+  const now = (position: Unit["positions"][number], n: number) => ({
+    ...position,
+    fitment: openFitment({ fitmentId: `now${n}`, tyreId: `t${n}`, displayCode: `TY00${n}` }),
+  });
+  const third = now(empty, 3);
+  const swapped = [now(first, 2), now(second, 1), third];
+  const replaced = [now(first, 9), second, third];
+  const ALREADY_THERE = "The tyres already stand where you want them. This press sent nothing.";
+  const moved = sibling({
+    positions: sibling().positions.map((p) => (p.id === "p2" ? now(p, 1) : p)),
+  });
+  const MOVED_ON =
+    "The tyre at POS1 is now TY002, and you picked TY001. Take the tick away, pick POS1 again, enter the tread of TY002 and choose the targets again.";
+  const REPLACED =
+    "The tyre at POS1 is now TY009, and you picked TY001. Take the tick away, pick POS1 again, enter the tread of TY009 and choose the targets again.";
+
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const tick = (code: string) =>
+    userEvent.click(screen.getByRole("checkbox", { name: `Rotate ${code}` }));
+  const press = () => userEvent.click(screen.getByRole("button", { name: "Rotate" }));
+  const alerts = () => screen.getAllByRole("alert").map((line) => line.textContent);
+
+  async function typed(...moves: [from: string, target: string, tread: string, unit?: string][]) {
+    const client = testQueryClient();
+    const stands = (positions: Unit["positions"], wiring: Wiring = {}) => {
+      const trailer = () => respond(200, sibling());
+      const units = [unit({ id: "u9", hasOdometer: false, positions })];
+      wireFetch({
+        rigs: moves.some((move) => move.length > 3) ? [rig()] : [],
+        units,
+        trailer,
+        ...wiring,
+      });
+    };
+    stands([first, second, third]);
+    renderWithActor(<Load of={thisTruck("u9")}>{(read) => <RotateForm unit={read} />}</Load>, {
+      capabilities: ["ManageAssets"],
+      withRouter: true,
+      client,
+    });
+    await screen.findByRole("checkbox", { name: "Rotate POS1" });
+    for (const [from] of moves) await tick(from);
+    for (const [from, target, tread, to] of moves) {
+      if (to !== undefined) {
+        await siblingSettled(client);
+        await userEvent.selectOptions(screen.getByLabelText(`Unit for ${from}`), to);
+      }
+      await userEvent.selectOptions(screen.getByLabelText(`Target for ${from}`), target);
+      await userEvent.type(screen.getByLabelText(`Tread for ${from}`), tread);
+    }
+    const readAgain = (positions: Unit["positions"]) => {
+      stands(positions);
+      return act(() => client.refetchQueries());
+    };
+    return { stands, readAgain };
+  }
+
+  const swap = () => typed(["POS1", "p2", "4.5"], ["POS2", "p1", "12.5"]);
+
+  it.each([
+    ["the tyre was replaced", [replaced], REPLACED],
+    ["the tyre was taken off and another fitted", [[empty], replaced], REPLACED],
+    ["the same rotation is on the truck already", [swapped], ALREADY_THERE],
+  ])("sends nothing when %s, and says so", async (_, reads, said) => {
+    const { readAgain } = await swap();
+    for (const positions of reads) await readAgain(positions);
+    await press();
+    expect(alerts()).toEqual([said]);
+    expect(screen.getByLabelText("Tread for POS1")).toHaveValue("4.5");
+    expect(rotationCalls()).toEqual([]);
+  });
+
+  it("does not send the rest of a rotation when one of its tyres was taken off", async () => {
+    const { readAgain } = await typed(
+      ["POS1", "p2", "4.5"],
+      ["POS2", "p3", "12.5"],
+      ["POS3", "p1", "9"],
+    );
+    await readAgain([first, second, empty]);
+    await press();
+    expect(alerts()).toEqual([
+      "TY003 is no longer at POS3. Take the tick away at POS3 and choose the targets again.",
+    ]);
+    expect(rotationCalls()).toEqual([]);
+
+    await tick("POS3");
+    expect(screen.queryByRole("checkbox", { name: "Rotate POS3" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Rotate" })).toHaveFocus();
+    await userEvent.selectOptions(screen.getByLabelText("Target for POS2"), "p3");
+    await press();
+    await screen.findByText("The rotation was applied.");
+    expect(rotationBody()).toEqual({
+      moves: [
+        { tyreId: "t1", toPositionId: "p2", treadMm: "4.5" },
+        { tyreId: "t2", toPositionId: "p3", treadMm: "12.5" },
+      ],
+    });
+  });
+
+  const lost = () => {
+    throw new TypeError("Failed to fetch");
+  };
+
+  it("reads the truck again after an answer that was lost, so the next press sends nothing", async () => {
+    const { stands } = await swap();
+    stands(swapped, { rotation: lost });
+    await press();
+    await screen.findByText(/^The rotation could not be applied/);
+    await press();
+    expect(alerts()).toEqual([ALREADY_THERE]);
+    expect(rotationCalls()).toHaveLength(1);
+  });
+
+  it.each([
+    ["knows that a tyre stands on the trailer already", () => respond(200, moved), ALREADY_THERE],
+    ["compares with this truck alone when the trailer cannot be read", lost, MOVED_ON],
+  ])("after a lost answer it %s, and sends nothing", async (_, trailer, said) => {
+    const { stands } = await typed(["POS1", "p2", "4.5", "u5"], ["POS2", "p1", "12.5"]);
+    stands([now(first, 2), { ...second, fitment: null }, third], { rotation: lost, trailer });
+    await press();
+    await screen.findByText(/^The rotation could not be applied/);
+    await press();
+    expect(alerts()[0]).toBe(said);
+    expect(rotationCalls()).toHaveLength(1);
+  });
+
+  it("brings what the form says into the window, at each press", async () => {
+    const shown = vi.spyOn(Element.prototype, "scrollIntoView");
+    onTestFinished(() => shown.mockRestore());
+    const { readAgain } = await swap();
+    await readAgain(replaced);
+    await press();
+    await press();
+    expect(shown.mock.contexts.map((line) => (line as Element).textContent)).toEqual([
+      REPLACED,
+      REPLACED,
+    ]);
+    await userEvent.type(screen.getByLabelText("Tread for POS1"), "1");
+    expect(shown).toHaveBeenCalledTimes(2);
+  });
+
+  it("starts without a tread when the position is picked again, and then sends the new tyre", async () => {
+    const { readAgain } = await swap();
+    await readAgain(replaced);
+    await tick("POS1");
+    await tick("POS1");
+    expect(screen.getByLabelText("Tread for POS1")).toHaveValue("");
+
+    await userEvent.selectOptions(screen.getByLabelText("Target for POS1"), "p2");
+    await userEvent.selectOptions(screen.getByLabelText("Target for POS2"), "p1");
+    await userEvent.type(screen.getByLabelText("Tread for POS1"), "18");
+    await press();
+    await screen.findByText("The rotation was applied.");
+    expect(rotationBody()).toEqual({
+      moves: [
+        { tyreId: "t9", toPositionId: "p2", treadMm: "18" },
+        { tyreId: "t2", toPositionId: "p1", treadMm: "12.5" },
+      ],
+    });
+    expect(screen.queryByRole("checkbox", { checked: true })).toBeNull();
+  });
+
+  it("sends what was typed when the same tyre was taken off and fitted again", async () => {
+    const { readAgain } = await swap();
+    await readAgain([now(first, 1), second, third]);
+    await press();
+    await screen.findByText("The rotation was applied.");
+    expect(rotationBody()).toHaveProperty("moves.0", {
+      tyreId: "t1",
+      toPositionId: "p2",
+      treadMm: "4.5",
+    });
   });
 });
 
