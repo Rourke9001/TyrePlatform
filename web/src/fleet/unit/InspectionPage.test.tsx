@@ -515,7 +515,7 @@ describe("the inspection page", () => {
     expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
   });
 
-  it("opens the dialog without the reason or the refusal of the time before", async () => {
+  it("says a refused void in the dialog, then on the page, and opens without it and without the reason", async () => {
     vi.mocked(fetch).mockImplementation((input) => {
       const url = requestedUrl(input);
       if (url === "/api/inspections/i1/void") {
@@ -533,7 +533,11 @@ describe("the inspection page", () => {
     await user.type(within(dialog).getByRole("textbox", { name: "Reason" }), "wrong rig");
     await user.click(within(dialog).getByRole("button", { name: "Void inspection" }));
     await within(dialog).findByRole("alert");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     await user.click(within(dialog).getByRole("button", { name: "Keep it" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Only a controller, depot manager or org admin can void an inspection.",
+    );
     await user.click(button);
 
     const again = screen.getByRole("dialog");
@@ -658,6 +662,7 @@ describe("the inspection page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Keep it" }));
     expect(screen.queryByRole("button", { name: "Void inspection" })).toBeNull();
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    expect(screen.getByRole("alert")).toHaveTextContent("this inspection is already voided");
   });
 
   it("puts focus on the page heading when the read-back lands after the dialog has closed", async () => {

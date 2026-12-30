@@ -3,14 +3,15 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode 
 import { AndList } from "../AndList";
 import { AppShell, type NavGroup } from "../AppShell";
 import { Button } from "../Button";
-import { CannotBeUndone } from "../CannotBeUndone";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DriverShell } from "../DriverShell";
+import { Field } from "../Field";
 import { ListRow } from "../ListRow";
 import { PageHeader } from "../PageHeader";
 import { Sheet } from "../Sheet";
 import { TabPanel } from "../TabPanel";
 import { Tabs } from "../Tabs";
+import { TextArea } from "../TextArea";
 import { Whole } from "../Whole";
 import { Routed } from "./routed";
 
@@ -92,6 +93,7 @@ interface Question {
   opens: string;
   title: ReactNode;
   lines: ReactNode[];
+  field?: string;
   action: string;
   keep: string;
   tone?: "danger";
@@ -117,7 +119,6 @@ const questions: Question[] = [
       <>
         The truck cannot start another trip until the inspection of <Whole>TRL-02</Whole> is done.
       </>,
-      <CannotBeUndone />,
     ],
     action: "End trip",
     keep: "Keep it going",
@@ -134,9 +135,7 @@ const questions: Question[] = [
         Came back on <Whole>25 Dec 2026</Whole>, report{" "}
         <Whole>RPT-7731-CASING-4-OF-9-BLOEMFONTEIN-SHOP-2</Whole>.
       </>,
-      <>
-        It leaves the fleet. Its history stays. <CannotBeUndone />
-      </>,
+      "It leaves the fleet. Its history stays.",
     ],
     action: "Reject and scrap",
     keep: "Keep it at the retreader",
@@ -154,20 +153,35 @@ const questions: Question[] = [
         <Whole>TRL-01</Whole> is uncoupled.
       </>,
       <>
-        If <Whole>TRK-01</Whole> is on a trip, it goes on without <Whole>TRL-01</Whole>.{" "}
-        <CannotBeUndone />
+        If <Whole>TRK-01</Whole> is on a trip, it goes on without <Whole>TRL-01</Whole>.
       </>,
     ],
     action: "End rig",
     keep: "Keep it coupled",
     refused: "This rig ended on 20 Dec 2026 14:30.",
   },
+  {
+    opens: "Close a problem",
+    title: (
+      <>
+        Close the exception on tyre <Whole>T-104</Whole>?
+      </>
+    ),
+    lines: [
+      <>
+        <Whole>TRK-01</Whole> position 3: Tread below the threshold.
+      </>,
+    ],
+    field: "What was done",
+    action: "Close exception",
+    keep: "Keep it open",
+  },
 ];
 
 const ANSWER_MS = 1200;
 
 function QuestionSample({ question }: { question: Question }) {
-  const { opens, title, lines, action, keep, tone, refused } = question;
+  const { opens, title, lines, field, action, keep, tone, refused } = question;
   const opener = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<"asking" | "busy" | "refused">("asking");
@@ -196,6 +210,14 @@ function QuestionSample({ question }: { question: Question }) {
         action={action}
         keep={keep}
         tone={tone}
+        cannotBeUndone
+        field={
+          field !== undefined && (
+            <Field label={field}>
+              <TextArea />
+            </Field>
+          )
+        }
         busy={phase === "busy"}
         refusal={phase === "refused" ? <p role="alert">{refused}</p> : null}
         onConfirm={() => setPhase("busy")}

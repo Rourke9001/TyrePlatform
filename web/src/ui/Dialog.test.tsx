@@ -94,9 +94,9 @@ describe("Dialog", () => {
     expect(dialog.querySelector(".tr-dialog__body, .tr-dialog__desc")).toBeNull();
   });
 
-  it("keeps the panel inside the viewport and scrolls its body", () => {
-    expect(dialogCss).toMatch(/\.tr-dialog \{[^}]*max-height: 100%;/);
-    expect(dialogCss).toMatch(/\.tr-dialog__body \{[^}]*overflow-y: auto;/);
+  it("keeps the panel inside the viewport and scrolls it as a whole, so that the buttons come after all the words", () => {
+    expect(dialogCss).toMatch(/\.tr-dialog \{[^}]*max-height: 100%;[^}]*overflow-y: auto;/);
+    expect(dialogCss.match(/overflow-y: auto;/g)).toHaveLength(1);
   });
 
   it("breaks a word that is wider than the panel", () => {

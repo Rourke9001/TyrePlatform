@@ -754,7 +754,7 @@ describe("the trip panel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(shown);
   });
 
-  it("speaks a TY028 refusal of an end verbatim inside the question, and only once", async () => {
+  it("speaks a TY028 refusal of an end verbatim inside the question, and then at the button until it is pressed again", async () => {
     const words = "this trip has already ended; refresh to see who is on the truck now";
     serve(ON_TRIP, { [END]: refuse(422, "TY028", words) });
     renderPanel();
@@ -762,9 +762,15 @@ describe("the trip panel", () => {
     await answerEnd(question);
     expect(await within(question).findByRole("alert")).toHaveTextContent(words);
 
-    await userEvent.click(within(question).getByRole("button", { name: "Keep it going" }));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    const keep = () => screen.getByRole("button", { name: "Keep it going" });
+    await userEvent.click(keep());
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
+    await askToEnd();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(within(await askToEnd()).queryByRole("alert")).toBeNull();
+    await userEvent.click(keep());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it.each<[string, UnitTrip, string]>([

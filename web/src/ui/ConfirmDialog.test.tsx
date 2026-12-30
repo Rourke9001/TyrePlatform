@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ function question(props: Partial<ConfirmDialogProps> = {}) {
       title="End the trip of TRK-01?"
       action="End trip"
       keep="Keep it going"
+      cannotBeUndone
       busy={false}
       onConfirm={onConfirm}
       onClose={onClose}
@@ -45,6 +46,35 @@ describe("ConfirmDialog", () => {
   it("is named by the thing it would change, and described by what will happen", () => {
     const { dialog } = question();
     expect(dialog).toHaveAccessibleName("End the trip of TRK-01?");
+    expect(dialog).toHaveAccessibleDescription(
+      "TRL-01 stays coupled to it. This cannot be undone.",
+    );
+  });
+
+  it("says that it cannot be undone right above its buttons, below a field and a refusal", () => {
+    const { dialog } = question({
+      field: <input aria-label="Reason" />,
+      refusal: <p role="alert">This trip has ended.</p>,
+    });
+    const final = within(dialog).getByText("This cannot be undone.");
+    const order = [
+      within(dialog).getByText("TRL-01 stays coupled to it."),
+      within(dialog).getByLabelText("Reason"),
+      within(dialog).getByRole("alert"),
+      final,
+      button("Keep it going"),
+      button("End trip"),
+    ];
+    for (const [i, part] of order.slice(1).entries()) {
+      expect(order[i].compareDocumentPosition(part)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+    expect(final).toHaveProperty("tagName", "STRONG");
+    expect(final.closest(".tr-dialog__body")).toBeNull();
+  });
+
+  it("does not say so of an act that can be put right", () => {
+    const { dialog } = question({ cannotBeUndone: false });
+    expect(dialog).not.toHaveTextContent("undone");
     expect(dialog).toHaveAccessibleDescription("TRL-01 stays coupled to it.");
   });
 
@@ -69,6 +99,7 @@ describe("ConfirmDialog", () => {
             title={`End the trip of ${truck}?`}
             action="End trip"
             keep="Keep it going"
+            cannotBeUndone
             busy={false}
             onConfirm={() => undefined}
             onClose={() => setOpen(false)}
@@ -151,6 +182,7 @@ describe("ConfirmDialog", () => {
             title="End the trip of TRK-01?"
             action="End it"
             keep="Keep it going"
+            cannotBeUndone
             busy={false}
             onConfirm={onConfirm}
             onClose={() => setOpen(false)}
@@ -169,6 +201,14 @@ describe("ConfirmDialog", () => {
     expect(onConfirm).not.toHaveBeenCalled();
   });
 
+  it("is not answered by the second half of the double click that opened it", () => {
+    const { onConfirm } = question();
+    fireEvent.click(button("End trip"), { detail: 2 });
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.click(button("End trip"), { detail: 1 });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
   it("sends once on a double press, and says a refusal inside itself while it stays open", async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
@@ -181,6 +221,7 @@ describe("ConfirmDialog", () => {
             title="End the trip of TRK-01?"
             action="End trip"
             keep="Keep it going"
+            cannotBeUndone
             busy={phase === "busy"}
             refusal={phase === "refused" ? <p role="alert">This trip has ended.</p> : null}
             onConfirm={() => {
@@ -214,6 +255,47 @@ describe("ConfirmDialog", () => {
     expect(within(dialog).getByText("This trip has ended.")).not.toBeVisible();
   });
 
+  it("brings a refusal and the buttons under it into sight, and moves nothing when it opens or while a reason is typed", async () => {
+    const shown = vi.spyOn(Element.prototype, "scrollIntoView");
+    const user = userEvent.setup();
+    function Harness({ busy, refused }: { busy: boolean; refused: boolean }) {
+      const [reason, setReason] = useState("");
+      return (
+        <ConfirmDialog
+          open
+          title="End the trip of TRK-01?"
+          action="End trip"
+          keep="Keep it going"
+          cannotBeUndone
+          busy={busy}
+          refusal={refused ? <p role="alert">This trip has ended.</p> : null}
+          onConfirm={() => undefined}
+          onClose={() => undefined}
+          returnTo={{ current: null }}
+          field={
+            <input
+              aria-label="Reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+            />
+          }
+        >
+          <p>TRL-01 stays coupled to it.</p>
+        </ConfirmDialog>
+      );
+    }
+    const { rerender } = render(<Harness busy={false} refused={false} />);
+    rerender(<Harness busy refused={false} />);
+    expect(shown).not.toHaveBeenCalled();
+
+    rerender(<Harness busy={false} refused />);
+    expect(shown.mock.contexts).toEqual([button("End trip").parentElement]);
+    expect(button("End trip").parentElement).toContainElement(screen.getByRole("alert"));
+    await user.type(screen.getByLabelText("Reason"), "Done");
+    expect(shown).toHaveBeenCalledTimes(1);
+    shown.mockRestore();
+  });
+
   it("goes by Tab as the eye does: keep, then the act, then Close, with the refusal before them", async () => {
     const user = userEvent.setup();
     const { dialog } = question({ refusal: <p role="alert">This trip has ended.</p> });
@@ -240,6 +322,7 @@ describe("ConfirmDialog", () => {
             title="End the trip of TRK-01?"
             action="End it"
             keep="Keep it going"
+            cannotBeUndone
             busy={false}
             onConfirm={() => undefined}
             onClose={() => setOpen(false)}

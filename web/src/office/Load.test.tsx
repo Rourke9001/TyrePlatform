@@ -841,6 +841,7 @@ describe.each([
             title="Void this inspection?"
             action="Void it"
             keep="Keep it"
+            cannotBeUndone={false}
             busy={false}
             onConfirm={() => undefined}
             onClose={() => setOpen(false)}
@@ -921,6 +922,7 @@ describe.each([
             title="End the trip?"
             action="End trip"
             keep="Keep it going"
+            cannotBeUndone={false}
             busy={false}
             onConfirm={() => undefined}
             onClose={() => undefined}

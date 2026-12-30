@@ -188,6 +188,29 @@ export function submitMinimalInspection(
   });
 }
 
+export async function inspectedTruck(
+  page: Page,
+  fleetNumber: string,
+): Promise<{ unitId: string; inspectionId: string }> {
+  const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
+  const unitId = await createUnit(page, fleetNumber, "HORSE", configFor(configs, "HORSE_6X4"));
+  const task = await nominateSandboxDriver(page, unitId);
+  const context = (await apiGet(
+    page,
+    `/api/capture/vehicles/${unitId}`,
+    SANDBOX_DRIVER_HEADERS,
+  )) as CaptureContext;
+  const sent = await submitMinimalInspection(page, SANDBOX_DRIVER_HEADERS, {
+    vehicleId: unitId,
+    positionId: context.positions[0].id,
+    treadCount: context.config.treadReadingCount,
+    task_id: task.id,
+    odometer_km: 1000,
+  });
+  const { inspectionId } = (await sent.json()) as { inspectionId: string };
+  return { unitId, inspectionId };
+}
+
 export async function jpegFromPage(page: Page): Promise<Buffer> {
   const bytes = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");

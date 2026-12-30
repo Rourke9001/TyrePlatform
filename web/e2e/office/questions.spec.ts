@@ -6,7 +6,9 @@ import {
   apiGet,
   configFor,
   createUnit,
+  inspectedTruck,
   SANDBOX_CONTROLLER,
+  SANDBOX_CONTROLLER_HEADERS,
   uniqueRunSuffix,
   type AxleConfiguration,
 } from "../sandbox";
@@ -91,6 +93,74 @@ for (const width of WIDTHS) {
     }
   });
 }
+
+for (const [width, height] of [
+  [844, 390],
+  [640, 400],
+  [427, 267],
+  [390, 300],
+  [320, 256],
+] as const) {
+  test(`whoever reaches a button of a question sees that it cannot be undone, ${width} by ${height}`, async ({
+    page,
+  }) => {
+    const { unitId, inspectionId } = await inspectedTruck(
+      page,
+      `Q518-${width}-${uniqueRunSuffix()}`,
+    );
+    await page.setViewportSize({ width, height });
+    await page.goto(`/fleet/units/${unitId}/inspections/${inspectionId}`);
+    const question = await open(page, "Void inspection");
+    const reason = question.getByRole("textbox", { name: "Reason" });
+    const final = question.getByText("This cannot be undone.");
+    const keep = question.getByRole("button", { name: "Keep it" });
+    const act = question.getByRole("button", { name: "Void inspection" });
+
+    await page.keyboard.press("Tab");
+    await expect(reason).toBeFocused();
+    await expect(reason).toBeInViewport({ ratio: 1 });
+    await page.keyboard.type("Wrong truck");
+    for (const button of [keep, act]) {
+      await page.keyboard.press("Tab");
+      await expect(button).toBeFocused();
+      await expect(button).toBeInViewport({ ratio: 1 });
+      await expect(final).toBeInViewport({ ratio: 1 });
+    }
+
+    const colleague = await page.request.post(`/api/inspections/${inspectionId}/void`, {
+      headers: SANDBOX_CONTROLLER_HEADERS,
+      data: { reason: "Read twice" },
+    });
+    expect(colleague.ok()).toBe(true);
+    await page.keyboard.press("Enter");
+    for (const part of [question.getByRole("alert"), final, act]) {
+      await expect(part).toBeInViewport({ ratio: 1 });
+    }
+  });
+}
+
+test("whoever reaches a button of a long question has all its words and its field above it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.goto("/dev/design");
+  const question = await open(page, "Close a problem");
+  await page.keyboard.press("Tab");
+  await expect(question.getByRole("textbox", { name: "What was done" })).toBeFocused();
+  for (const name of ["Keep it open", "Close exception"]) {
+    await page.keyboard.press("Tab");
+    const button = question.getByRole("button", { name });
+    await expect(button).toBeFocused();
+    for (const part of [
+      question.getByText("Tread below the threshold."),
+      question.getByRole("textbox"),
+      question.getByText("This cannot be undone."),
+      button,
+    ]) {
+      await expect(part).toBeInViewport({ ratio: 1 });
+    }
+  }
+});
 
 for (const [layer, opens] of [
   ["a question", "End trip"],

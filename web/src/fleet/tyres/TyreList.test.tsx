@@ -279,7 +279,8 @@ describe("the tyre register", () => {
       expect(keptWhole(question)).toEqual(["POS1"]);
       expect(said(question)).toEqual([
         ...first,
-        "It leaves the fleet. Its history stays. This cannot be undone.",
+        "It leaves the fleet. Its history stays.",
+        "This cannot be undone.",
       ]);
       expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
         "tagName",
@@ -343,7 +344,7 @@ describe("the tyre register", () => {
     expect(server.sent(DISPOSE)).toHaveLength(1);
   });
 
-  it("speaks the server's own refusal of a disposal inside the question, and only once", async () => {
+  it("speaks the server's own refusal of a disposal inside the question, and then beside the form until it is sent again", async () => {
     fakeServer({
       [READ]: ok({ tyres: [registerTyre({ id: "t1", displayCode: "POS1" })] }),
       [DISPOSE]: refuse(422, "TY012", "no such tyre in this fleet"),
@@ -357,9 +358,11 @@ describe("the tyre register", () => {
     );
 
     await answerWith(question, "Keep it");
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("no such tyre in this fleet");
     await userEvent.click(screen.getByRole("button", { name: "Dispose" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await answerWith(screen.getByRole("dialog"), "Keep it");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -406,6 +409,23 @@ describe("the tyre register", () => {
       /proceeds are required before a sale can be recorded/i,
     );
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("says one thing at a time when a form that was refused is sent again incomplete", async () => {
+    fakeServer({
+      [READ]: ok({ tyres: [registerTyre({ id: "t1", displayCode: "POS1", disposals: ["SOLD"] })] }),
+      [DISPOSE]: refuse(422, "TY012", "no such tyre in this fleet"),
+    });
+    renderScreen();
+    const question = await askToDispose("SOLD", "100");
+    await answerWith(question, "Record as sold");
+    await within(question).findByRole("alert");
+    await answerWith(question, "Keep it");
+
+    await userEvent.clear(screen.getByLabelText("Proceeds for POS1"));
+    await userEvent.type(screen.getByLabelText("Proceeds for POS1"), " ");
+    await userEvent.click(screen.getByRole("button", { name: "Dispose" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Proceeds are required");
   });
 
   it("falls back to a generic message for a disposal refusal with an unrecognised code", async () => {

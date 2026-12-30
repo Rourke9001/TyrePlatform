@@ -67,7 +67,12 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     setOpened(null);
   });
   const e = record.exception;
+  const refusal = Object.values(move).find(({ error }) => error !== null)?.error ?? null;
+  const letGoOfRefusals = () => {
+    for (const { reset } of Object.values(move)) reset();
+  };
   const send = (which: Moved) => {
+    letGoOfRefusals();
     last.current = which;
     sentFrom.current = { state: e.state, assigneeId: e.assigneeId };
     setSaid("");
@@ -81,7 +86,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     if (active === null || active === document.body) heading.current?.focus();
   }, [opened, e.state, e.assigneeId]);
   const ask = (which: "action" | "close") => {
-    move[which].reset();
+    letGoOfRefusals();
     setOpened(which);
   };
   const keep = () => {
@@ -184,8 +189,9 @@ function RecordBodyView({ record }: { record: RecordBody }) {
         <p className="record-said" role="status">
           {said}
         </p>
-        <RefusalAlert error={move.acknowledge.error} wording={WORDING} />
-        <RefusalAlert error={move.assign.error} wording={WORDING} />
+        {opened !== "action" && opened !== "close" && (
+          <RefusalAlert error={refusal} wording={WORDING} />
+        )}
       </Card>
       {opened === "action" && (
         <ExceptionNoteDialog

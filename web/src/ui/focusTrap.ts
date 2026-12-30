@@ -103,7 +103,10 @@ export function useFocusTrap(
       let next = at === -1 ? (event.shiftKey ? n - 1 : 0) : (at + step + n) % n;
       for (let tried = 0; tried < n; tried++) {
         stops[next].focus();
-        if (document.activeElement === stops[next]) return;
+        if (document.activeElement === stops[next]) {
+          stops[next].scrollIntoView({ block: "nearest" });
+          return;
+        }
         next = (next + step + n) % n;
       }
       root.focus();

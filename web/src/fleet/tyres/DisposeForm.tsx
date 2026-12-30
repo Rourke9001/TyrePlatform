@@ -4,7 +4,6 @@ import { formatMoney, useCurrency, type Money } from "../../api/money";
 import { DISPOSALS, disposeTyre, type Disposal, type Tyre } from "../../api/tyres";
 import type { RefusalWording } from "../../api/refusal";
 import { Button } from "../../ui/Button";
-import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { FieldError } from "../../ui/Field";
 import { Select } from "../../ui/Select";
@@ -74,6 +73,7 @@ export function DisposeForm({
   function submit(e: FormEvent) {
     e.preventDefault();
     if (disposal === "") return;
+    dispose.reset();
     if (disposal === "SOLD" && proceeds.trim() === "") {
       setRefused(BLANK_PROCEEDS);
       return;
@@ -88,7 +88,6 @@ export function DisposeForm({
       focusInvalid(e.currentTarget);
       return;
     }
-    dispose.reset();
     setAsked({
       disposal,
       reason: disposal === "SCRAPPED" ? reason : undefined,
@@ -148,6 +147,7 @@ export function DisposeForm({
         </Button>
 
         <RefusalAlert message={refused} />
+        {asked === null && <RefusalAlert error={dispose.error} wording={DISPOSE_WORDING} />}
       </form>
       {asked !== null && (
         <ConfirmDialog
@@ -156,6 +156,7 @@ export function DisposeForm({
           action={QUESTIONS[asked.disposal].action}
           keep="Keep it"
           tone="danger"
+          cannotBeUndone
           busy={dispose.isPending}
           refusal={<RefusalAlert error={dispose.error} wording={DISPOSE_WORDING} />}
           onConfirm={() => dispose.submit(asked)}
@@ -166,9 +167,7 @@ export function DisposeForm({
           {asked.proceeds !== undefined && (
             <p>Sold for {formatMoney(asked.proceeds as Money, currency)}.</p>
           )}
-          <p>
-            It leaves the fleet. Its history stays. <CannotBeUndone />
-          </p>
+          <p>It leaves the fleet. Its history stays.</p>
         </ConfirmDialog>
       )}
     </>

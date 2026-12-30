@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from "react";
+import { useId, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
@@ -12,6 +12,7 @@ export interface ConfirmDialogProps {
   title: ReactNode;
   children: ReactNode;
   field?: ReactNode;
+  cannotBeUndone: boolean;
   action: string;
   keep: string;
   tone?: "default" | "danger";
@@ -26,10 +27,15 @@ export function ConfirmDialog({ open, ...question }: ConfirmDialogProps) {
   return open ? <Question {...question} /> : null;
 }
 
+function bringIntoSight(refusal: HTMLDivElement | null) {
+  if (refusal?.hasChildNodes()) refusal.parentElement?.scrollIntoView({ block: "nearest" });
+}
+
 function Question({
   title,
   children,
   field,
+  cannotBeUndone,
   action,
   keep,
   tone = "default",
@@ -40,11 +46,14 @@ function Question({
   returnTo,
 }: Omit<ConfirmDialogProps, "open">) {
   const [asked] = useState({ title, children });
+  const saidId = useId();
+  const finalId = useId();
   const [refusedBefore, setRefusedBefore] = useState<ReactNode>(null);
   const close = () => {
     if (!busy) onClose();
   };
-  const confirm = () => {
+  const confirm = ({ detail: clicksInARow }: MouseEvent) => {
+    if (clicksInARow > 1) return;
     setRefusedBefore(refusal);
     onConfirm();
   };
@@ -55,6 +64,7 @@ function Question({
       title={asked.title}
       returnTo={returnTo}
       className="tr-confirm"
+      aria-describedby={cannotBeUndone ? `${saidId} ${finalId}` : saidId}
       actions={
         <>
           {busy ? (
@@ -62,9 +72,14 @@ function Question({
               {refusedBefore}
             </div>
           ) : (
-            <div key="now" className="tr-confirm__refusal">
+            <div key="now" ref={bringIntoSight} className="tr-confirm__refusal">
               {refusal}
             </div>
+          )}
+          {cannotBeUndone && (
+            <p className="tr-confirm__final" id={finalId}>
+              <strong>This cannot be undone.</strong>
+            </p>
           )}
           <Button variant="ghost" disabled={busy} onClick={close}>
             {keep}
@@ -87,7 +102,9 @@ function Question({
       }
     >
       <InQuestion value>
-        {asked.children}
+        <div className="tr-confirm__said" id={saidId}>
+          {asked.children}
+        </div>
         {field}
       </InQuestion>
     </Dialog>

@@ -233,7 +233,8 @@ describe("open receipts", () => {
     ]);
     expect(said(question)).toEqual([
       "R4,500.00 for each of 2 tyres, BAC-00010 to BAC-00011. Check that it is not the invoice's total.",
-      "Invoice number INV-7, dated 02 Oct 2026. This cannot be undone.",
+      "Invoice number INV-7, dated 02 Oct 2026.",
+      "This cannot be undone.",
     ]);
     expect(within(question).getByText("R4,500.00 for each of 2 tyres")).toHaveProperty(
       "tagName",
@@ -265,7 +266,7 @@ describe("open receipts", () => {
     await userEvent.type(within(row).getByLabelText(number), "   ");
     await userEvent.click(within(row).getByRole("button", { name: "Save invoice" }));
     const question = screen.getByRole("dialog");
-    expect(said(question)[1]).toBe("No invoice number or date. This cannot be undone.");
+    expect(said(question)[1]).toBe("No invoice number or date.");
 
     await answerWith(question, "Go back");
     await userEvent.type(within(row).getByLabelText(number), "INV-8 of  May ");
@@ -309,7 +310,8 @@ describe("open receipts", () => {
       date: "2026-10-02",
       says: [
         "None of BAC-00010 to BAC-00013 is still in the fleet, so the price and the date are not kept.",
-        "Invoice number INV-7 is kept, and the delivery is closed. This cannot be undone.",
+        "Invoice number INV-7 is kept, and the delivery is closed.",
+        "This cannot be undone.",
       ],
     },
     {
@@ -318,7 +320,8 @@ describe("open receipts", () => {
       date: "2026-10-02",
       says: [
         "None of BAC-00010 to BAC-00013 is still in the fleet, so the price and the date are not kept.",
-        "The delivery is closed. This cannot be undone.",
+        "The delivery is closed.",
+        "This cannot be undone.",
       ],
     },
     {
@@ -327,7 +330,8 @@ describe("open receipts", () => {
       date: "",
       says: [
         "BAC-00010 is no longer in the fleet, so the price is not kept.",
-        "Invoice number INV-7 is kept, and the delivery is closed. This cannot be undone.",
+        "Invoice number INV-7 is kept, and the delivery is closed.",
+        "This cannot be undone.",
       ],
     },
     {
@@ -336,7 +340,8 @@ describe("open receipts", () => {
       date: "",
       says: [
         "BAC-00010 is no longer in the fleet, so the price is not kept.",
-        "The delivery is closed. This cannot be undone.",
+        "The delivery is closed.",
+        "This cannot be undone.",
       ],
     },
   ])(
@@ -353,7 +358,7 @@ describe("open receipts", () => {
     serve();
     renderScreen();
     const question = await askToSave("BAC-00010", "4500", { date: "2026-10-02" });
-    expect(said(question)[1]).toBe("No invoice number, dated 02 Oct 2026. This cannot be undone.");
+    expect(said(question)[1]).toBe("No invoice number, dated 02 Oct 2026.");
   });
 
   it("tells two like deliveries of one day apart, in both questions", async () => {
@@ -472,7 +477,8 @@ describe("open receipts", () => {
     expect(keptWhole(dialog)).toEqual(["01 Oct 2026", "BAC-00012"]);
     expect(said(dialog)).toEqual([
       "R4,319.91 a tyre, BAC-00012.",
-      "No invoice can be recorded afterwards. This cannot be undone.",
+      "No invoice can be recorded afterwards.",
+      "This cannot be undone.",
     ]);
     expect(within(dialog).getByText("This cannot be undone.")).toHaveProperty("tagName", "STRONG");
     expect(server.sent(KEEP)).toEqual([]);
@@ -553,7 +559,7 @@ describe("open receipts", () => {
       expect(opener).toHaveFocus();
     });
 
-    it("says a refusal inside itself, and opens without it the next time", async () => {
+    it("says a refusal inside itself, then in the row, and opens without it the next time", async () => {
       serve({ [KEEP]: refuse(422, "TY026", "this receipt's price is final") });
       renderScreen();
       const { opener, dialog } = await openKeep();
@@ -563,6 +569,9 @@ describe("open receipts", () => {
       );
 
       await userEvent.click(within(dialog).getByRole("button", { name: "Go back" }));
+      expect(within(opener.closest("tr")!).getByRole("alert")).toHaveTextContent(
+        "this receipt's price is final",
+      );
       await userEvent.click(opener);
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       expect(screen.queryByRole("alert")).toBeNull();
@@ -595,7 +604,7 @@ describe("open receipts", () => {
     );
   });
 
-  it("speaks a refused invoice inside the question, and only once", async () => {
+  it("speaks a refused invoice inside the question, and then beside the form until it is sent again", async () => {
     const words = "this receipt's price is final and does not change";
     serve({ [INVOICE]: refuse(422, "TY026", words) });
     renderScreen();
@@ -604,7 +613,7 @@ describe("open receipts", () => {
     expect(await within(question).findByRole("alert")).toHaveTextContent(words);
 
     await userEvent.click(within(question).getByRole("button", { name: "Go back" }));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(words);
     await userEvent.click(screen.getByRole("button", { name: "Save invoice" }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();

@@ -241,7 +241,8 @@ describe("the retread queue", () => {
     expect(keptWhole(question)).toEqual(["POS1", "20 Aug 2026", "RPT-2 of batch 4"]);
     expect(said(question)).toEqual([
       "Came back on 20 Aug 2026, report RPT-2 of batch 4.",
-      "It leaves the fleet. Its history stays. This cannot be undone.",
+      "It leaves the fleet. Its history stays.",
+      "This cannot be undone.",
     ]);
     expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
       "tagName",
@@ -297,6 +298,12 @@ describe("the retread queue", () => {
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("alert")).toHaveTextContent(words);
+
+    const reference = screen.getByLabelText("Report reference for POS1");
+    await userEvent.clear(reference);
+    await userEvent.type(reference, " ");
+    await userEvent.click(screen.getByRole("button", { name: "Log return" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("are all required");
   });
 
   it("renders TY015's message verbatim when the casing is at its retread cap", async () => {

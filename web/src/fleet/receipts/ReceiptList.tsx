@@ -13,7 +13,6 @@ import { theReceipts } from "../../office/reads";
 import { useTenantDate } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { EmptyState } from "../../ui/EmptyState";
 import { PageHeader } from "../../ui/PageHeader";
@@ -131,6 +130,7 @@ function ReceiptRow({
           />
         )}
         <RefusalAlert error={listPrice.error} wording={RECEIPT_WORDING} />
+        {!keeping && <RefusalAlert error={keep.error} wording={RECEIPT_WORDING} />}
         <ConfirmDialog
           open={keeping}
           title={
@@ -140,6 +140,7 @@ function ReceiptRow({
           }
           action="Keep the estimate"
           keep="Go back"
+          cannotBeUndone
           busy={keep.isPending}
           refusal={<RefusalAlert error={keep.error} wording={RECEIPT_WORDING} />}
           onConfirm={() => keep.submit(undefined)}
@@ -156,9 +157,7 @@ function ReceiptRow({
               }
             />
           </p>
-          <p>
-            No invoice can be recorded afterwards. <CannotBeUndone />
-          </p>
+          <p>No invoice can be recorded afterwards.</p>
         </ConfirmDialog>
       </td>
     </tr>

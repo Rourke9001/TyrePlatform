@@ -333,7 +333,7 @@ describe("ExceptionRecord", () => {
     },
   );
 
-  it("opens the question without the note and the refusal of the time before", async () => {
+  it("says a refusal in the question, then on the page, and opens without it and without the note", async () => {
     const user = userEvent.setup();
     fakeServer({
       [READ]: ok(OPEN),
@@ -346,11 +346,52 @@ describe("ExceptionRecord", () => {
     expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
       "this exception is closed",
     );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Keep it open" }));
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("this exception is closed");
 
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByRole("textbox", { name: "What was done" })).toHaveValue("");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Keep it open" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the refusal of Mark actioned on the page when the record that is read again has no such button", async () => {
+    const user = userEvent.setup();
+    const closed = exceptionRecord({ exception: { state: "CLOSED", open: false }, moves: [] });
+    const server = fakeServer({
+      [READ]: [ok(OPEN), ok(closed)],
+      [ACTION]: refuse(422, "TY030", "this exception is closed"),
+    });
+    render(MANAGE);
+    await user.click(await screen.findByRole("button", { name: "Mark actioned" }));
+    const question = screen.getByRole("dialog");
+    await user.click(within(question).getByRole("button", { name: "Mark actioned" }));
+    await waitFor(() => expect(server.sent(READ)).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull());
+    expect(question).toBeInTheDocument();
+    await user.click(within(question).getByRole("button", { name: "Go back" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("this exception is closed");
+  });
+
+  it("lets go of a refusal when the next move is sent", async () => {
+    const user = userEvent.setup();
+    fakeServer({
+      [READ]: ok(OPEN),
+      [ACTION]: refuse(422, "TY030", "it was acknowledged by somebody else"),
+      [ACKNOWLEDGE]: ok(OPEN),
+    });
+    render(MANAGE);
+    await user.click(await screen.findByRole("button", { name: "Mark actioned" }));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Mark actioned" }),
+    );
+    await within(screen.getByRole("dialog")).findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Go back" }));
+    expect(screen.getByRole("alert")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Acknowledge" }));
+    expect(await screen.findByText("Acknowledged.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

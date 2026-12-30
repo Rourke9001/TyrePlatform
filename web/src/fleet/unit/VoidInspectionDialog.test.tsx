@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { useVoidInspection } from "./inspections.data";
 import { VoidInspectionDialog } from "./VoidInspectionDialog";
 import { getDevTenantId } from "../../api/devTenant";
 import type { InspectionUnit } from "../../api/inspections";
@@ -27,20 +28,26 @@ const INSPECTION = unitInspection({
   driver: { id: "d1", displayName: "Melusi" },
 });
 
-function renderDialog(client = testQueryClient()) {
-  const onClose = vi.fn();
-  const onVoided = vi.fn();
-  const view = renderWithActor(
+function OnItsPage({ onClose, onVoided }: { onClose: () => void; onVoided: () => void }) {
+  return (
     <VoidInspectionDialog
       onClose={onClose}
       inspection={INSPECTION}
       units={UNITS}
       inspectedAtText="20 Nov 2026 10:03"
-      onVoided={onVoided}
+      write={useVoidInspection("i1", onVoided)}
       returnTo={{ current: null }}
-    />,
-    { capabilities: ["ViewFleet", "VoidInspection"], client },
+    />
   );
+}
+
+function renderDialog(client = testQueryClient()) {
+  const onClose = vi.fn();
+  const onVoided = vi.fn();
+  const view = renderWithActor(<OnItsPage onClose={onClose} onVoided={onVoided} />, {
+    capabilities: ["ViewFleet", "VoidInspection"],
+    client,
+  });
   return { ...view, onClose, onVoided, client };
 }
 
@@ -52,7 +59,8 @@ describe("the void dialog", () => {
     expect(keptWhole(dialog)).toEqual(["HORSE", "20 Nov 2026 10:03", "HORSE", "LINK6", "LINK12"]);
     expect(said(dialog)).toEqual([
       "Read on 20 Nov 2026 10:03 by Melusi: HORSE, LINK6 and LINK12.",
-      "It stays on record as voided, its readings stop counting, and no new inspection is asked for. This cannot be undone.",
+      "It stays on record as voided, its readings stop counting, and no new inspection is asked for.",
+      "This cannot be undone.",
     ]);
     expect(within(dialog).getByText("This cannot be undone.")).toHaveProperty("tagName", "STRONG");
   });

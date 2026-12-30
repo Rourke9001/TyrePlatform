@@ -4,7 +4,6 @@ import { formatMoney, useCurrency, type Money } from "../../api/money";
 import { recordReceiptInvoice, type MoveResult, type OpenReceipt } from "../../api/receipts";
 import { useTenantDate } from "../../time/tenantTime";
 import { Button } from "../../ui/Button";
-import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
 import { TextInput } from "../../ui/TextInput";
@@ -80,6 +79,7 @@ export function InvoiceForm({
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    record.reset();
     if (price.trim() === "") {
       setRefused("Enter the unit price from the invoice.");
       return;
@@ -92,7 +92,6 @@ export function InvoiceForm({
     const body: InvoiceBody = { price: withoutLeadingZeros(price) };
     if (invoiceNumber.trim() !== "") body.invoiceNumber = invoiceNumber.trim();
     if (invoiceDate !== "") body.invoiceDate = invoiceDate;
-    record.reset();
     setAsked(body);
   }
 
@@ -137,6 +136,7 @@ export function InvoiceForm({
           Save invoice
         </Button>
         <RefusalAlert message={refused} />
+        {asked === null && <RefusalAlert error={record.error} wording={RECEIPT_WORDING} />}
       </form>
       {asked !== null && (
         <ConfirmDialog
@@ -148,6 +148,7 @@ export function InvoiceForm({
           }
           action="Save invoice"
           keep="Go back"
+          cannotBeUndone
           busy={record.isPending}
           refusal={<RefusalAlert error={record.error} wording={RECEIPT_WORDING} />}
           onConfirm={() => record.submit(asked)}
@@ -169,8 +170,7 @@ export function InvoiceForm({
                     Invoice number <Whole>{asked.invoiceNumber}</Whole> is kept, and the delivery is
                     closed.
                   </>
-                )}{" "}
-                <CannotBeUndone />
+                )}
               </p>
             </>
           ) : (
@@ -180,8 +180,7 @@ export function InvoiceForm({
                 {receipt.quantity > 1 && " Check that it is not the invoice's total."}
               </p>
               <p>
-                <InvoiceTyped number={asked.invoiceNumber} date={asked.invoiceDate} />{" "}
-                <CannotBeUndone />
+                <InvoiceTyped number={asked.invoiceNumber} date={asked.invoiceDate} />
               </p>
             </>
           )}

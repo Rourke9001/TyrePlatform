@@ -1,7 +1,6 @@
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { subjectPositionLabel } from "../domain/vocabulary";
-import { CannotBeUndone } from "../ui/CannotBeUndone";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Field } from "../ui/Field";
 import type { ExceptionRow } from "../api/dashboard";
@@ -98,6 +97,7 @@ export function ExceptionNoteDialog({
       title={title(<Thing exception={exception} />)}
       action={action}
       keep={keep}
+      cannotBeUndone
       busy={busy}
       refusal={<RefusalAlert error={error} wording={wording} />}
       onConfirm={send}
@@ -126,9 +126,6 @@ export function ExceptionNoteDialog({
     >
       <p>
         <Problem exception={exception} />
-      </p>
-      <p>
-        <CannotBeUndone />
       </p>
     </ConfirmDialog>
   );

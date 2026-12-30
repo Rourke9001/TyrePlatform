@@ -3,18 +3,7 @@ import { expect, test } from "@playwright/test";
 import { actAsSandboxUser } from "../admin";
 import { everyReadFails, lookAgain, noticeOf } from "../failedReads";
 import { isDrawn, purchaseDateAtTheFoot } from "../fieldAtTheFoot";
-import {
-  apiGet,
-  configFor,
-  createUnit,
-  nominateSandboxDriver,
-  SANDBOX_CONTROLLER,
-  SANDBOX_DRIVER_HEADERS,
-  submitMinimalInspection,
-  uniqueRunSuffix,
-  type AxleConfiguration,
-  type CaptureContext,
-} from "../sandbox";
+import { inspectedTruck, SANDBOX_CONTROLLER, uniqueRunSuffix } from "../sandbox";
 
 test.beforeEach(async ({ page }) => {
   await actAsSandboxUser(page, SANDBOX_CONTROLLER);
@@ -74,23 +63,10 @@ for (const [width, height] of [
   test(`a failed read of the page behind moves nothing in a question, and is said when it closes, ${width} by ${height}`, async ({
     page,
   }) => {
-    const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
-    const truck = `N531-${width}-${uniqueRunSuffix()}`;
-    const unitId = await createUnit(page, truck, "HORSE", configFor(configs, "HORSE_6X4"));
-    const task = await nominateSandboxDriver(page, unitId);
-    const context = (await apiGet(
+    const { unitId, inspectionId } = await inspectedTruck(
       page,
-      `/api/capture/vehicles/${unitId}`,
-      SANDBOX_DRIVER_HEADERS,
-    )) as CaptureContext;
-    const sent = await submitMinimalInspection(page, SANDBOX_DRIVER_HEADERS, {
-      vehicleId: unitId,
-      positionId: context.positions[0].id,
-      treadCount: context.config.treadReadingCount,
-      task_id: task.id,
-      odometer_km: 1000,
-    });
-    const { inspectionId } = (await sent.json()) as { inspectionId: string };
+      `N531-${width}-${uniqueRunSuffix()}`,
+    );
 
     await page.setViewportSize({ width, height });
     await page.goto(`/fleet/units/${unitId}/inspections/${inspectionId}`);

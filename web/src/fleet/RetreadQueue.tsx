@@ -9,7 +9,6 @@ import { theRetreads, theTyreCatalogue } from "../office/reads";
 import { useTenantDate } from "../time/tenantTime";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
-import { CannotBeUndone } from "../ui/CannotBeUndone";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { EmptyState } from "../ui/EmptyState";
 import { Field } from "../ui/Field";
@@ -99,6 +98,7 @@ function RetreadReturnRow({
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    logReturn.reset();
     const reference = reportReference.trim();
     if (outcome === "" || returnedOn === "" || reference === "") {
       setRefused(INCOMPLETE_RETURN);
@@ -126,7 +126,6 @@ function RetreadReturnRow({
         ...(patternId === job.patternId ? {} : { newPatternId: patternId }),
       });
     } else {
-      logReturn.reset();
       setAsked({
         returnedOn,
         casingAccepted: false,
@@ -290,6 +289,7 @@ function RetreadReturnRow({
             action="Reject and scrap"
             keep="Keep it at the retreader"
             tone="danger"
+            cannotBeUndone
             busy={logReturn.isPending}
             refusal={<RefusalAlert error={logReturn.error} wording={RETURN_WORDING} />}
             onConfirm={() => logReturn.submit(asked)}
@@ -300,9 +300,7 @@ function RetreadReturnRow({
               Came back on <Whole>{asDate(asked.returnedOn)}</Whole>, report{" "}
               <Whole>{asked.reportReference}</Whole>.
             </p>
-            <p>
-              It leaves the fleet. Its history stays. <CannotBeUndone />
-            </p>
+            <p>It leaves the fleet. Its history stays.</p>
           </ConfirmDialog>
         )}
       </td>

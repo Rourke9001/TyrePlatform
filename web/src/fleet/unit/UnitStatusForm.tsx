@@ -5,7 +5,6 @@ import type { RefusalWording } from "../../api/refusal";
 import { setUnitStatus, type StatusChange, type Unit, type VehicleStatus } from "../../api/units";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
@@ -71,13 +70,13 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (chosen === null) return;
+    save.reset();
     if (chosen === "DISPOSED") {
       if (reason.trim() === "") {
         setReasonMissing(true);
         focusInvalid(e.currentTarget);
         return;
       }
-      save.reset();
       setAsked({ change: { status: chosen, reason }, typedReason: reason });
       return;
     }
@@ -142,15 +141,14 @@ export function UnitStatusForm({ unit, readAt }: { unit: Unit; readAt: number })
           action="Set to Disposed"
           keep="Keep it"
           tone="danger"
+          cannotBeUndone
           busy={save.isPending}
           refusal={<RefusalAlert error={save.error} wording={STATUS_WORDING} />}
           onConfirm={() => save.submit(asked)}
           onClose={() => setAsked(null)}
           returnTo={setButton}
         >
-          <p>
-            It leaves the fleet. Its history stays. <CannotBeUndone />
-          </p>
+          <p>It leaves the fleet. Its history stays.</p>
           <p>
             If it comes back, it is added as a new{" "}
             {unit.unitKind === "TRAILER" ? "trailer" : "truck"} with another number.

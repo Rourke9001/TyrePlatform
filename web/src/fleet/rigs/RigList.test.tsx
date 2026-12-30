@@ -134,7 +134,8 @@ describe("the rigs list", () => {
       [0, 2, 1],
       [
         "LINK-A and LINK-B are uncoupled.",
-        "If HORSE-1 is on a trip, it goes on without them. This cannot be undone.",
+        "If HORSE-1 is on a trip, it goes on without them.",
+        "This cannot be undone.",
       ],
       ["LINK-A", "LINK-B", "HORSE-1"],
       "Keep them coupled",
@@ -144,7 +145,8 @@ describe("the rigs list", () => {
       [0, 1],
       [
         "LINK-A is uncoupled.",
-        "If HORSE-1 is on a trip, it goes on without LINK-A. This cannot be undone.",
+        "If HORSE-1 is on a trip, it goes on without LINK-A.",
+        "This cannot be undone.",
       ],
       ["LINK-A", "HORSE-1", "LINK-A"],
       "Keep it coupled",
@@ -192,18 +194,31 @@ describe("the rigs list", () => {
     expect(server.sent(END)).toEqual([{}]);
   });
 
-  it("speaks a TY017 refusal inside the question, and only once", async () => {
+  it("speaks a TY017 refusal inside the question, and then in the row of that rig until it is asked again", async () => {
     const words = "this rig ended on 2026-07-20 14:30";
-    fakeServer({ [READ]: ok([rig({ id: "r1" })]), [END]: refuse(422, "TY017", words) });
+    const other = rig({ id: "r2", motiveVehicleId: "u9", motiveFleetNumber: "HORSE-9" });
+    fakeServer({ [READ]: ok([other, rig({ id: "r1" })]), [END]: refuse(422, "TY017", words) });
     renderList(["ViewFleet", "ManageAssignments"]);
+    const row = (await screen.findByRole("link", { name: "HORSE-1" })).closest("tr")!;
+    const askToEnd = async () => {
+      await userEvent.click(within(row).getByRole("button", { name: "End rig" }));
+      return screen.getByRole("dialog", { name: "End the rig of HORSE-1?" });
+    };
 
     const question = await askToEnd();
     await answerEnd(question);
     expect(await within(question).findByRole("alert")).toHaveTextContent(words);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
 
-    await userEvent.click(within(question).getByRole("button", { name: "Keep them coupled" }));
+    const keep = () => screen.getByRole("button", { name: "Keep them coupled" });
+    await userEvent.click(keep());
+    expect(within(row).getByRole("alert")).toHaveTextContent(words);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    await askToEnd();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(within(await askToEnd()).queryByRole("alert")).toBeNull();
+    await userEvent.click(keep());
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows the empty states when there are no rigs", async () => {

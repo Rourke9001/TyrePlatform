@@ -20,7 +20,6 @@ import { boxSays } from "../../office/words";
 import { useTenantDate, useTenantInstant } from "../../time/tenantTime";
 import { AndList } from "../../ui/AndList";
 import { Button } from "../../ui/Button";
-import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
@@ -133,6 +132,7 @@ function EndTrip({ trip, due }: { trip: Trip; due: TripBlocker[] | null }) {
       >
         End trip
       </Button>
+      {!asking && <RefusalAlert error={end.error} wording={TRIP_WORDING} />}
       <ConfirmDialog
         open={asking}
         title={
@@ -142,6 +142,7 @@ function EndTrip({ trip, due }: { trip: Trip; due: TripBlocker[] | null }) {
         }
         action="End trip"
         keep="Keep it going"
+        cannotBeUndone
         busy={end.isPending}
         refusal={<RefusalAlert error={end.error} wording={TRIP_WORDING} />}
         onConfirm={() => end.submit(undefined)}
@@ -159,9 +160,6 @@ function EndTrip({ trip, due }: { trip: Trip; due: TripBlocker[] | null }) {
           </p>
         )}
         <NextTrip motive={trip.motive} due={due} />
-        <p>
-          <CannotBeUndone />
-        </p>
       </ConfirmDialog>
     </>
   );

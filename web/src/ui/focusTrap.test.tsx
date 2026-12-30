@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState, type ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { useFocusTrap } from "./focusTrap";
 
@@ -68,6 +68,24 @@ describe("useFocusTrap", () => {
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "Outer" })).toBeNull();
+  });
+
+  it("brings the whole of what Tab reaches into sight, and moves nothing for a press", async () => {
+    const shown = vi.spyOn(Element.prototype, "scrollIntoView");
+    const user = userEvent.setup();
+    render(
+      <Trap name="Question" onEscape={() => undefined}>
+        <textarea aria-label="Reason" />
+        <button type="button">Save</button>
+      </Trap>,
+    );
+    await user.tab();
+    const reason = screen.getByLabelText("Reason");
+    expect(reason).toHaveFocus();
+    expect(shown.mock.contexts).toEqual([reason]);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(shown).toHaveBeenCalledTimes(1);
+    shown.mockRestore();
   });
 
   it("keeps the page from scrolling until the last trap is gone", async () => {

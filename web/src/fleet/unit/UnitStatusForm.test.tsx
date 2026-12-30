@@ -100,8 +100,9 @@ describe("setting a unit's status", () => {
       const question = await askToDispose();
       expect(keptWhole(question)).toEqual(["HORSE-1"]);
       expect(said(question)).toEqual([
-        "It leaves the fleet. Its history stays. This cannot be undone.",
+        "It leaves the fleet. Its history stays.",
         comesBack,
+        "This cannot be undone.",
       ]);
       expect(within(question).getByText("This cannot be undone.")).toHaveProperty(
         "tagName",

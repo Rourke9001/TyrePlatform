@@ -34,7 +34,8 @@ import {
 } from "./inspection.view";
 import { useCan } from "../../auth/actorContext";
 import { PhotoShelf } from "../PhotoShelf";
-import { VoidInspectionDialog } from "./VoidInspectionDialog";
+import { useVoidInspection } from "./inspections.data";
+import { VoidInspectionDialog, VoidRefusal } from "./VoidInspectionDialog";
 import "./unit.css";
 
 export function InspectionPage({ unitId, inspectionId }: { unitId: string; inspectionId: string }) {
@@ -52,6 +53,10 @@ function InspectionBody({ unitId, detail }: { unitId: string; detail: Inspection
   const [status, setStatus] = useState("");
   const canVoid = useCan("VoidInspection");
   const [voiding, setVoiding] = useState(false);
+  const write = useVoidInspection(detail.inspection.inspectionId, () => {
+    setVoiding(false);
+    setStatus("Inspection voided. Its readings no longer count toward condition or exceptions.");
+  });
   const asInstant = useTenantInstant();
   const units = useUnitLabels();
   const row = detail.inspection;
@@ -217,6 +222,7 @@ function InspectionBody({ unitId, detail }: { unitId: string; detail: Inspection
               }}
               onClick={() => {
                 offered.current = true;
+                write.reset();
                 setVoiding(true);
               }}
             >
@@ -230,6 +236,7 @@ function InspectionBody({ unitId, detail }: { unitId: string; detail: Inspection
       <p role="status" className={status === "" ? "tr-vh" : "unit-note"}>
         {status}
       </p>
+      {!voiding && <VoidRefusal error={write.error} />}
       {voiding && (
         <VoidInspectionDialog
           onClose={() => {
@@ -239,12 +246,7 @@ function InspectionBody({ unitId, detail }: { unitId: string; detail: Inspection
           inspection={row}
           units={detail.units}
           inspectedAtText={inspectedAtText}
-          onVoided={() => {
-            setVoiding(false);
-            setStatus(
-              "Inspection voided. Its readings no longer count toward condition or exceptions.",
-            );
-          }}
+          write={write}
           returnTo={voidButton}
         />
       )}

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { endRig, type Rig } from "../../api/combinations";
@@ -10,7 +10,6 @@ import { theRigs } from "../../office/reads";
 import { useTenantDate } from "../../time/tenantTime";
 import { AndList } from "../../ui/AndList";
 import { Button } from "../../ui/Button";
-import { CannotBeUndone } from "../../ui/CannotBeUndone";
 import { Card } from "../../ui/Card";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { TableScroll } from "../../ui/DataTable";
@@ -58,7 +57,7 @@ function WhatEnds({ rig }: { rig: Rig }) {
       </p>
       <p>
         If <Whole>{rig.motiveFleetNumber}</Whole> is on a trip, it goes on without{" "}
-        {one ? trailers : "them"}. <CannotBeUndone />
+        {one ? trailers : "them"}.
       </p>
     </>
   );
@@ -69,11 +68,13 @@ function RigTable({
   rigs,
   until = false,
   onEnd,
+  answer,
 }: {
   label: string;
   rigs: Rig[];
   until?: boolean;
   onEnd?: (rig: Rig, pressed: HTMLButtonElement) => void;
+  answer?: (rig: Rig) => ReactNode;
 }) {
   const asDate = useTenantDate();
   return (
@@ -105,6 +106,7 @@ function RigTable({
                 {onEnd && (
                   <td>
                     <Button onClick={(e) => onEnd(rig, e.currentTarget)}>End rig</Button>
+                    {answer?.(rig)}
                   </td>
                 )}
               </tr>
@@ -120,19 +122,23 @@ export function RigList() {
   const canEnd = useCan("ManageAssignments");
 
   const [asked, setAsked] = useState<Rig | null>(null);
+  const [asking, setAsking] = useState(false);
   const pressed = useRef<HTMLButtonElement>(null);
 
   const end = useFormMutation({
     mutate: (rigId: string) => endRig(rigId, {}),
     invalidate: [rigsKey(tenantKey), vehiclesKey(tenantKey)],
-    onSuccess: () => setAsked(null),
+    onSuccess: () => setAsking(false),
   });
 
   function askToEnd(rig: Rig, button: HTMLButtonElement) {
     pressed.current = button;
     end.reset();
     setAsked(rig);
+    setAsking(true);
   }
+
+  const refusal = <RefusalAlert error={end.error} wording={END_WORDING} />;
 
   return (
     <>
@@ -141,18 +147,19 @@ export function RigList() {
       )}
       {asked !== null && (
         <ConfirmDialog
-          open
+          open={asking}
           title={
             <>
               End the rig of <Whole>{asked.motiveFleetNumber}</Whole>?
             </>
           }
           action="End rig"
+          cannotBeUndone
           keep={towedBy(asked).length === 1 ? "Keep it coupled" : "Keep them coupled"}
           busy={end.isPending}
-          refusal={<RefusalAlert error={end.error} wording={END_WORDING} />}
+          refusal={refusal}
           onConfirm={() => end.submit(asked.id)}
-          onClose={() => setAsked(null)}
+          onClose={() => setAsking(false)}
           returnTo={pressed}
         >
           <WhatEnds rig={asked} />
@@ -175,6 +182,7 @@ export function RigList() {
                   label="Open rigs table"
                   rigs={open}
                   onEnd={canEnd ? askToEnd : undefined}
+                  answer={(rig) => !asking && rig.id === asked?.id && refusal}
                 />
               )}
 

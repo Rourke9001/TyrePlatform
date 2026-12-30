@@ -280,6 +280,7 @@ function Details({
         }
         action="Remove and save"
         keep="Go back"
+        cannotBeUndone={false}
         busy={save.isPending}
         refusal={<RefusalAlert error={save.error} wording={EDIT_WORDING} />}
         onConfirm={() => asking !== null && press(asking)}
