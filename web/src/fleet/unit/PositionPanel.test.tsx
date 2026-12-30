@@ -1,7 +1,7 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, onTestFinished, vi, beforeEach, afterEach } from "vitest";
 
 import type { PositionState } from "./condition.view";
 import { PositionPanel } from "./PositionPanel";
@@ -86,29 +86,167 @@ describe("a position panel", () => {
     expect(within(picker).queryByRole("option", { name: "TY008" })).toBeNull();
   });
 
-  it("lets go of a tyre that somebody else has fitted meanwhile, and sends nothing", async () => {
-    stubFetch();
-    const client = testQueryClient();
-    const u = unit({ positions: [unitPosition({ id: "p1" })], hasOdometer: false });
-    const capabilities = ["ManageAssets", "ViewFleet"];
-    renderWithActor(<PositionPanel unit={u} position={u.positions[0]} />, { capabilities, client });
-    const picker = await screen.findByRole("combobox", { name: "Tyre" });
-    await userEvent.selectOptions(
-      picker,
-      await within(picker).findByRole("option", { name: "TY007" }),
-    );
-    await userEvent.type(screen.getByLabelText("Tread (mm)"), "14.0");
-    const fit = screen.getByRole("button", { name: "Fit tyre" });
-    expect(fit).toBeEnabled();
+  describe("what was typed for a tyre", () => {
+    const NEXT = registerTyre({ id: "t9", displayCode: "TY009" });
+    const picker = () => screen.getByRole("combobox", { name: "Tyre" });
+    const tread = () => screen.getByLabelText("Tread (mm)");
+    const press = () => userEvent.click(screen.getByRole("button", { name: "Fit tyre" }));
+    const fits = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST");
 
-    const fitted = STOCK.map((t) => ({ ...t, state: "FITTED" }));
-    vi.mocked(fetch).mockImplementation(() => Promise.resolve(respond(200, { tyres: fitted })));
-    await act(() => client.invalidateQueries());
-    await waitFor(() => expect(picker).toHaveValue(""));
-    expect(fit).toBeDisabled();
-    fireEvent.submit(picker.closest("form")!);
-    expect(vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
-    expect(screen.getByLabelText("Tread (mm)")).toHaveValue("14.0");
+    async function openFit(inStock: typeof STOCK) {
+      stubFetch();
+      const client = testQueryClient();
+      const stockIs = (tyres: typeof STOCK) => {
+        const answer = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation((input, init) =>
+          requestedUrl(input).startsWith("/api/tyres")
+            ? Promise.resolve(respond(200, { tyres }))
+            : answer(input, init),
+        );
+        return act(() => client.invalidateQueries());
+      };
+      await stockIs(inStock);
+      const u = unit({ positions: [unitPosition({ id: "p1" })], hasOdometer: true });
+      const capabilities = ["ManageAssets", "ViewFleet"];
+      renderWithActor(<PositionPanel unit={u} position={u.positions[0]} />, {
+        capabilities,
+        client,
+      });
+      await screen.findByRole("option", { name: "TY007" });
+      return { stockIs, client };
+    }
+
+    async function typeFor(tyreId: string, mm: string) {
+      await userEvent.selectOptions(picker(), tyreId);
+      await userEvent.type(tread(), mm);
+      await userEvent.click(screen.getByRole("radio", { name: "Mark outboard" }));
+      await userEvent.type(screen.getByLabelText("Odometer"), "125000");
+    }
+
+    it("stays with a tyre that left stock, which is named and refused, and never goes to the next", async () => {
+      const { stockIs } = await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      await stockIs([{ ...STOCK[0], state: "FITTED" }, NEXT]);
+      await waitFor(() => expect(picker()).toHaveDisplayValue("TY007 (no longer listed)"));
+      await press();
+      expect(screen.getByRole("alert").textContent).toBe(
+        "TY007 is no longer listed in stock. Choose another tyre, enter its tread and say where its mark is.",
+      );
+      expect(fits()).toEqual([]);
+      expect(tread()).toHaveValue("13.5");
+
+      await userEvent.selectOptions(picker(), "t9");
+      expect(tread()).toHaveValue("");
+      expect(screen.getByLabelText("Odometer")).toHaveValue("125000");
+      await userEvent.type(tread(), "18");
+      await userEvent.click(screen.getByRole("radio", { name: "Mark inboard" }));
+      await press();
+      await waitFor(() => expect(fits()).toHaveLength(1));
+      expect(JSON.parse(fits()[0][1]?.body as string)).toMatchObject({
+        tyreId: "t9",
+        treadMm: "18",
+        mountOrientation: "MARK_INBOARD",
+        odometer: 125000,
+      });
+      await waitFor(() => expect(picker()).toHaveValue(""));
+      expect(tread()).toHaveValue("");
+    });
+
+    it("is refused in the window, at each press", async () => {
+      const shown = vi.spyOn(Element.prototype, "scrollIntoView");
+      onTestFinished(() => shown.mockRestore());
+      const { stockIs } = await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      await stockIs([NEXT]);
+      await waitFor(() => expect(picker()).toHaveDisplayValue("TY007 (no longer listed)"));
+      shown.mockClear();
+      await press();
+      await press();
+      const alert = screen.getByRole("alert");
+      expect(shown.mock.contexts).toEqual([alert, alert]);
+    });
+
+    it("is not called out of stock when the stock may no longer be read", async () => {
+      const { client } = await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      vi.mocked(fetch).mockResolvedValue(respond(403, { code: "forbidden", message: "no" }));
+      await act(() => client.invalidateQueries());
+      await waitFor(() => expect(screen.getByRole("button", { name: "Fit tyre" })).toBeDisabled());
+      fireEvent.submit(tread().closest("form")!);
+      expect(screen.queryByText(/no longer listed/)).toBeNull();
+      expect(tread()).toHaveValue("13.5");
+    });
+
+    it("goes when another tyre in stock is chosen", async () => {
+      await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      await userEvent.selectOptions(picker(), "t9");
+      expect(tread()).toHaveValue("");
+    });
+
+    it.each([
+      ["at once", ["t9"]],
+      ["after no tyre was chosen", ["", "t9"]],
+    ])(
+      "asks where the mark of the next tyre is, chosen %s, and stores nothing before",
+      async (_, picks) => {
+        await openFit([STOCK[0], NEXT]);
+        await typeFor("t7", "13.5");
+        for (const tyreId of picks) await userEvent.selectOptions(picker(), tyreId);
+        await userEvent.type(tread(), "18");
+        await press();
+        expect(fits()).toEqual([]);
+        expect(screen.queryByRole("radio", { checked: true })).toBeNull();
+        expect(screen.getByRole("alert").textContent).toBe(
+          "Say where the mark of TY009 is: outboard, inboard or unknown.",
+        );
+        expect(screen.getByRole("radio", { name: "Mark outboard" })).toHaveFocus();
+        await userEvent.click(screen.getByRole("radio", { name: "Unknown" }));
+        await press();
+        await waitFor(() => expect(fits()).toHaveLength(1));
+        expect(JSON.parse(fits()[0][1]?.body as string)).toMatchObject({
+          tyreId: "t9",
+          treadMm: "18",
+          mountOrientation: "UNKNOWN",
+        });
+      },
+    );
+
+    it("asks about the next tyre alone, once the server has refused the first", async () => {
+      await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      const reads = vi.mocked(fetch).getMockImplementation()!;
+      const said = "this tyre is FITTED on SBX-H03 position 6; remove it before fitting it again";
+      vi.mocked(fetch).mockImplementation((input, init) =>
+        init?.method === "POST"
+          ? Promise.resolve(respond(409, { code: "tyre_already_fitted", message: said }))
+          : reads(input, init),
+      );
+      await press();
+      expect(await screen.findByText(said)).toBeInTheDocument();
+      await userEvent.selectOptions(picker(), "t9");
+      await userEvent.type(tread(), "18");
+      await press();
+      expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
+        "Say where the mark of TY009 is: outboard, inboard or unknown.",
+      ]);
+    });
+
+    it("leaves the way round unknown for the next tyre when nobody had said it", async () => {
+      await openFit([STOCK[0], NEXT]);
+      await userEvent.selectOptions(picker(), "t7");
+      await userEvent.selectOptions(picker(), "t9");
+      expect(screen.getByRole("radio", { name: "Unknown" })).toBeChecked();
+    });
+
+    it("stays when it was typed before a tyre was chosen", async () => {
+      await openFit([STOCK[0], NEXT]);
+      await userEvent.type(tread(), "13.5");
+      await userEvent.click(screen.getByRole("radio", { name: "Mark inboard" }));
+      await userEvent.selectOptions(picker(), "t9");
+      expect(tread()).toHaveValue("13.5");
+      expect(screen.getByRole("radio", { name: "Mark inboard" })).toBeChecked();
+    });
   });
 
   it("asks for an odometer on a unit that has one and never on a unit that does not", async () => {

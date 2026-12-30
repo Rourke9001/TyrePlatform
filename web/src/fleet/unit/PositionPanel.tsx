@@ -7,7 +7,7 @@ import { useTenantDate } from "../../time/tenantTime";
 import { Card } from "../../ui/Card";
 import { KeyValue } from "../../ui/KeyValue";
 import { TreadText } from "../../ui/TreadText";
-import { RefusalAlert } from "../RefusalAlert";
+import { useRefused } from "../useRefused";
 import type { PositionState } from "./condition.view";
 import { FitForm } from "./FitForm";
 import { treadText } from "./inspection.view";
@@ -36,7 +36,7 @@ export function PositionPanel({
   const lastReadingHeading = useId();
 
   const [acted, setActed] = useState<ActedSummary | null>(null);
-  const [refused, setRefused] = useState("");
+  const { refused, setRefused, line } = useRefused();
 
   function handleRefused(message: string) {
     setRefused(message);
@@ -126,7 +126,11 @@ export function PositionPanel({
         </ul>
       )}
 
-      <RefusalAlert message={refused} />
+      {refused !== "" && (
+        <p role="alert" ref={line}>
+          {refused}
+        </p>
+      )}
     </Card>
   );
 }

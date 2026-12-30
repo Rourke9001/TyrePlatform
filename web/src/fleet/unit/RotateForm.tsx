@@ -1,5 +1,5 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 
 import { answerOf } from "../../api/answerOf";
 import type { Rig } from "../../api/combinations";
@@ -30,6 +30,7 @@ import { treadMisshapen, TREAD_SHAPE_ERROR } from "../figureShapes";
 import { OccurredOnFields } from "../OccurredOnFields";
 import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { useFormMutation } from "../useFormMutation";
+import { useRefused } from "../useRefused";
 import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
 import { fitmentRefreshKeys, unitKey } from "./queryKeys";
@@ -105,13 +106,7 @@ function RotateFields({
   const [odometers, setOdometers] = useState<Record<string, string>>({});
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
-  const [refusal, setRefusal] = useState({ says: "" });
-  const setRefused = (says: string) => setRefusal({ says });
-  const refused = refusal.says;
-  const refusedLine = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    refusedLine.current?.scrollIntoView({ block: "nearest" });
-  }, [refusal]);
+  const { refused, setRefused, line } = useRefused();
   const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
 
@@ -388,7 +383,7 @@ function RotateFields({
 
       {rotate.isSuccess && refused === "" && <p role="status">The rotation was applied.</p>}
       {refused !== "" && (
-        <p role="alert" ref={refusedLine}>
+        <p role="alert" ref={line}>
           {refused}
         </p>
       )}

@@ -35,6 +35,19 @@ const FIT_WORDING: RefusalWording = {
   fallback: "The tyre could not be fitted. Try again, or call support if it keeps happening.",
 };
 
+const leftStock = (code: string) =>
+  `${code} is no longer listed in stock. Choose another tyre, enter its tread and say where its mark is.`;
+const whereIsTheMark = (code: string) =>
+  `Say where the mark of ${code} is: outboard, inboard or unknown.`;
+
+interface Picked {
+  tyre?: Tyre;
+  tread: string;
+  orientation?: MountOrientation;
+}
+
+const NOTHING: Picked = { tread: "", orientation: "UNKNOWN" };
+
 export function FitForm({
   unit,
   position,
@@ -49,13 +62,11 @@ export function FitForm({
   const tenantKey = getDevTenantId() ?? "default";
   const labels = useUnitLabels();
 
-  const [tyreId, setTyreId] = useState("");
-  const [fitTread, setFitTread] = useState("");
-  const [orientation, setOrientation] = useState<MountOrientation>("UNKNOWN");
+  const [picked, setPicked] = useState(NOTHING);
   const [fitOdometer, setFitOdometer] = useState("");
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
-  const treadBad = treadMisshapen(fitTread);
+  const treadBad = treadMisshapen(picked.tread);
   const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
 
@@ -65,20 +76,36 @@ export function FitForm({
     invalidate: fitmentRefreshKeys(tenantKey, [unit.id]),
     onSuccess: ({ code, fitmentId, warnings }) => {
       onActed({ kind: "fit", code, fitmentId, warnings });
-      setTyreId("");
-      setFitTread("");
+      setPicked(NOTHING);
       setFitOdometer("");
       setDay("");
       setWhy("");
     },
   });
 
-  function submitFit(e: FormEvent, tyre: Tyre | undefined) {
+  function choose(tyre: Tyre | undefined) {
+    const orientation = picked.orientation === "UNKNOWN" ? picked.orientation : undefined;
+    setPicked(picked.tyre === undefined ? { ...picked, tyre } : { tyre, tread: "", orientation });
+  }
+
+  function submitFit(e: FormEvent, stock: Tyre[] | null) {
     e.preventDefault();
-    if (tyre === undefined || fitTread.trim() === "") return;
+    const { tyre: chosen, orientation } = picked;
+    if (stock === null || chosen === undefined || picked.tread.trim() === "") return;
+    const tyre = stock.find((t) => t.id === chosen.id);
+    if (tyre === undefined) {
+      onRefused(leftStock(chosen.displayCode));
+      return;
+    }
     if (treadBad) {
       onRefused("");
       focusInvalid(e.currentTarget);
+      return;
+    }
+    if (orientation === undefined) {
+      fit.reset();
+      onRefused(whereIsTheMark(tyre.displayCode));
+      e.currentTarget.querySelector<HTMLElement>("[type=radio]")?.focus();
       return;
     }
     const odometer = unit.hasOdometer
@@ -99,7 +126,7 @@ export function FitForm({
       body: {
         tyreId: tyre.id,
         positionId: position.id,
-        treadMm: fitTread.trim(),
+        treadMm: picked.tread.trim(),
         mountOrientation: orientation,
         odometer: odometer.km,
         occurredOn: occurred.body.occurredOn,
@@ -108,15 +135,15 @@ export function FitForm({
     });
   }
 
-  const form = (tyre: Tyre | undefined) => (
-    <form className="unit-form" onSubmit={(e) => submitFit(e, tyre)}>
+  const form = (inStock: Tyre[] | null) => (
+    <form className="unit-form" onSubmit={(e) => submitFit(e, inStock)}>
       <Load of={theTyresInStock()}>
         {(stock) => (
           <Field label="Tyre">
             <Select
               id={`fit-tyre-${position.id}`}
-              value={tyre?.id ?? ""}
-              onChange={(e) => setTyreId(e.target.value)}
+              value={picked.tyre?.id ?? ""}
+              onChange={(e) => choose(stock.find((t) => t.id === e.target.value))}
               options={[
                 { value: "", label: "Choose…" },
                 ...stock.map((t) => ({ value: t.id, label: t.displayCode })),
@@ -131,8 +158,8 @@ export function FitForm({
           id={`fit-tread-${position.id}`}
           inputMode="decimal"
           mono
-          value={fitTread}
-          onChange={(e) => setFitTread(e.target.value)}
+          value={picked.tread}
+          onChange={(e) => setPicked({ ...picked, tread: e.target.value })}
           required
         />
       </Field>
@@ -144,8 +171,8 @@ export function FitForm({
               type="radio"
               name={`orientation-${position.id}`}
               value={o.value}
-              checked={orientation === o.value}
-              onChange={() => setOrientation(o.value)}
+              checked={picked.orientation === o.value}
+              onChange={() => setPicked({ ...picked, orientation: o.value })}
             />
             {o.label}
           </label>
@@ -175,7 +202,11 @@ export function FitForm({
         ask={askWhy(day, today, fit.error)}
       />
 
-      <Button variant="primary" type="submit" disabled={tyre === undefined || fit.isPending}>
+      <Button
+        variant="primary"
+        type="submit"
+        disabled={inStock === null || picked.tyre === undefined || fit.isPending}
+      >
         {fit.isPending ? "Fitting…" : "Fit tyre"}
       </Button>
 
@@ -185,7 +216,7 @@ export function FitForm({
 
   return (
     <Load of={theTyresInStock()} beside quietWhileLoading>
-      {(stock) => form(stock?.find((t) => t.id === tyreId))}
+      {form}
     </Load>
   );
 }
