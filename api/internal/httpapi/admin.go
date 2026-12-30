@@ -138,14 +138,14 @@ func createVehicle(s *store.Store) http.HandlerFunc {
 					return refusalError{refusal{
 						status:  http.StatusUnprocessableEntity,
 						code:    codeInvalidSubmission,
-						message: "homeDepotId is required when you manage a depot rather than the whole fleet",
+						message: "Choose the unit's home depot.",
 					}}
 				}
 				if !slices.Contains(a.DepotIDs, *ins.homeDepotID) {
 					return refusalError{refusal{
 						status:  http.StatusUnprocessableEntity,
 						code:    codeInvalidSubmission,
-						message: "homeDepotId must be one of your own depots",
+						message: "The home depot must be one of your own.",
 					}}
 				}
 			}

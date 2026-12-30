@@ -815,7 +815,7 @@ func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 		var ref refusalBody
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 		require.Equal(t, "invalid_submission", ref.Code)
-		require.Contains(t, ref.Message, "is required when you manage a depot")
+		require.Equal(t, "Choose the unit's home depot.", ref.Message)
 	})
 
 	t.Run("a depot the actor does not belong to is refused", func(t *testing.T) {
@@ -825,7 +825,7 @@ func TestCreateVehicleRequiresAHomeDepotFromADepotActor(t *testing.T) {
 		var ref refusalBody
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 		require.Equal(t, "invalid_submission", ref.Code)
-		require.Contains(t, ref.Message, "must be one of your own depots")
+		require.Equal(t, "The home depot must be one of your own.", ref.Message)
 	})
 
 	t.Run("the actor's own depot is stored", func(t *testing.T) {

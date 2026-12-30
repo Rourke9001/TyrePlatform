@@ -23,7 +23,7 @@ test("an org admin can build a tenant from nothing", async ({ page, browser }) =
       await page.getByRole("button", { name: /add unit/i }).click();
     })(),
   ]);
-  await expect(page.getByRole("status")).toContainText(FLEET);
+  await expect(page.getByText(`${FLEET} was added.`)).toBeVisible();
   const vehicleId = ((await unitRes.json()) as { id: string }).id;
 
   await page.goto("/admin/users/new");

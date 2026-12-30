@@ -2,6 +2,14 @@
   max-width: 32rem;
 }
 
+.adm-answer {
+  min-height: 3.5rem;
+}
+
+.adm-answer > p {
+  margin: 0;
+}
+
 .adm-offer {
   display: grid;
   justify-items: start;
