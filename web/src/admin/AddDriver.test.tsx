@@ -397,6 +397,11 @@ describe("adding a driver", () => {
     await userEvent.type(screen.getByLabelText("Email address"), "x{Backspace}");
     expect(screen.getByRole("button", { name: /^Bring / })).toBeInTheDocument();
     expect(shown).toHaveBeenCalledTimes(1);
+
+    vi.mocked(fetch).mockResolvedValueOnce(respond(409, STOPPED));
+    await userEvent.click(screen.getByRole("button", { name: "Add user" }));
+    await waitFor(() => expect(shown).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: /^Bring / })).toBeInTheDocument();
     shown.mockRestore();
   });
 

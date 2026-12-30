@@ -82,7 +82,9 @@ export function AddDriver() {
   const back = useCreateUser();
   const busy = add.isPending || back.isPending;
   const offer = useRef<HTMLDivElement>(null);
-  useEffect(() => offer.current?.scrollIntoView({ block: "nearest" }), [add.error]);
+  useEffect(() => {
+    offer.current?.scrollIntoView({ block: "nearest" });
+  }, [add.error]);
 
   const typed: NewUser = {
     email,
