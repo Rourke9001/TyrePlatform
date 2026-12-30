@@ -30,7 +30,7 @@ function held(n: number) {
 
 const ended = vi.fn();
 const useP1Photos = (s: queue.PhotoSettings | null = settings) =>
-  useCellPhotos("insp-1", "v1", "p1", s, ended);
+  useCellPhotos("insp-1", { vehicleId: "v1", id: "p1", tyreId: "t1" }, s, ended);
 
 describe("useCellPhotos", () => {
   it("shows each held photograph as one on the phone", async () => {
@@ -197,7 +197,7 @@ describe("useCellPhotos", () => {
     expect(add).toHaveBeenCalledWith(
       "insp-1",
       file,
-      { vehicleId: "v1", positionId: "p1" },
+      { vehicleId: "v1", positionId: "p1", tyreId: "t1" },
       settings,
     );
   });

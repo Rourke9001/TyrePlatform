@@ -1,4 +1,4 @@
-import Dexie, { type Table } from "dexie";
+import Dexie, { liveQuery, type Table } from "dexie";
 
 import type { ErrorCode } from "../api/apiError";
 import { ApiError } from "../api/client";
@@ -19,6 +19,8 @@ export interface PhotoRow {
   inspectionClientUuid: string;
   vehicleId: string;
   positionId: string;
+  // Absent on a row stored before photographs named their tyre.
+  tyreId?: string | null;
   capturedAt: string;
   // Not a Blob: WebKit can send an empty body for a Blob read back from
   // IndexedDB.
@@ -161,7 +163,7 @@ export type AddPhotoResult =
 
 export type AddPhotoFailure = Extract<AddPhotoResult, { ok: false }>["reason"];
 
-export interface HeldPhoto {
+export interface HeldPhoto extends Pick<PhotoRow, "tyreId"> {
   clientUuid: string;
   bytes: ArrayBuffer;
 }
@@ -177,7 +179,7 @@ export async function heldPhotosAt(
     .toArray();
   return rows
     .sort((a, b) => a.addedAt - b.addedAt)
-    .map((r) => ({ clientUuid: r.clientUuid, bytes: r.bytes }));
+    .map((r) => ({ clientUuid: r.clientUuid, tyreId: r.tyreId, bytes: r.bytes }));
 }
 
 export async function removeHeldPhoto(clientUuid: string): Promise<void> {
@@ -193,18 +195,39 @@ export async function removeHeldPhoto(clientUuid: string): Promise<void> {
   });
 }
 
-export interface CellPhotoCount {
-  vehicleId: string;
-  count: number;
+export function ofAnotherTyre(photoOf: PhotoRow["tyreId"], tyreId: string | null): boolean {
+  return photoOf != null && photoOf !== tyreId;
 }
 
-export async function heldPhotoCounts(
+export interface CellPhotoTyres {
+  vehicleId: string;
+  tyreIds: PhotoRow["tyreId"][];
+}
+
+// No index holds the tyre, so this reads whole rows, one at a time to hold the bytes of
+// one photograph at most.
+export async function heldPhotoTyres(
   inspectionClientUuid: string,
-): Promise<Map<CellKey, CellPhotoCount>> {
-  const out = new Map<CellKey, CellPhotoCount>();
-  for (const { cell, vehicleId } of await cellsOf(inspectionClientUuid))
-    out.set(cell, { vehicleId, count: (out.get(cell)?.count ?? 0) + 1 });
+): Promise<Map<CellKey, CellPhotoTyres>> {
+  const out = new Map<CellKey, CellPhotoTyres>();
+  await photoTable()
+    .where("inspectionClientUuid")
+    .equals(inspectionClientUuid)
+    .each(({ vehicleId, positionId, tyreId }) => {
+      const cell = cellKey(vehicleId, positionId);
+      out.set(cell, { vehicleId, tyreIds: [...(out.get(cell)?.tyreIds ?? []), tyreId] });
+    });
   return out;
+}
+
+export function watchPhotoTyres(
+  inspectionClientUuid: string,
+  onRead: (photos: Map<CellKey, CellPhotoTyres> | null) => void,
+): () => void {
+  const watching = liveQuery(() =>
+    heldPhotoTyres(inspectionClientUuid).catch(() => null),
+  ).subscribe(onRead);
+  return () => watching.unsubscribe();
 }
 
 // Awaiting anything but IndexedDB ends a Dexie transaction, so compression runs
@@ -212,7 +235,7 @@ export async function heldPhotoCounts(
 export async function addPhoto(
   inspectionClientUuid: string,
   file: Blob,
-  { vehicleId, positionId }: Pick<PhotoRow, "vehicleId" | "positionId">,
+  { vehicleId, positionId, tyreId }: Pick<PhotoRow, "vehicleId" | "positionId" | "tyreId">,
   settings: PhotoSettings,
   compress: typeof compressPhoto = compressPhoto,
 ): Promise<AddPhotoResult> {
@@ -249,6 +272,7 @@ export async function addPhoto(
           inspectionClientUuid: current.clientUuid,
           vehicleId,
           positionId,
+          tyreId,
           capturedAt,
           bytes,
           sizeBytes: bytes.byteLength,

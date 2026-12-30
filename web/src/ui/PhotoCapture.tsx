@@ -8,10 +8,11 @@ import { CloudCheckIcon } from "./icons/CloudCheck";
 import { CloudUpIcon } from "./icons/CloudUp";
 import { CriticalIcon } from "./icons/Critical";
 import { DeviceIcon } from "./icons/Device";
+import { TyreIcon } from "./icons/Tyre";
 import { WifiIcon } from "./icons/Wifi";
 import "./PhotoCapture.css";
 
-export type PhotoState = "saved" | "waiting" | "sending" | "sent" | "failed";
+export type PhotoState = "saved" | "oldTyre" | "waiting" | "sending" | "sent" | "failed";
 
 export interface Photo {
   id: string;
@@ -33,6 +34,7 @@ export interface PhotoCaptureProps extends Omit<HTMLAttributes<HTMLDivElement>, 
 
 const PHOTO_STATE: Record<PhotoState, { glyph: IconGlyph; label: string }> = {
   saved: { glyph: DeviceIcon, label: "On phone" },
+  oldTyre: { glyph: TyreIcon, label: "Old tyre" },
   waiting: { glyph: WifiIcon, label: "Needs Wi-Fi" },
   sending: { glyph: CloudUpIcon, label: "Sending" },
   sent: { glyph: CloudCheckIcon, label: "Sent" },

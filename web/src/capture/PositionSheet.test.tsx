@@ -1,6 +1,15 @@
 import { StrictMode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+  type MockInstance,
+} from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 
 import type { CaptureContext, CapturePosition } from "./captureContext";
@@ -999,9 +1008,9 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
   });
 
   const userFor = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  const onePhoto = () => {
+  const onePhoto = (tyreId?: string | null) => {
     const row = heldPhoto({ clientUuid: "ph-1" });
-    return [{ clientUuid: row.clientUuid, bytes: row.bytes }];
+    return [{ clientUuid: row.clientUuid, tyreId, bytes: row.bytes }];
   };
 
   it("1. closes a clean tyre by itself, at no added tap", async () => {
@@ -1091,7 +1100,7 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
     expect(add).toHaveBeenCalledWith(
       "insp-1",
       file,
-      { vehicleId: "v1", positionId: "p1" },
+      { vehicleId: "v1", positionId: "p1", tyreId: "t1" },
       expect.objectContaining({ maxPerPosition: 1 }),
     );
     expect(screen.getByText("On phone")).toBeInTheDocument();
@@ -1244,6 +1253,136 @@ describe("the tyre sheet's damage, tyre flag and photographs", () => {
       "aria-pressed",
       "true",
     );
+  });
+
+  it("starts the new tyre with nothing of the old one's entry", async () => {
+    const user = userFor();
+    const onChange = vi.fn<(p: DraftPosition) => void>();
+    const savedEntry: DraftPosition = {
+      ...acknowledged,
+      tyreId: "t0",
+      damageType: "Bulge",
+      note: "outer wall",
+      tyreDiffers: true,
+      seconds: 40,
+    };
+    render(sheet(sheetCtx(), { savedEntry, onChange }));
+    await user.click(screen.getByRole("button", { name: "8" }));
+    expect(onChange.mock.lastCall?.[0]).toEqual({
+      positionId: "p1",
+      vehicleId: "v1",
+      tyreId: "t1",
+      treads: [8, null, null],
+      pressureKpa: null,
+      pressureTemperature: "UNKNOWN",
+      damageType: null,
+      note: null,
+      tyreDiffers: false,
+      seconds: 0,
+      warnings: [],
+    });
+  });
+
+  it("carries no warning or note of the old tyre into damage on the new one", async () => {
+    const user = userFor();
+    const onChange = vi.fn<(p: DraftPosition) => void>();
+    const savedEntry = { ...acknowledged, tyreId: "t0", damageType: "Bulge", note: "outer wall" };
+    expect(savedEntry.warnings).not.toEqual([]);
+    render(sheet(sheetCtx(), { savedEntry, onChange }));
+    await user.click(screen.getByRole("button", { name: "Damage" }));
+    await user.click(screen.getByText("Cut"));
+    expect(screen.getByRole("textbox", { name: /^Note/ })).toHaveValue("");
+    expect(onChange.mock.lastCall?.[0]).toMatchObject({ damageType: "Cut", warnings: [] });
+  });
+
+  it("leaves the old tyre's entry as it was when the sheet is only looked at", async () => {
+    const user = userFor();
+    const onChange = vi.fn<(p: DraftPosition) => void>();
+    render(sheet(sheetCtx(), { savedEntry: { ...acknowledged, tyreId: "t0" }, onChange }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("brings the sentence into the sheet when it opens and when no photo is left, right above the readings", async () => {
+    const brought: (string | null)[] = [];
+    const shown = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
+      this: Element,
+    ) {
+      brought.push(this.textContent);
+    });
+    onTestFinished(() => shown.mockRestore());
+    const user = userFor();
+    const { unmount } = render(
+      sheet(sheetCtx(), { savedEntry: { ...acknowledged, tyreId: "t1" } }),
+    );
+    await advance(0);
+    expect(brought).toEqual([]);
+    unmount();
+
+    reads.mockResolvedValue(onePhoto("t0"));
+    render(sheet(sheetCtx(), { savedEntry: { ...acknowledged, tyreId: "t0" } }));
+    const said = "The tyre here has changed since you read it. Read it again.";
+    await waitFor(() =>
+      expect(brought).toEqual([
+        said,
+        "The tyre here has changed since you read it. Remove the old tyre's photos below, then read it again.",
+      ]),
+    );
+    await user.click(screen.getByRole("button", { name: "8" }));
+    vi.spyOn(queue, "addPhoto").mockResolvedValue({ ok: true, clientUuid: "ph-2" });
+    reads.mockResolvedValue([...onePhoto("t0"), { ...onePhoto("t1")[0], clientUuid: "ph-2" }]);
+    const input = document.querySelector('input[type="file"]');
+    if (!input) throw new Error("no camera input");
+    fireEvent.change(input, { target: { files: [new File(["x"], "a.jpg")] } });
+    await screen.findByRole("button", { name: "Remove photo 2" });
+    vi.spyOn(queue, "removeHeldPhoto").mockResolvedValue();
+    reads.mockResolvedValue(onePhoto("t1"));
+    await user.click(screen.getByRole("button", { name: "Remove photo 1" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(said));
+    expect(brought).toHaveLength(2);
+    reads.mockResolvedValue([]);
+    await user.click(screen.getByRole("button", { name: "Remove photo 1" }));
+    await waitFor(() => expect(brought).toHaveLength(3));
+    expect(screen.getByRole("alert").nextElementSibling).toContainElement(
+      screen.getByLabelText("Tread reading 1 of 3"),
+    );
+  });
+
+  const READ_AGAIN = "The tyre here has changed since you read it. Read it again.";
+  const REMOVE_THEN_READ =
+    "The tyre here has changed since you read it. Remove the old tyre's photos below, then read it again.";
+  const REMOVE = "The tyre here has changed. Remove the old tyre's photos below.";
+  it.each([
+    ["the old tyre was read, and there is no photo", "t0", "none", READ_AGAIN],
+    ["the only photo is of the new tyre", "t0", "t1", READ_AGAIN],
+    ["the old tyre was read and photographed", "t0", "t0", REMOVE_THEN_READ],
+    ["the new tyre is read, and a photo is of the old one", "t1", "t0", REMOVE],
+    ["the old tyre was only photographed", null, "t0", REMOVE],
+    ["the same tyre was read and photographed", "t1", "t1", null],
+    ["the photo was stored before photos named their tyre", "t1", undefined, null],
+    ["the photo is of a tyre that nobody had recorded yet", "t1", null, null],
+  ])("says what is left of another tyre when %s", async (_, readFor, photoOf, said) => {
+    reads.mockResolvedValue(photoOf === "none" ? [] : onePhoto(photoOf));
+    const half = { ...acknowledged, treads: [8, null, null], pressureKpa: null, warnings: [] };
+    render(
+      sheet(sheetCtx(), {
+        savedEntry: readFor === null ? undefined : { ...half, tyreId: readFor },
+      }),
+    );
+    if (photoOf !== "none") await screen.findByRole("img");
+    await advance(0);
+    expect(screen.queryByText(/^The tyre here has changed/)?.textContent ?? null).toBe(said);
+    expect(screen.queryByText("Old tyre") !== null).toBe(photoOf === "t0");
+  });
+
+  it("still asks for a photo of the new tyre while only the old one's is there", async () => {
+    const user = userFor();
+    reads.mockResolvedValue(onePhoto("t0"));
+    render(sheet(sheetCtx({ photoRequirement: "on_exception" })));
+    await screen.findByText("Old tyre");
+    await enter(user, ["3", "3", "4"], "800");
+    await user.click(screen.getByRole("button", { name: "Next: photo ›" }));
+    expect(screen.getByRole("button", { name: "Next tyre, photo later" })).toBeInTheDocument();
   });
 
   it("12. speaks no forbidden word with the step and the damage panel open", async () => {

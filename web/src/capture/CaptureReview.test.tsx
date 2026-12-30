@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { renderWithActor } from "../test/fixtures";
@@ -9,6 +9,8 @@ import type { CaptureContext, CapturePosition } from "./captureContext";
 import { CaptureReview } from "./CaptureReview";
 import type { Draft, DraftPosition, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
+import * as queue from "./photoQueue";
+import { photoTable, type PhotoRow } from "./photoQueue";
 import type { WarningCode } from "./warnings";
 
 function spare(vehicleId: string): CapturePosition {
@@ -471,5 +473,109 @@ describe("the review screen's start line", () => {
   it("says nothing of the start for an inspection begun in this visit", () => {
     review(null);
     expect(screen.queryByText(/^Started /)).toBeNull();
+  });
+});
+
+describe("the photographs on the phone", () => {
+  const DIFFERENT = /a photo and the reading are of different tyres/;
+  const NONE = "photo asked for, none taken";
+  const positions = {
+    [cellKey("v1", "spare")]: {
+      ...flaggedSpare("v1"),
+      tyreId: "t0",
+      warnings: [{ code: "FR-INS-039" as const, enteredValue: null, response: null }],
+    },
+  };
+  const photo = (tyreId: string): PhotoRow => ({
+    clientUuid: `ph-${tyreId}`,
+    inspectionClientUuid: "c1",
+    vehicleId: "v1",
+    positionId: "spare",
+    tyreId,
+    capturedAt: "2026-09-01T08:00:00Z",
+    bytes: new ArrayBuffer(4),
+    sizeBytes: 4,
+    fleetNumber: "FT-01",
+    driverSubject: "oid-driver-1",
+    legacy: false,
+    state: "held",
+    addedAt: 1,
+    attempts: 0,
+    nextAttemptAt: 0,
+    lastStatus: null,
+    lastCode: null,
+  });
+  const review = (submitting = false) => (
+    <CaptureReview
+      contexts={[unit("v1", "FT-01")]}
+      draft={{
+        clientUuid: "c1",
+        vehicleId: "v1",
+        fleetNumber: "FT-01",
+        combinationId: null,
+        observedMemberVehicleIds: ["v1"],
+        taskId: null,
+        startedAt: "2026-09-01T07:00:00Z",
+        odometerKm: null,
+        comment: null,
+        defectReport: null,
+        positions,
+        warnings: [],
+        absentSpares: [],
+        driverSubject: "oid-driver-1",
+        legacy: false,
+        units: null,
+      }}
+      doneCells={new Set([cellKey("v1", "spare")])}
+      absentCells={new Set()}
+      resumedStartedAt={null}
+      onBack={vi.fn()}
+      onOpen={vi.fn()}
+      onText={vi.fn()}
+      onSubmit={vi.fn()}
+      submitting={submitting}
+    />
+  );
+  beforeEach(() => photoTable().clear());
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await photoTable().clear();
+  });
+
+  it("names one of another tyre that lands after the page has opened", async () => {
+    render(review());
+    await screen.findByText(NONE);
+    await photoTable().add(photo("t1"));
+    expect(await screen.findByRole("button", { name: DIFFERENT })).toBeEnabled();
+    await photoTable().add(photo("t0"));
+    await vi.waitFor(() => expect(screen.queryByText(NONE)).not.toBeInTheDocument());
+    await photoTable().delete("ph-t1");
+    expect(await screen.findByText("Nothing to flag.")).toBeInTheDocument();
+  });
+
+  it("says nothing about them until they are read", () => {
+    let read: Parameters<typeof queue.watchPhotoTyres>[1] = () => undefined;
+    vi.spyOn(queue, "watchPhotoTyres").mockImplementation((_, onRead) => {
+      read = onRead;
+      return () => undefined;
+    });
+    render(review());
+    act(() => read(null));
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+    expect(screen.queryByText("Nothing to flag.")).not.toBeInTheDocument();
+    act(() => read(new Map()));
+    expect(screen.getByText(NONE)).toBeInTheDocument();
+  });
+
+  it("keeps what it said of them while the inspection is sent", async () => {
+    await photoTable().add(photo("t1"));
+    const { rerender } = render(review());
+    await screen.findByRole("button", { name: DIFFERENT });
+    rerender(review(true));
+    await photoTable().clear();
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(screen.getByRole("button", { name: DIFFERENT })).toBeDisabled();
+    rerender(review());
+    await vi.waitFor(() => expect(screen.queryByText(DIFFERENT)).not.toBeInTheDocument());
   });
 });

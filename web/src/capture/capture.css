@@ -87,6 +87,10 @@
   background: var(--warn-soft);
 }
 
+.cap-tyre-changed {
+  scroll-margin-bottom: 8rem;
+}
+
 .cap-alert--below-removal {
   border-left-color: var(--critical-text);
   background: var(--critical-soft);

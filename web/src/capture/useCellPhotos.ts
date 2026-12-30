@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Photo } from "../ui/PhotoCapture";
+import type { CapturePosition } from "./captureContext";
 import { photoRefusalWords } from "./photoAsk";
-import { addPhoto, heldPhotosAt, removeHeldPhoto, type PhotoSettings } from "./photoQueue";
+import {
+  addPhoto,
+  heldPhotosAt,
+  ofAnotherTyre,
+  type PhotoSettings,
+  removeHeldPhoto,
+} from "./photoQueue";
 import { writeFailed } from "./storageFaults";
 
 export interface CellPhotos {
@@ -17,8 +24,7 @@ export interface CellPhotos {
 
 export function useCellPhotos(
   inspection: string,
-  vehicleId: string,
-  positionId: string,
+  { vehicleId, id: positionId, tyreId }: Pick<CapturePosition, "vehicleId" | "id" | "tyreId">,
   settings: PhotoSettings | null,
   onEnded: () => void,
 ): CellPhotos {
@@ -53,9 +59,13 @@ export function useCellPhotos(
     for (const [id, url] of urls.current) if (!next.has(id)) URL.revokeObjectURL(url);
     urls.current = next;
     setPhotos(
-      rows.map((r) => ({ id: r.clientUuid, src: next.get(r.clientUuid) ?? "", state: "saved" })),
+      rows.map((r) => ({
+        id: r.clientUuid,
+        src: next.get(r.clientUuid) ?? "",
+        state: ofAnotherTyre(r.tyreId, tyreId) ? "oldTyre" : "saved",
+      })),
     );
-  }, [inspection, vehicleId, positionId]);
+  }, [inspection, vehicleId, positionId, tyreId]);
 
   useEffect(() => {
     alive.current = true;
@@ -73,7 +83,7 @@ export function useCellPhotos(
       setInFlight((n) => n + 1);
       lastTry.current += 1;
       const thisTry = lastTry.current;
-      void addPhoto(inspection, file, { vehicleId, positionId }, settings)
+      void addPhoto(inspection, file, { vehicleId, positionId, tyreId }, settings)
         .then(async (result) => {
           if (!result.ok && result.reason === "write_failed") writeFailed();
           if (!alive.current) return;
@@ -104,7 +114,7 @@ export function useCellPhotos(
           if (alive.current) setInFlight((n) => n - 1);
         });
     },
-    [inspection, vehicleId, positionId, settings, load],
+    [inspection, vehicleId, positionId, tyreId, settings, load],
   );
 
   const remove = useCallback(

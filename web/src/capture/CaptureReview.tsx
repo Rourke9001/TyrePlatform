@@ -9,7 +9,7 @@ import { TextArea } from "../ui/TextArea";
 import type { CaptureContext } from "./captureContext";
 import type { CellKey, Draft, RecordedWarning } from "./draft";
 import { cellKey } from "./draft";
-import { type CellPhotoCount, heldPhotoCounts } from "./photoQueue";
+import { type CellPhotoTyres, watchPhotoTyres } from "./photoQueue";
 import { reviewRows } from "./reviewRows";
 import { completenessByUnit, rigPositions } from "./rig";
 import { PHOTO_ASKED, type WarningCode } from "./warnings";
@@ -82,24 +82,16 @@ export function CaptureReview({
     return map;
   }, [contexts]);
   const rig = useMemo(() => rigPositions(contexts), [contexts]);
-  const [photoCounts, setPhotoCounts] = useState<ReadonlyMap<CellKey, CellPhotoCount>>(new Map());
+  const [photos, setPhotos] = useState<ReadonlyMap<CellKey, CellPhotoTyres> | null>(null);
   useEffect(() => {
-    let alive = true;
-    heldPhotoCounts(draft.clientUuid).then(
-      (m) => {
-        if (alive) setPhotoCounts(m);
-      },
-      () => undefined,
-    );
-    return () => {
-      alive = false;
-    };
-  }, [draft.clientUuid]);
+    if (submitting) return;
+    return watchPhotoTyres(draft.clientUuid, setPhotos);
+  }, [draft.clientUuid, submitting]);
   const placeOf = (cell: CellKey, vehicleId: string) =>
     whereOf.get(cell) ??
     contexts.find((c) => c.vehicleId === vehicleId)?.fleetNumber ??
     "This vehicle";
-  const rows = reviewRows(rig, draft, photoCounts, placeOf);
+  const rows = reviewRows(rig, draft, photos, placeOf);
 
   const flagged = [
     ...draft.warnings
@@ -147,7 +139,7 @@ export function CaptureReview({
 
       <h2 className="cap-eyebrow">What the app found</h2>
       {flagged.length === 0 && rows.length === 0 ? (
-        <p className="cap-hint">Nothing to flag.</p>
+        photos !== null && <p className="cap-hint">Nothing to flag.</p>
       ) : (
         <ul className="tr-list cap-flags">
           {rows.map((r) => (

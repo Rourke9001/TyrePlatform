@@ -478,6 +478,41 @@ describe("CaptureFlow", () => {
     expect(screen.getByLabelText(/Tread reading 2 of 3/)).toHaveAttribute("aria-current", "true");
   });
 
+  it.each([
+    ["starts the position again, and says why, when another tyre is there", "t9", "–", 1],
+    ["keeps the reading of the same tyre", "t1", "9", 0],
+  ])("after a reload it %s", async (_, tyreNow, tread, words) => {
+    const user = newUser();
+    const fitted = (tyreId: string): CaptureContext => ({
+      ...twoPositions,
+      positions: twoPositions.positions.map((p) => (p.id === "p2" ? { ...p, tyreId } : p)),
+    });
+    const kept = async () => (await loadDraft())?.positions[cellKey("v1", "p2")];
+    stubApi(201, [fitted("t1")]);
+    const { unmount } = renderFlow();
+    await user.click(await screen.findByRole("button", { name: /start inspection/i }));
+    await user.click(await screen.findByRole("button", { name: /^Position 2,/ }));
+    await user.click(screen.getByRole("button", { name: "9" }));
+    await waitFor(async () => expect((await kept())?.treads[0]).toBe(9));
+    unmount();
+
+    stubApi(201, [fitted(tyreNow)]);
+    renderFlow();
+    const sheet = await screen.findByRole("region", { name: "Position 2" });
+    expect(screen.getByLabelText(/Tread reading 1 of 3/)).toHaveTextContent(tread);
+    expect(within(sheet).queryAllByText(/^The tyre here has changed/)).toHaveLength(words);
+
+    await user.click(within(sheet).getByRole("button", { name: "Close" }));
+    expect(await kept()).toMatchObject({ tyreId: "t1", treads: [9, null, null] });
+    await user.click(screen.getByRole("button", { name: /^Position 2,/ }));
+    await user.click(screen.getByLabelText(/Tread reading 1 of 3/));
+    await user.click(screen.getByRole("button", { name: "8" }));
+    await waitFor(async () =>
+      expect(await kept()).toMatchObject({ tyreId: tyreNow, treads: [8, null, null] }),
+    );
+    expect(screen.queryAllByText(/^The tyre here has changed/)).toHaveLength(words);
+  });
+
   it("opens a tyre from its review row", async () => {
     const user = newUser();
     stubObjectUrls();
