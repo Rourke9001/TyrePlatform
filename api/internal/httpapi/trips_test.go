@@ -375,6 +375,9 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 		{"voiding its inspection", "/api/inspections/{inspection}/void", "inspection", "app.inspection WHERE state = 'VOIDED' AND", func(_, _, _ uuid.UUID) string {
 			return `{"reason":"wrong unit"}`
 		}},
+		{"taking a tyre off it", "/api/fitments/{fitment}/remove", "fitment", "app.fitment WHERE removed_at IS NOT NULL AND", func(_, _, _ uuid.UUID) string {
+			return `{"reason":"WORN","treadMm":"4.0","odometer":1200}`
+		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tenantID, _ := plantTenant(t, ctx, admin, "scope-race")
@@ -390,6 +393,10 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 				`INSERT INTO app.inspection (tenant_id, vehicle_id, user_id, client_uuid, started_at, submitted_at, odometer)
 				 VALUES ($1, $2, $3, $4, now(), now(), 1000) RETURNING id`,
 				tenantID, horse, driver, uuid.New()).Scan(&inspection))
+			plantRemovalReasons(t, ctx, admin, tenantID, "WORN")
+			fitment := fitTyreViaActor(t, ctx, s, tenantID, manager,
+				plantTyre(t, ctx, admin, tenantID, "RACE-"+uuid.NewString()[:8], nil), horse,
+				plantSteerPosition(t, ctx, admin, tenantID, horse, "LEFT"), "9.0", "MARK_OUTBOARD", int64Ptr(1000))
 
 			move, err := admin.Begin(ctx)
 			require.NoError(t, err)
@@ -399,7 +406,7 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 
 			done := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
-				path := strings.NewReplacer("{unit}", horse.String(), "{inspection}", inspection.String()).Replace(tt.path)
+				path := strings.NewReplacer("{unit}", horse.String(), "{inspection}", inspection.String(), "{fitment}", fitment.String()).Replace(tt.path)
 				done <- post(t, h, path, tenantID.String(), manager.String(), tt.body(horse, trailer, driver))
 			}()
 			awaitWaiterOn(t, ctx, admin, move)

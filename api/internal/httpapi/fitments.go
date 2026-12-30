@@ -155,6 +155,10 @@ func removeFitment(s *store.Store, pass exceptionPass) http.HandlerFunc {
 				return err
 			}
 			tenant = a.TenantID
+			if err := lockUnitBehind(ctx, tx, a, `SELECT vehicle_id FROM app.fitment WHERE id = $1`,
+				fitmentID, "no such fitment in this fleet"); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx,
 				`SELECT app.remove_tyre($1, $2, $3::numeric, $4, $5::timestamptz, $6, $7::date)`,
 				fitmentID, body.Reason, treadMm, body.Odometer,

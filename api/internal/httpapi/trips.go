@@ -422,19 +422,9 @@ func endTrip(s *store.Store) http.HandlerFunc {
 			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
-			const notFound = "no such trip in this fleet"
-			if a.Scope() != auth.ScopeTenant {
-				var motive uuid.UUID
-				err := tx.QueryRow(ctx, `SELECT vehicle_id FROM app.trip WHERE id = $1`, tripID).Scan(&motive)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
-				}
-				if err != nil {
-					return fmt.Errorf("resolving trip %s: %w", tripID, err)
-				}
-				if err := lockUnitInScope(ctx, tx, a, motive, notFound); err != nil {
-					return err
-				}
+			if err := lockUnitBehind(ctx, tx, a, `SELECT vehicle_id FROM app.trip WHERE id = $1`,
+				tripID, "no such trip in this fleet"); err != nil {
+				return err
 			}
 			if _, err := tx.Exec(ctx, `SELECT app.end_trip($1)`, tripID); err != nil {
 				return fmt.Errorf("ending trip %s: %w", tripID, err)

@@ -287,6 +287,48 @@ func TestRemoveFitmentWritesProvenance(t *testing.T) {
 		"the position is empty once the fitment is closed")
 }
 
+func TestRemoveFitmentIsDepotScoped(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	tenantID, _ := plantTenant(t, ctx, admin, "remove-depot")
+	plantRemovalReasons(t, ctx, admin, tenantID, "WORN")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	manager := plantUser(t, ctx, admin, tenantID, auth.RoleDepotManager)
+	controller := plantUser(t, ctx, admin, tenantID, auth.RoleController)
+	mineUnit := plantDepotWithVehicle(t, ctx, admin, tenantID)
+	joinDepot(t, ctx, admin, tenantID, manager, mineUnit.Depot)
+	elsewhereUnit := plantDepotWithVehicle(t, ctx, admin, tenantID)
+
+	fitted := func(unit uuid.UUID, code string) string {
+		position := plantSteerPosition(t, ctx, admin, tenantID, unit, "LEFT")
+		tyre := plantTyre(t, ctx, admin, tenantID, code+uuid.NewString()[:8], nil)
+		rec := post(t, h, "/api/vehicles/"+unit.String()+"/fitments", tenantID.String(), controller.String(),
+			fitBody(tyre, position, "9.0", int64Ptr(1000)))
+		require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+		var created fitmentCreatedBody
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
+		return created.FitmentID
+	}
+	mine, elsewhere := fitted(mineUnit.Vehicle, "REM-MINE-"), fitted(elsewhereUnit.Vehicle, "REM-ELSE-")
+	remove := func(fitment string, who uuid.UUID) *httptest.ResponseRecorder {
+		return post(t, h, "/api/fitments/"+fitment+"/remove", tenantID.String(), who.String(),
+			`{"reason":"WORN","treadMm":"4.0","odometer":1200}`)
+	}
+
+	refused := remove(elsewhere, manager)
+	require.Equal(t, http.StatusNotFound, refused.Code, refused.Body.String())
+	require.Equal(t, refused.Body.String(), remove(uuid.NewString(), manager).Body.String(),
+		"a fitment in another depot and one that does not exist get the same answer")
+	var open bool
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT removed_at IS NULL FROM app.fitment WHERE id = $1`, elsewhere).Scan(&open))
+	require.True(t, open, "the refused removal closed nothing")
+
+	require.Equal(t, http.StatusNoContent, remove(mine, manager).Code)
+	require.Equal(t, http.StatusNoContent, remove(elsewhere, controller).Code)
+}
+
 func TestRotateTyresIsDepotScoped(t *testing.T) {
 	ctx := context.Background()
 	s, admin := testStore(t, ctx)

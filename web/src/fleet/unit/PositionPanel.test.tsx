@@ -1088,10 +1088,11 @@ describe("a fit or a removal recorded for an earlier day", () => {
     });
   });
 
-  it("says that a fitment is already closed", async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      respond(422, { code: "TY041", message: "this fitment is already closed" }),
-    );
+  it.each([
+    ["is already closed", 422, "TY041", "this fitment is already closed"],
+    ["left the person's depots", 404, "not_found", "no such fitment in this fleet"],
+  ])("says that a fitment %s", async (_, status, code, message) => {
+    vi.mocked(fetch).mockResolvedValue(respond(status, { code, message }));
     const user = userEvent.setup();
     renderPanel(
       unitPosition({ id: "p2", code: "POS2", fitment: openFitment({ fitmentId: "f4" }) }),
@@ -1102,7 +1103,7 @@ describe("a fit or a removal recorded for an earlier day", () => {
     await user.type(screen.getByRole("textbox", { name: "Tread (mm)" }), "4.5");
     await user.click(screen.getByRole("button", { name: "Remove tyre" }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe("this fitment is already closed");
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
   });
 
   it("reads today in the tenant's zone, not the browser's", async () => {

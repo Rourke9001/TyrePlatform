@@ -71,8 +71,8 @@ context into the next request. When they are unset they read as NULL, which matc
 request that skips this step sees nothing (ADR-0011).
 
 `httpapi.unitSource` is the one place a handler chooses which units the person may see, by
-`auth.Actor.Scope` (ADR-0006). A route that reaches a unit through another row, such as a trip or
-an inspection, is judged by that unit.
+`auth.Actor.Scope` (ADR-0006). A route that reaches a unit through another row, such as a trip, an
+inspection or a fitment, is judged by that unit.
 
 A refusal is `code` and `message` (ADR-0012). `api/internal/httpapi/refusal_codes.json` lists every
 code, its status and what it means.

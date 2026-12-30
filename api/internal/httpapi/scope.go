@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -32,6 +33,21 @@ func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uui
 		return nil
 	}
 	return lockReachableUnit(ctx, tx, a, vehicleID, lockForShare, notFound)
+}
+
+func lockUnitBehind(ctx context.Context, tx pgx.Tx, a auth.Actor, selectUnitByRecordID string, recordID uuid.UUID, notFound string) error {
+	if a.Scope() == auth.ScopeTenant {
+		return nil
+	}
+	var unit uuid.UUID
+	err := tx.QueryRow(ctx, selectUnitByRecordID, recordID).Scan(&unit)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
+	}
+	if err != nil {
+		return fmt.Errorf("resolving the unit behind record %s: %w", recordID, err)
+	}
+	return lockUnitInScope(ctx, tx, a, unit, notFound)
 }
 
 // The first check keeps a request from waiting for a unit outside the actor's depots.

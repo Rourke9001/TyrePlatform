@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -232,25 +231,14 @@ func nominateForTask(s *store.Store) http.HandlerFunc {
 		if refuseInvalid(w, r, err) {
 			return
 		}
-		const notFound = "no such inspection task in this fleet"
 		var task unitTaskJSON
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := requireCapability(a, auth.ManageAssignments); err != nil {
 				return err
 			}
-			if a.Scope() != auth.ScopeTenant {
-				var vehicleID uuid.UUID
-				err := tx.QueryRow(ctx,
-					`SELECT vehicle_id FROM app.inspection_task WHERE id = $1`, taskID).Scan(&vehicleID)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
-				}
-				if err != nil {
-					return fmt.Errorf("resolving task %s: %w", taskID, err)
-				}
-				if err := lockUnitInScope(ctx, tx, a, vehicleID, notFound); err != nil {
-					return err
-				}
+			if err := lockUnitBehind(ctx, tx, a, `SELECT vehicle_id FROM app.inspection_task WHERE id = $1`,
+				taskID, "no such inspection task in this fleet"); err != nil {
+				return err
 			}
 			if err := refuseNonCapturer(ctx, tx, "userId", userID); err != nil {
 				return err
