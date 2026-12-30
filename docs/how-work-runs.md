@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | **Small** | One clear fault or change, already decided. No new route or screen | Fix, test, visual check, review |
 | **Medium** | A ticket or an approved design already decides what the user gets | Short plan, build, visual check, review |
-| **Large** | Anything else | Spec, plan, red team, build, visual check, review |
+| **Large** | Anything else | Spec with a trial, plan, red team, build, visual check, review |
 
 It is always large if it has a migration, or changes tenant isolation, money, records that
 never change, sign-in, the phone's outbox, or a gate that holds a merge, a push or a
@@ -38,10 +38,29 @@ home: a SQL test, an ADR, a `CLAUDE.md` or a runbook. At the hand-over, delete t
 pull request keeps it. A design that open tickets still build from stays until the last of
 them is done.
 
+**Trial.** The hard cases of a large ticket are tried in the running app before its spec is
+committed. Those are two people at once, an answer that is lost, a weak signal, a small window, and
+whatever else could break this design. Build the riskiest part as a throwaway and put it through
+each one. With no screen, run it where it will run: two writers at once, a failure halfway, a second
+run. Change the design until every case works, then throw the code away. The spec gets a **Trial**
+list: each case, how it was run, what happened, what that changed, and the picture or output that
+shows it, or why the case cannot happen here. A case only thought through was not tried.
+
 **Plan.** For the builder and the red team. Each task builds, passes the tests of what
 it changes, and needs nothing from a later task. It is not committed. A check asks the tool that
 owns the format, such as git or a ruleset, before anyone writes a parser. It is proved with one
 planted case for each rule and each form that could get past it, and one valid sample that must pass.
+
+**A shared part is built with one page, and reviewed there before another page uses it.** That is
+behaviour which the ticket adds or redesigns and several pages or routes will rest on, such as a
+component, a hook, or one way to load or save. It comes first in the plan, on the page that asks
+most of it, and goes through the whole review loop below.
+
+**A plan has at most eight tasks.** Whoever leads the work cuts a larger ticket into tickets that
+each merge by themselves and leave the app whole, and tells the owner. That is not stop 2 below,
+because the user still gets all of it. The ticket keeps the first piece. Each other piece gets a
+ticket, with a row in `docs/implementation-order.md`, and its lines of the definition of done move
+there in Jira. The first ticket and the spec link to it in their place.
 
 **Red team.** A fresh agent attacks the plan before any code exists. Every bug it finds in
 the plan is fixed in the plan, small ones included. A ticket, a known gap or a softer
@@ -98,6 +117,8 @@ settled, unless you can show a result it did not foresee.
 | **Important** | A user or operator meets wrong behaviour in normal use |
 | **Minor** | Wrong only at an edge that fails safe |
 
+A finding is **serious** when it is Critical or Important, and `introduced`, `on-path` or `spec`.
+
 If you cannot choose between Minor and Important, it is Important. On a screen, words or a control
 that somebody needs and that are cut off, covered or unreadable are Important, and a difference from
 the approved design is a `spec` finding.
@@ -113,6 +134,14 @@ the finding decides that it cannot be reached, never the lead or the author.
 ## The review loop
 
 1. One review of the whole branch.
+
+   **Five or more serious findings in a first review put the brake on: patch nothing until
+   `/design-audit` has judged the whole ticket.** Then do what it says. The owner is asked only if
+   something they approved has to change. A first review is the first one of a ticket or of a shared
+   part, never a later or an independent one. `make brake-check RUN=<report folder>` says whether
+   the brake is on, and refuses a first review with no count. While it is on, `git commit` is
+   refused, unless that review gave no count or the branch was rewritten since: then only the call
+   with `RUN=` says so.
 2. **These block** and start a fix round: an `introduced` or `on-path` Critical or
    Important, a `spec` finding, and anything against rules 1 to 3, whatever its class or
    severity. Open Minors and comments to correct ride along. At most two rounds, and each is

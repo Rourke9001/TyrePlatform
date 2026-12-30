@@ -46,6 +46,11 @@ about real vehicles.
   touch, and fix them together. If a fix needs more fixes to stand up, take it out
   and find another way.
 - **Delete before you add.**
+- **Try the hard cases of a large ticket in the running app before you plan it.** Plan at most eight
+  tasks, or cut the ticket up. Build a shared part with one page, and have it reviewed there before
+  another page uses it.
+- **After a first review with five or more serious faults, patch nothing** until `/design-audit` has
+  judged the design. `docs/how-work-runs.md` has the detail.
 - **Make a mistake impossible before you warn about it**: design first, then a
   type or constraint, then lint, then a test. Written rules come last. To add a line
   to a `CLAUDE.md`, take one out.
@@ -75,9 +80,6 @@ about real vehicles.
 ```
 make db-up          # Postgres in Docker, port 5433
 make db-reset       # a fresh database with the seeds
-make db-test        # the database suite
-make api-test       # the Go tests
-make web-test       # the web tests
 make lint           # every format and lint check
 make check-changed  # lint, and the tests of what you changed
 make check          # everything CI runs, except the browser tests

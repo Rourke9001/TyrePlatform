@@ -40,3 +40,9 @@ or delete; and briefly what the ticket and requirements ask.
 
 End with `VERDICT: merge`, `VERDICT: merge after fixes` or `VERDICT: do not merge`. Reply with
 the path and that line, or with the whole report if you cannot write the file.
+
+If you were told that this is the first review of a ticket or of a shared part, and only then, put
+this line before the verdict, in exactly this form, because `make brake-check` reads it:
+`SERIOUS: <n>, TYRE-123 TYRE-124 reviewed at <sha>`. `<n>` is how many findings you kept are serious,
+as `docs/how-work-runs.md` defines it. Name every key of the job, and give the full SHA of the last
+commit you reviewed.
