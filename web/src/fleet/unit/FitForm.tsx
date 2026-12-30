@@ -12,7 +12,7 @@ import {
 import type { RefusalWording } from "../../api/refusal";
 import { Load } from "../../office/Load";
 import { theTyresInStock } from "../../office/reads";
-import { useTenantToday } from "../../time/tenantTime";
+import { useTenantToday } from "../../time/useTenantToday";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";

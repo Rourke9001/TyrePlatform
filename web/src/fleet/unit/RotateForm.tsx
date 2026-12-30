@@ -18,7 +18,7 @@ import { useFailures } from "../../api/useFailure";
 import { Load, Shown } from "../../office/Load";
 import { theRigs, unitsPlace } from "../../office/reads";
 import { inAnotherDepot, loading } from "../../office/words";
-import { useTenantToday } from "../../time/tenantTime";
+import { useTenantToday } from "../../time/useTenantToday";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Checkbox } from "../../ui/Checkbox";

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 
 import { useActor, useActorSettled } from "../auth/actorContext";
 
@@ -69,12 +69,6 @@ export function tenantHour(at: number | Date, timeZone: string): number {
     hourCycle: "h23",
   }).formatToParts(at);
   return Number(parts.find((p) => p.type === "hour")?.value ?? "0");
-}
-
-export function useTenantToday(): string {
-  const actor = useActor();
-  const [mountedAt] = useState(() => Date.now());
-  return tenantDayIso(mountedAt, actor?.timezone ?? "UTC");
 }
 
 const instantFormatters = new Map<string, Intl.DateTimeFormat>();

@@ -9,7 +9,8 @@ import {
 } from "../../api/units";
 import { useCan } from "../../auth/actorContext";
 import { formatCount } from "../../format/numbers";
-import { useTenantDate, useTenantToday } from "../../time/tenantTime";
+import { useTenantDate } from "../../time/tenantTime";
+import { useTenantToday } from "../../time/useTenantToday";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Field } from "../../ui/Field";
@@ -37,7 +38,8 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
   const formatDate = useTenantDate();
   const labels = useUnitLabels();
   const today = useTenantToday();
-  const [day, setDay] = useState(today);
+  const [chosenDay, setChosenDay] = useState<string | null>(null);
+  const day = chosenDay ?? today;
   const [km, setKm] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [dateError, setDateError] = useState<string | null>(null);
@@ -128,7 +130,7 @@ export function OdometerPanel({ unit }: { unit: Unit }) {
               value={day}
               max={today}
               onChange={(e) => {
-                setDay(e.target.value);
+                setChosenDay(e.target.value);
                 edited();
               }}
               required
