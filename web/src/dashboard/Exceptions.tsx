@@ -141,6 +141,7 @@ export default function Exceptions() {
               {({ exceptions }) => (
                 <Card padding="none">
                   <DataTable
+                    className="exceptions-list"
                     caption="Exceptions"
                     columns={columns}
                     rows={exceptionRows(exceptions, formatInstant)}

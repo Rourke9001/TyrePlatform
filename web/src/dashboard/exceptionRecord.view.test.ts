@@ -40,7 +40,7 @@ describe("the record's heading and lines", () => {
 
   it("writes the measure in the list's words, with last seen and raised", () => {
     expect(recordMeasureLine(exceptionRecord(), instant)).toBe(
-      "Measure against threshold: 1.0 mm of 4.0 mm. Last seen I(2026-07-23T05:46:30Z). Raised I(2026-07-23T05:47:00Z).",
+      "Measure against threshold: 1.0\u00a0mm of\u00a04.0\u00a0mm. Last seen I(2026-07-23T05:46:30Z). Raised I(2026-07-23T05:47:00Z).",
     );
   });
 });

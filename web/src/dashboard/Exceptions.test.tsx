@@ -112,9 +112,13 @@ describe("Exceptions", () => {
     expect(
       within(table).getByRole("cell", { name: "Irregular wear across the tread FR-EXC-035" }),
     ).toBeInTheDocument();
-    expect(within(table).getByRole("cell", { name: "1.0 mm of 4.0 mm" })).toBeInTheDocument();
-    expect(within(table).getByRole("cell", { name: "7.0 mm of 3.0 mm" })).toBeInTheDocument();
-    expect(within(table).getByRole("cell", { name: "27% of 80%" })).toBeInTheDocument();
+    expect(
+      within(table).getByRole("cell", { name: "1.0\u00a0mm of\u00a04.0\u00a0mm" }),
+    ).toBeInTheDocument();
+    expect(
+      within(table).getByRole("cell", { name: "7.0\u00a0mm of\u00a03.0\u00a0mm" }),
+    ).toBeInTheDocument();
+    expect(within(table).getByRole("cell", { name: "27% of\u00a080%" })).toBeInTheDocument();
     expect(within(table).getByRole("cell", { name: "8 and 7" })).toBeInTheDocument();
     expect(within(table).getAllByText("Warning")).toHaveLength(2);
     expect(

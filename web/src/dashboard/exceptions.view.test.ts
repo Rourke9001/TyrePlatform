@@ -135,7 +135,7 @@ describe("the filter options", () => {
 });
 
 describe("exceptionRows", () => {
-  it("writes the measure against its threshold, in mm or in %", () => {
+  it("writes the measure against its threshold, in mm or in %, and breaks the line only between the two", () => {
     const [mm, pct, none] = exceptionRows(
       [
         exceptionRow({ subjectId: "a" }),
@@ -150,8 +150,8 @@ describe("exceptionRows", () => {
       ],
       instant,
     );
-    expect(mm.measure).toBe("1.0 mm of 4.0 mm");
-    expect(pct.measure).toBe("27% of 80%");
+    expect(mm.measure).toBe("1.0\u00a0mm of\u00a04.0\u00a0mm");
+    expect(pct.measure).toBe("27% of\u00a080%");
     expect(none.measure).toBe("not measured");
   });
 
@@ -181,7 +181,7 @@ describe("exceptionRows", () => {
       vehicleId: "v1",
       fleetNumber: "HORSE",
       position: "8 and 7",
-      measure: "1.0 mm of 4.0 mm",
+      measure: "1.0\u00a0mm of\u00a04.0\u00a0mm",
       seen: "I(2026-07-23T05:46:30Z), 90 days ago",
       status: "Acknowledged",
       assignee: "T. Mokoena",

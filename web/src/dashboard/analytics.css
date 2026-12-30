@@ -116,6 +116,10 @@
   min-width: 12rem;
 }
 
+.exceptions-list .tr-table thead th {
+  white-space: normal;
+}
+
 .cell-rule {
   display: block;
   min-width: 15rem;

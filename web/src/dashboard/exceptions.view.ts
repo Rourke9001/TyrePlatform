@@ -124,11 +124,14 @@ export interface ExceptionRowView {
   assignee: string;
 }
 
+const against = (measure: string, threshold: string) =>
+  `${onOneLine(measure)} ${onOneLine(`of ${threshold}`)}`;
+
 export function measureText(row: ExceptionRow): string {
   if (row.measureMm !== null && row.thresholdMm !== null)
-    return `${formatMm(row.measureMm)} of ${formatMm(row.thresholdMm)}`;
+    return against(formatMm(row.measureMm), formatMm(row.thresholdMm));
   if (row.measurePct !== null && row.thresholdPct !== null)
-    return `${formatPct(row.measurePct)} of ${formatPct(row.thresholdPct)}`;
+    return against(formatPct(row.measurePct), formatPct(row.thresholdPct));
   return absenceLabel("unmeasured");
 }
 
