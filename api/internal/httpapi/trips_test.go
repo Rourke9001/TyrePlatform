@@ -378,6 +378,9 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 		{"taking a tyre off it", "/api/fitments/{fitment}/remove", "fitment", "app.fitment WHERE removed_at IS NOT NULL AND", func(_, _, _ uuid.UUID) string {
 			return `{"reason":"WORN","treadMm":"4.0","odometer":1200}`
 		}},
+		{"fitting a tyre to it", "/api/vehicles/{unit}/fitments", "unit", "app.fitment WHERE fitted_odometer = 1200 AND", func(_, _, _ uuid.UUID) string {
+			return `{"tyreId":"{tyre}","positionId":"{position}","treadMm":"9.0","mountOrientation":"MARK_OUTBOARD","odometer":1200}`
+		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tenantID, _ := plantTenant(t, ctx, admin, "scope-race")
@@ -397,6 +400,9 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 			fitment := fitTyreViaActor(t, ctx, s, tenantID, manager,
 				plantTyre(t, ctx, admin, tenantID, "RACE-"+uuid.NewString()[:8], nil), horse,
 				plantSteerPosition(t, ctx, admin, tenantID, horse, "LEFT"), "9.0", "MARK_OUTBOARD", int64Ptr(1000))
+			ids := strings.NewReplacer("{unit}", horse.String(), "{inspection}", inspection.String(), "{fitment}", fitment.String(),
+				"{tyre}", plantTyre(t, ctx, admin, tenantID, "STOCK-"+uuid.NewString()[:8], nil).String(),
+				"{position}", plantSteerPosition(t, ctx, admin, tenantID, horse, "RIGHT").String())
 
 			move, err := admin.Begin(ctx)
 			require.NoError(t, err)
@@ -406,8 +412,7 @@ func TestAUnitThatLeavesTheDepotDuringTheWriteIsRefused(t *testing.T) {
 
 			done := make(chan *httptest.ResponseRecorder, 1)
 			go func() {
-				path := strings.NewReplacer("{unit}", horse.String(), "{inspection}", inspection.String(), "{fitment}", fitment.String()).Replace(tt.path)
-				done <- post(t, h, path, tenantID.String(), manager.String(), tt.body(horse, trailer, driver))
+				done <- post(t, h, ids.Replace(tt.path), tenantID.String(), manager.String(), ids.Replace(tt.body(horse, trailer, driver)))
 			}()
 			awaitWaiterOn(t, ctx, admin, move)
 			require.NoError(t, move.Commit(ctx))

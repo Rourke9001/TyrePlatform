@@ -46,6 +46,21 @@ func awaitWaiterOn(t *testing.T, ctx context.Context, watcher connOrTx, holder p
 	}, 10*time.Second, 20*time.Millisecond, "nothing waited for the held lock")
 }
 
+func awaitQueueBehind(t *testing.T, ctx context.Context, watcher connOrTx, holder pgx.Tx, length int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := watcher.QueryRow(ctx,
+			`WITH RECURSIVE queue (pid) AS (
+			   SELECT $1::int
+			    UNION
+			   SELECT l.pid FROM queue q JOIN pg_locks l ON NOT l.granted AND q.pid = ANY (pg_blocking_pids(l.pid)))
+			 SELECT count(*) - 1 FROM queue`,
+			holder.Conn().PgConn().PID()).Scan(&waiting)
+		return err == nil && waiting == length
+	}, 10*time.Second, 20*time.Millisecond, "%d did not wait in line for the held lock", length)
+}
+
 type writerRace struct {
 	first           func(tx pgx.Tx) error
 	firstOnceQueued func(tx pgx.Tx) error

@@ -327,6 +327,70 @@ func TestRemoveFitmentIsDepotScoped(t *testing.T) {
 
 	require.Equal(t, http.StatusNoContent, remove(mine, manager).Code)
 	require.Equal(t, http.StatusNoContent, remove(elsewhere, controller).Code)
+	require.Equal(t, refused.Body.String(), remove(elsewhere, manager).Body.String(),
+		"nobody outside the depot learns that the fitment is closed")
+}
+
+func TestAnInspectionAndAMovementOfItsTyreAreBothSaved(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	for _, tt := range []struct {
+		name     string
+		movement func(t *testing.T, f captureRig, inspection string) (inspected, path, body string)
+		code     int
+	}{
+		{"taking it off", func(t *testing.T, f captureRig, inspection string) (string, string, string) {
+			var fitment uuid.UUID
+			require.NoError(t, admin.QueryRow(ctx,
+				`SELECT id FROM app.fitment WHERE vehicle_id = $1 AND removed_at IS NULL`, f.Horse).Scan(&fitment))
+			return inspection, "/api/fitments/" + fitment.String() + "/remove", `{"reason":"WORN","treadMm":"4.0","odometer":60000}`
+		}, http.StatusNoContent},
+		{"fitting it again from stock", func(t *testing.T, f captureRig, inspection string) (string, string, string) {
+			var fitted, free uuid.UUID
+			require.NoError(t, admin.QueryRow(ctx,
+				`SELECT tyre_id FROM app.fitment WHERE vehicle_id = $1 AND removed_at IS NULL`, f.Horse).Scan(&fitted))
+			require.NoError(t, admin.QueryRow(ctx,
+				`SELECT p.id FROM app.position p JOIN app.vehicle v ON v.configuration_id = p.configuration_id
+				  WHERE v.id = $1 AND p.code = '1R'`, f.Horse).Scan(&free))
+			stock := plantTyre(t, ctx, admin, f.Tenant, "STOCK-"+uuid.NewString()[:8], nil)
+			return strings.Replace(inspection, fitted.String(), stock.String(), 1),
+				"/api/vehicles/" + f.Horse.String() + "/fitments", fitBody(stock, free, "9.0", int64Ptr(60000))
+		}, http.StatusCreated},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := plantCaptureFixture(t, ctx, admin, "move-submit")
+			plantRemovalReasons(t, ctx, admin, f.Tenant, "WORN")
+			depot := plantDepotWithVehicle(t, ctx, admin, f.Tenant).Depot
+			_, err := admin.Exec(ctx, `UPDATE app.vehicle SET home_depot_id = $2 WHERE id = $1`, f.Horse, depot)
+			require.NoError(t, err)
+			manager := plantUser(t, ctx, admin, f.Tenant, auth.RoleDepotManager)
+			joinDepot(t, ctx, admin, f.Tenant, manager, depot)
+			driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+			plantTrip(t, ctx, admin, f.Tenant, f.Horse, driver)
+			inspection, path, body := tt.movement(t, f, withTaskID(t, captureFixture(t, ctx, admin, f.Tenant, f.Horse),
+				plantOpenTask(t, ctx, admin, f.Tenant, f.Horse, "2099-01-01T21:59:59Z")))
+
+			hold, err := admin.Begin(ctx)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = hold.Rollback(context.Background()) })
+			_, err = hold.Exec(ctx, `SELECT 1 FROM app.vehicle WHERE id = $1 FOR SHARE`, f.Horse)
+			require.NoError(t, err)
+
+			submitted, moved := make(chan *httptest.ResponseRecorder, 1), make(chan *httptest.ResponseRecorder, 1)
+			go func() {
+				submitted <- post(t, h, "/api/inspections", f.Tenant.String(), driver.String(), inspection)
+			}()
+			awaitWaiterOn(t, ctx, admin, hold)
+			go func() { moved <- post(t, h, path, f.Tenant.String(), manager.String(), body) }()
+			awaitQueueBehind(t, ctx, admin, hold, 2)
+			require.NoError(t, hold.Commit(ctx))
+
+			submit, movement := <-submitted, <-moved
+			require.Equal(t, http.StatusCreated, submit.Code, submit.Body.String())
+			require.Equal(t, tt.code, movement.Code, movement.Body.String())
+		})
+	}
 }
 
 func TestRotateTyresIsDepotScoped(t *testing.T) {

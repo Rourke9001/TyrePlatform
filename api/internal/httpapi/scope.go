@@ -27,7 +27,8 @@ const (
 	lockForUpdate      unitLock = "FOR UPDATE"
 )
 
-// FOR UPDATE could deadlock with a write that locks a tyre before its unit.
+// Submitting an inspection locks a tyre before its unit, so a write that locks both
+// takes this lock last.
 func lockUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {
 	if a.Scope() == auth.ScopeTenant {
 		return nil
@@ -39,15 +40,23 @@ func lockUnitBehind(ctx context.Context, tx pgx.Tx, a auth.Actor, selectUnitByRe
 	if a.Scope() == auth.ScopeTenant {
 		return nil
 	}
+	unit, err := unitBehind(ctx, tx, selectUnitByRecordID, recordID, notFound)
+	if err != nil {
+		return err
+	}
+	return lockUnitInScope(ctx, tx, a, unit, notFound)
+}
+
+func unitBehind(ctx context.Context, tx pgx.Tx, selectUnitByRecordID string, recordID uuid.UUID, notFound string) (uuid.UUID, error) {
 	var unit uuid.UUID
 	err := tx.QueryRow(ctx, selectUnitByRecordID, recordID).Scan(&unit)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
+		return unit, refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
 	}
 	if err != nil {
-		return fmt.Errorf("resolving the unit behind record %s: %w", recordID, err)
+		return unit, fmt.Errorf("resolving the unit behind record %s: %w", recordID, err)
 	}
-	return lockUnitInScope(ctx, tx, a, unit, notFound)
+	return unit, nil
 }
 
 // The first check keeps a request from waiting for a unit outside the actor's depots.
@@ -67,9 +76,9 @@ func lockReachableUnit(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID u
 	return checkUnitInScope(ctx, tx, a, vehicleID, notFound)
 }
 
-// For a write that locks several units in id order, where locking one of them
-// first could deadlock. The second check runs under the write's own locks, so a
-// unit that left the actor's depots after the first is refused.
+// For a write that locks several units in id order, or a tyre before its unit, where
+// locking this unit first could deadlock. The lock at the end refuses a unit that left
+// the actor's depots since the check.
 func withUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string, write func() error) error {
 	if a.Scope() == auth.ScopeTenant {
 		return write()
@@ -80,7 +89,7 @@ func withUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uui
 	if err := write(); err != nil {
 		return err
 	}
-	return checkUnitInScope(ctx, tx, a, vehicleID, notFound)
+	return lockUnitInScope(ctx, tx, a, vehicleID, notFound)
 }
 
 func checkUnitInScope(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID, notFound string) error {

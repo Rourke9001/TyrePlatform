@@ -91,19 +91,18 @@ func fitTyre(s *store.Store) http.HandlerFunc {
 			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			if err := lockUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet"); err != nil {
-				return err
-			}
-			if err := tx.QueryRow(ctx,
-				`SELECT fitment_id, warnings
-				   FROM app.fit_tyre($1, $2, $3, $4::numeric, $5::app.mount_orientation,
-				                     $6, $7::timestamptz, $8, $9::date)`,
-				args.tyreID, vehicleID, args.positionID, args.treadMm, args.mountOrientation,
-				args.odometer, args.occurredAt, args.reason, args.occurredOn,
-			).Scan(&fitmentID, &warnings); err != nil {
-				return fmt.Errorf("fitting tyre %s to unit %s: %w", args.tyreID, vehicleID, err)
-			}
-			return nil
+			return withUnitInScope(ctx, tx, a, vehicleID, "no such unit in this fleet", func() error {
+				if err := tx.QueryRow(ctx,
+					`SELECT fitment_id, warnings
+					   FROM app.fit_tyre($1, $2, $3, $4::numeric, $5::app.mount_orientation,
+					                     $6, $7::timestamptz, $8, $9::date)`,
+					args.tyreID, vehicleID, args.positionID, args.treadMm, args.mountOrientation,
+					args.odometer, args.occurredAt, args.reason, args.occurredOn,
+				).Scan(&fitmentID, &warnings); err != nil {
+					return fmt.Errorf("fitting tyre %s to unit %s: %w", args.tyreID, vehicleID, err)
+				}
+				return nil
+			})
 		})
 		if !ok {
 			return
@@ -155,17 +154,24 @@ func removeFitment(s *store.Store, pass exceptionPass) http.HandlerFunc {
 				return err
 			}
 			tenant = a.TenantID
-			if err := lockUnitBehind(ctx, tx, a, `SELECT vehicle_id FROM app.fitment WHERE id = $1`,
-				fitmentID, "no such fitment in this fleet"); err != nil {
+			remove := func() error {
+				if _, err := tx.Exec(ctx,
+					`SELECT app.remove_tyre($1, $2, $3::numeric, $4, $5::timestamptz, $6, $7::date)`,
+					fitmentID, body.Reason, treadMm, body.Odometer,
+					occurredAt, backdateReason, occurredOn); err != nil {
+					return fmt.Errorf("removing fitment %s: %w", fitmentID, err)
+				}
+				return nil
+			}
+			if a.Scope() == auth.ScopeTenant {
+				return remove()
+			}
+			const notFound = "no such fitment in this fleet"
+			unit, err := unitBehind(ctx, tx, `SELECT vehicle_id FROM app.fitment WHERE id = $1`, fitmentID, notFound)
+			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx,
-				`SELECT app.remove_tyre($1, $2, $3::numeric, $4, $5::timestamptz, $6, $7::date)`,
-				fitmentID, body.Reason, treadMm, body.Odometer,
-				occurredAt, backdateReason, occurredOn); err != nil {
-				return fmt.Errorf("removing fitment %s: %w", fitmentID, err)
-			}
-			return nil
+			return withUnitInScope(ctx, tx, a, unit, notFound, remove)
 		})
 		if !ok {
 			return
