@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 import { ApiError } from "../../api/client";
 import { getDevTenantId } from "../../api/devTenant";
@@ -29,13 +29,13 @@ import { useFormMutation } from "../useFormMutation";
 import { depotsKey, operatingGroupsKey, rigsKey, unitKey, vehiclesKey } from "./queryKeys";
 import { placeChoices } from "./unit.view";
 import {
-  afterOvertaken,
   afterSaving,
   boxesOf,
   type Box,
   type Changes,
   changesIn,
   LABELS,
+  overtakenIn,
   overtakenWords,
   shownIn,
   type Typed,
@@ -50,6 +50,12 @@ const EDIT_WORDING: RefusalWording = {
 
 const NOTHING_CHANGED = "Nothing has changed, so nothing was saved.";
 const NO_FLEET_NUMBER = "Enter the fleet number.";
+const OVERTAKEN = "Nothing was saved, because this was changed after you began:";
+
+interface Refusal {
+  why: "nothing changed" | "overtaken";
+  leadTo?: boolean;
+}
 
 interface Press extends Changes {
   typed: Typed;
@@ -84,7 +90,7 @@ function Details({
   const focusInvalid = useFocusInvalid();
   const [typed, setTyped] = useState<Typed>({});
   const [fleetNumberMissing, setFleetNumberMissing] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [asking, setAsking] = useState<Changes | null>(null);
   const [saved, setSaved] = useState<Unit | null>(null);
   const [lastReadAt, setLastReadAt] = useState(readAt);
@@ -102,17 +108,26 @@ function Details({
   );
   const groupChoices = placeChoices(groups, newest.operatingGroupId, newest.operatingGroupName);
   const shown = (box: Box) => shownIn(typed, boxes, box);
-  const type = (box: Box) => (e: { target: { value: string } }) => {
+  const type = (box: Box) => (e: { target: HTMLInputElement | HTMLSelectElement }) => {
     const { value } = e.target;
-    setTyped((now) => typedIn(now, boxes, box, value));
+    const words = "selectedOptions" in e.target ? e.target.selectedOptions[0].label : value;
+    setTyped((now) => typedIn(now, boxes, box, value, words));
+    setRefusal((now) => (now?.why === "nothing changed" ? null : now));
   };
-  const field = (box: Box, error = overtakenWords(typed, box)) => ({ label: LABELS[box], error });
+  const field = (box: Box, error = overtakenWords(typed, newest, box)) => ({
+    label: LABELS[box],
+    error,
+  });
 
   const stillWaits = (press: Press) => document.activeElement === press.at && typed === press.typed;
   const leadToTheLine = () => {
     saveButton.current?.focus();
     saveButton.current?.scrollIntoView({ block: "nearest" });
   };
+  useEffect(() => {
+    if (!refusal?.leadTo) return;
+    saveButton.current?.form?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
 
   const queryClient = useQueryClient();
   const readElsewhere = [unitKey(unit.id), vehiclesKey(tenantKey), rigsKey(tenantKey)];
@@ -120,10 +135,11 @@ function Details({
     mutate: (press: Press) => patchUnit(unit.id, press.edits).then((answer) => ({ answer, press })),
     invalidate: readElsewhere,
     onSuccess: ({ answer, press }) => {
+      const waits = stillWaits(press);
       setSaved(answer);
-      setTyped((now) => afterSaving(now, press.sent));
+      setTyped((now) => afterSaving(waits ? press.sent : now, press.sent));
       setAsking(null);
-      if (asking === null && stillWaits(press)) leadToTheLine();
+      if (asking === null && waits) leadToTheLine();
     },
     onError: (error, press) => {
       if (error instanceof ApiError && [409, 422].includes(error.status)) {
@@ -137,13 +153,9 @@ function Details({
         if (asking === null && stillWaits(press)) leadToTheLine();
         return;
       }
-      const overtaken = afterOvertaken(typed, now);
-      const words = now.changed.map((box) => overtakenWords(overtaken, box, LABELS[box]));
       setSaved(now.unit);
-      setTyped((latest) => afterOvertaken(latest, now));
-      setRefusal(words.filter(Boolean).join(" ") || null);
+      setRefusal({ why: "overtaken", leadTo: stillWaits(press) });
       setAsking(null);
-      if (stillWaits(press) && saveButton.current) focusInvalid(saveButton.current);
     },
   });
   const press = (changes: Changes) =>
@@ -158,15 +170,16 @@ function Details({
       focusInvalid(e.currentTarget);
       return;
     }
-    const changes = changesIn(typed, boxes);
+    const changes = changesIn(typed, newest);
     if (Object.keys(changes.edits).length === 0) {
-      setRefusal(NOTHING_CHANGED);
+      setTyped(changes.sent);
+      setRefusal({ why: "nothing changed" });
       save.reset();
       leadToTheLine();
       return;
     }
     setRefusal(null);
-    if (changes.emptied.length > 0) {
+    if (changes.replaced.length + changes.emptied.length > 0) {
       save.reset();
       setAsking(changes);
       return;
@@ -174,8 +187,18 @@ function Details({
     press(changes);
   }
 
+  const replaces = asking !== null && asking.replaced.length > 0;
+  function goBack() {
+    setAsking(null);
+    if (replaces && save.error === null) setRefusal({ why: "overtaken" });
+  }
+
+  const overtaken = refusal?.why === "overtaken" ? overtakenIn(typed, newest) : [];
   const answered = save.error === null ? null : refusalMessage(save.error, EDIT_WORDING);
-  const notSaved = refusal ?? (fleetNumberMissing ? NO_FLEET_NUMBER : answered);
+  const said = fleetNumberMissing ? NO_FLEET_NUMBER : answered;
+  const notSaved =
+    refusal?.why === "nothing changed" ? NOTHING_CHANGED : overtaken.length > 0 ? OVERTAKEN : said;
+  const verb = replaces ? "Replace" : "Remove";
 
   return (
     <Card title="Details" padding="md">
@@ -260,7 +283,7 @@ function Details({
           }
         </Load>
 
-        <Field label={LABELS.tags}>
+        <Field {...field("tags")}>
           <TextInput id="unit-tags" value={shown("tags")} onChange={type("tags")} />
         </Field>
 
@@ -268,27 +291,48 @@ function Details({
           Save changes
         </Button>
         <Banner tone="success" title={save.isSuccess ? "The unit was saved." : null} />
-        <Banner tone="critical" title={asking === null ? notSaved : null} />
+        <Banner tone="critical" title={asking === null ? notSaved : null}>
+          {overtaken.length > 0 && (
+            <>
+              <ul className="unit-form-now">
+                {overtaken.map((one) => (
+                  <li key={one}>{one}</li>
+                ))}
+              </ul>
+              Save again, and you are asked before yours replaces it.
+            </>
+          )}
+        </Banner>
       </form>
 
       <ConfirmDialog
         open={asking !== null}
         title={
           <>
-            Remove details from <Whole>{unit.fleetNumber}</Whole>?
+            {verb} details {replaces ? "of" : "from"} <Whole>{unit.fleetNumber}</Whole>?
           </>
         }
-        action="Remove and save"
+        action={`${verb} and save`}
         keep="Go back"
         cannotBeUndone={false}
         busy={save.isPending}
         refusal={<RefusalAlert error={save.error} wording={EDIT_WORDING} />}
         onConfirm={() => asking !== null && press(asking)}
-        onClose={() => setAsking(null)}
+        onClose={goBack}
         returnTo={saveButton}
       >
-        <p>These boxes are empty now. Saving removes what they held:</p>
-        <KeyValue items={asking?.emptied ?? []} />
+        {replaces && (
+          <>
+            <p>This was changed after you began. Saving puts yours in its place:</p>
+            <KeyValue items={asking.replaced} maxColumns={1} />
+          </>
+        )}
+        {asking !== null && asking.emptied.length > 0 && (
+          <>
+            <p>These boxes are empty now. Saving removes what they held:</p>
+            <KeyValue items={asking.emptied} />
+          </>
+        )}
       </ConfirmDialog>
     </Card>
   );

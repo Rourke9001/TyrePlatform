@@ -107,6 +107,16 @@ describe("editing a unit's description", () => {
     ]);
   });
 
+  it("says that nothing has changed until something does", async () => {
+    const user = userEvent.setup();
+    renderForm();
+    const registration = await screen.findByRole("textbox", { name: "Registration" });
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing has changed");
+    await user.type(registration, "X");
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+  });
+
   it.each([
     { what: "nothing", typed: "" },
     { what: "only spaces", typed: "   " },
@@ -374,6 +384,117 @@ describe("a truck that is read again under the form", () => {
     expect(server.sent(SAVE)).toEqual([{ tags: ["reefer"], seen: { tags: ["night"] } }]);
   });
 
+  const TAGS_ONLY = "Save changes adds or takes off only what you changed.";
+
+  it.each([
+    { did: "added one", now: ["night", "hazchem"], says: 'changed to "night, hazchem"' },
+    { did: "swapped one", now: ["reefer"], says: 'changed to "reefer"' },
+    { did: "wrote one in capitals", now: ["Night"], says: 'changed to "Night"' },
+    { did: "took off all", now: [], says: "emptied" },
+  ])("says at the tags what a colleague $did, and asks nothing", async ({ now, says }) => {
+    const { server, user, box, save, readAgain } = renderOver();
+    await user.type(box("Tags"), ", long haul");
+    readAgain({ ...LOADED, tags: now });
+    expect(box("Tags")).toHaveValue("night, long haul");
+    expect(box("Tags")).toHaveAccessibleDescription(
+      `This was ${says} after you began. ${TAGS_ONLY}`,
+    );
+    await save();
+    await screen.findByText("The unit was saved.");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(server.sent(SAVE)).toEqual([
+      { tags: ["night", "long haul"], seen: { tags: ["night"] } },
+    ]);
+    expect(box("Tags")).toBeValid();
+  });
+
+  it.each([
+    { why: "both added the same", began: ["night"], typed: ", hazchem" },
+    { why: "only the order changed", began: ["night", "hazchem"], typed: ", reefer" },
+  ])("says nothing at the tags when $why", async ({ began, typed }) => {
+    const { user, box, readAgain } = renderOver();
+    readAgain({ ...LOADED, tags: began });
+    await user.type(box("Tags"), typed);
+    readAgain({ ...LOADED, tags: ["hazchem", "night"], description: "Brakes fail" }, 3);
+    expect(box("Description")).toHaveValue("Brakes fail");
+    expect(box("Tags")).toBeValid();
+  });
+
+  it.each([
+    { name: "Description", first: " ", now: {}, on: "{Enter}east", holds: "Long haul east" },
+    { name: "Tags", first: ", ", now: {}, on: "{Enter}reefer", holds: "night, reefer" },
+    {
+      name: "Tags",
+      first: "x",
+      now: { tags: ["hazchem", "night"] },
+      on: "{Backspace}{Enter}shift",
+      holds: "nightshift",
+    },
+  ])(
+    "an Enter that saves another field changes nothing in the box of somebody who types on to $holds",
+    async ({ name, first, now, on, holds }) => {
+      const reply = held();
+      const { user, box, readAgain } = renderOver({ [SAVE]: reply.answer });
+      await user.type(box("Registration"), "9");
+      await user.type(box(name), first);
+      readAgain({ ...LOADED, ...now });
+      await user.type(box(name), on);
+      expect(box(name)).toHaveValue(holds);
+      reply.settle(ok({ ...LOADED, ...now, registration: "SBX001GP9" }));
+      await screen.findByText("The unit was saved.");
+      expect(box(name)).toHaveValue(holds);
+    },
+  );
+
+  it("typing on after a space and an Enter never replaces a colleague's words without a question", async () => {
+    const reply = held();
+    const { server, user, box, readAgain } = renderOver({ [SAVE]: reply.answer });
+    await user.type(box("Registration"), "9");
+    await user.type(box("Description"), " ");
+    readAgain({ ...LOADED, description: "Brakes fail" });
+    await user.type(box("Description"), "{Enter}east");
+    reply.settle(ok({ ...LOADED, registration: "SBX001GP9", description: "Brakes fail" }));
+    await screen.findByText("The unit was saved.");
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog")).toHaveTextContent('"Brakes fail" becomes "Long haul east"');
+    expect(server.sent(SAVE)).toHaveLength(1);
+  });
+
+  it("a tag typed and taken off again leaves the box with the notice, until a press shows what stands there now", async () => {
+    const { server, user, box, save, readAgain } = renderOver();
+    await user.type(box("Tags"), ", c");
+    readAgain(NEWER);
+    await user.type(box("Tags"), "{Backspace}{Backspace}{Backspace}");
+    expect(box("Tags")).toHaveValue("night");
+    expect(box("Tags")).toHaveAccessibleDescription(/changed to "night, hazchem"/);
+    await save();
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing has changed");
+    expect(box("Tags")).toHaveValue("night, hazchem");
+    expect(box("Tags")).toBeValid();
+    expect(server.sent(SAVE)).toEqual([]);
+
+    await user.clear(box("Tags"));
+    await user.type(box("Tags"), "night");
+    await save();
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([{ tags: ["night"], seen: { tags: ["night", "hazchem"] } }]);
+  });
+
+  it("a save of another field shows the tags that stand there now, and sends none", async () => {
+    const { server, user, box, save, readAgain } = renderOver();
+    await user.type(box("Tags"), ", c");
+    readAgain(NEWER);
+    await user.type(box("Tags"), "{Backspace}{Backspace}{Backspace}");
+    await user.type(box("Description"), " east");
+    await save();
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE)).toEqual([
+      { description: "Long haul east", seen: { description: "Long haul" } },
+    ]);
+    expect(box("Tags")).toHaveValue("night, hazchem");
+    expect(box("Tags")).toBeValid();
+  });
+
   it("a box typed in and put back follows the newest read, and is not sent", async () => {
     const { server, user, box, save, readAgain } = renderOver();
     await user.type(box("Registration"), "X{Backspace}");
@@ -519,9 +640,8 @@ describe("a field that somebody else changed after typing began", () => {
       unit: { ...LOADED, ...now },
     });
   const changedTo = (words: string) =>
-    `This was changed to "${words}" after you began, so nothing was saved. Save again to replace it with yours.`;
-  const EMPTIED =
-    "This was emptied after you began, so nothing was saved. Save again to put yours in.";
+    `This was changed to "${words}" after you began. Save changes asks before yours replaces it.`;
+  const EMPTIED = "This was emptied after you began. Save changes asks before yours goes in.";
 
   function open(answers: Answer | Answer[]) {
     const server = fakeServer({
@@ -530,17 +650,20 @@ describe("a field that somebody else changed after typing began", () => {
       [SAVE]: answers,
     });
     const client = testQueryClient();
-    renderForm(LOADED, client);
-    return { server, client, user: userEvent.setup() };
+    const { rerender } = renderForm(LOADED, client);
+    const readAgain = (now: Partial<Unit>) => rerender(formOf({ ...LOADED, ...now }, client, 2));
+    return { server, client, readAgain, user: userEvent.setup() };
   }
   const box = (name: string) => screen.getByRole("textbox", { name });
   const save = () => userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  const question = () => screen.getByRole("dialog", { name: "Replace details of HORSE-1?" });
+  const replace = () => userEvent.click(screen.getByRole("button", { name: "Replace and save" }));
   async function type(name: string, text: string) {
     await userEvent.clear(box(name));
     if (text !== "") await userEvent.type(box(name), text);
   }
 
-  it("says what stands there now at the field, keeps the typed words, and replaces it on the next press", async () => {
+  it("says what stands there now at the field, keeps the typed words, and replaces it after a yes that shows both", async () => {
     const { server, client } = open([
       overtaken(["description"], { description: "Brakes fail", registration: "SBX777GP" }),
       ok({ ...LOADED, description: "Long haul east", bodyType: "Flat deck" }),
@@ -550,20 +673,23 @@ describe("a field that somebody else changed after typing began", () => {
     await type("Body type", "Flat deck");
     await save();
 
-    await waitFor(() => expect(box("Description")).toHaveFocus());
+    await waitFor(() => expect(box("Description")).toBeInvalid());
     expect(box("Description")).toHaveAccessibleDescription(changedTo("Brakes fail"));
     expect(box("Description")).toHaveValue("Long haul east");
     expect(box("Body type")).toHaveValue("Flat deck");
     expect(box("Body type")).toBeValid();
     expect(box("Registration")).toHaveValue("SBX777GP");
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      changedTo("Brakes fail").replace("This", "Description"),
-    );
+    expect(screen.getByRole("alert")).toHaveTextContent('Description is now "Brakes fail".');
     expect(screen.queryByText("The unit was saved.")).toBeNull();
     expect(client.getQueryState(unitKey("u9"))?.isInvalidated).toBe(true);
 
     await save();
+    expect(question()).toHaveTextContent('Description"Brakes fail" becomes "Long haul east"');
+    expect(question()).not.toHaveTextContent("Body type");
+    expect(server.sent(SAVE)).toHaveLength(1);
+    await replace();
     await screen.findByText("The unit was saved.");
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(box("Description")).toBeValid();
     const typed = { description: "Long haul east", bodyType: "Flat deck" };
     expect(server.sent(SAVE)).toEqual([
@@ -620,9 +746,249 @@ describe("a field that somebody else changed after typing began", () => {
     const picker = await screen.findByRole("combobox", { name });
     await userEvent.selectOptions(picker, pick);
     await save();
-    await waitFor(() => expect(picker).toHaveFocus());
-    expect(picker).toHaveAccessibleDescription(said);
+    await waitFor(() => expect(picker).toHaveAccessibleDescription(said));
     expect(picker).toHaveValue(pick);
+  });
+
+  it.each(["still in the box", "typing on in another box"])(
+    "no Enter replaces it, however many come: %s",
+    async (where) => {
+      const reply = held();
+      const { server, user } = open([reply.answer, ok(LOADED)]);
+      await type("Description", "Long haul east");
+      await user.keyboard("{Enter}");
+      if (where !== "still in the box") await user.type(box("Unit descriptor"), "B");
+      reply.settle(overtaken(["description"], { description: "Brakes fail" }));
+      await waitFor(() => expect(box("Description")).toBeInvalid());
+      await user.keyboard("{Enter}{Enter}{Enter}");
+      expect(question()).toHaveFocus();
+      expect(server.sent(SAVE)).toHaveLength(1);
+      expect(box("Description")).toHaveValue("Long haul east");
+    },
+  );
+
+  it("letters typed after the answer stay in the box of the Enter, also when another box was overtaken", async () => {
+    const { user } = open(
+      overtaken(["homeDepotId"], { homeDepotId: "d3", homeDepotName: "Durban" }),
+    );
+    const picker = await screen.findByRole("combobox", { name: "Home depot" });
+    await userEvent.selectOptions(picker, "d2");
+    await type("Registration", "SBX999");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(picker).toBeInvalid());
+    await user.keyboard("GP");
+    expect(box("Registration")).toHaveValue("SBX999GP");
+    expect(picker).toHaveValue("d2");
+  });
+
+  it.each([
+    { from: "a box", waits: true },
+    { from: "Save changes", waits: true },
+    { from: "a box", waits: false },
+  ])("brings the line into the window after a press from $from, waits: $waits", async (press) => {
+    const shown = vi.spyOn(Element.prototype, "scrollIntoView");
+    const reply = held();
+    const { user } = open(reply.answer);
+    await type("Description", "Long haul east");
+    if (press.from === "a box") await user.keyboard("{Enter}");
+    else await save();
+    if (!press.waits) await user.type(box("Tags"), "night");
+    const at = document.activeElement;
+    shown.mockClear();
+    reply.settle(overtaken(["description"], { description: "Brakes fail" }));
+    await waitFor(() => expect(box("Description")).toBeInvalid());
+    expect(shown.mock.contexts).toEqual(
+      press.waits ? [screen.getByRole("alert").parentElement] : [],
+    );
+    expect(at).toHaveFocus();
+    shown.mockRestore();
+  });
+
+  it("brings its own line into the window, also when the page could not load the depots", async () => {
+    const shown = vi.spyOn(Element.prototype, "scrollIntoView");
+    const server = serve();
+    server.now(READ_DEPOTS, refuse(500, "internal", "boom"));
+    server.now(SAVE, overtaken(["description"], { description: "Brakes fail" }));
+    renderForm(LOADED);
+    await screen.findByText("We could not load the depots.");
+    await type("Description", "Long haul east");
+    shown.mockClear();
+    await userEvent.keyboard("{Enter}");
+    const line = await screen.findByText('Description is now "Brakes fail".');
+    expect(shown.mock.contexts).toHaveLength(1);
+    expect(shown.mock.contexts[0]).toContainElement(line);
+    shown.mockRestore();
+  });
+
+  it("says in the line what the field says, also when somebody changes it again", async () => {
+    const { user, readAgain } = open(overtaken(["description"], { description: "Brakes fail" }));
+    await type("Description", "Long haul east");
+    await user.keyboard("{Enter}");
+    await screen.findByText('Description is now "Brakes fail".');
+    readAgain({ description: "Brakes mended" });
+    expect(box("Description")).toHaveAccessibleDescription(changedTo("Brakes mended"));
+    expect(screen.getByRole("alert")).toHaveTextContent('Description is now "Brakes mended".');
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Brakes fail");
+  });
+
+  it.each(["a refused save", "a read of the page"])(
+    "after %s, letters stay when they pass what the box once held",
+    async (how) => {
+      const { user, readAgain } = open(overtaken(["description"], { description: "Brakes fail" }));
+      await type("Description", "Long haul east");
+      if (how === "a refused save") await user.keyboard("{Enter}");
+      else readAgain({ description: "Brakes fail" });
+      await waitFor(() => expect(box("Description")).toBeInvalid());
+      await user.type(box("Description"), "{Backspace>5/}");
+      expect(box("Description")).toHaveValue("Long haul");
+      expect(box("Description")).toHaveAccessibleDescription(changedTo("Brakes fail"));
+      await save();
+      expect(question()).toHaveTextContent('"Brakes fail" becomes "Long haul"');
+      await user.click(within(question()).getByRole("button", { name: "Go back" }));
+      await user.type(box("Description"), " west");
+      expect(box("Description")).toHaveValue("Long haul west");
+    },
+  );
+
+  it("asks at the first press when the page has read the change by itself, and the question holds still", async () => {
+    const server = serve();
+    const client = testQueryClient();
+    const { rerender } = renderForm(LOADED, client);
+    await userEvent.type(await screen.findByRole("textbox", { name: "Description" }), " east");
+    rerender(formOf({ ...LOADED, description: "Brakes fail" }, client, 2));
+    expect(box("Description")).toHaveAccessibleDescription(changedTo("Brakes fail"));
+    await save();
+    expect(question()).toHaveTextContent('"Brakes fail" becomes "Long haul east"');
+    expect(server.sent(SAVE)).toEqual([]);
+    rerender(formOf({ ...LOADED, description: "Brakes mended" }, client, 3));
+    expect(question()).toHaveTextContent('"Brakes fail" becomes "Long haul east"');
+    await replace();
+    await waitFor(() =>
+      expect(server.sent(SAVE)).toEqual([
+        { description: "Long haul east", seen: { description: "Brakes fail" } },
+      ]),
+    );
+  });
+
+  it("says nothing about a box in which only spaces were typed", async () => {
+    const client = testQueryClient();
+    serve();
+    const { rerender } = renderForm(LOADED, client);
+    await userEvent.type(await screen.findByRole("textbox", { name: "Description" }), " ");
+    rerender(formOf({ ...LOADED, description: "Brakes fail" }, client, 2));
+    expect(box("Description")).toBeValid();
+  });
+
+  it("Go back sends nothing, and the line says again what stands there now", async () => {
+    const { server, user } = open(overtaken(["description"], { description: "Brakes fail" }));
+    await type("Description", "Long haul east");
+    await save();
+    await waitFor(() => expect(box("Description")).toBeInvalid());
+    await save();
+    await user.click(within(question()).getByRole("button", { name: "Go back" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent('Description is now "Brakes fail".');
+    expect(box("Description")).toHaveValue("Long haul east");
+    expect(server.sent(SAVE)).toHaveLength(1);
+  });
+
+  it("Go back from an emptied box says nothing of a colleague, also when a change is read later", async () => {
+    const { user, readAgain } = open(ok(LOADED));
+    await type("Body type", "");
+    await type("Description", "Long haul east");
+    await save();
+    await user.click(screen.getByRole("button", { name: "Go back" }));
+    readAgain({ description: "Brakes fail" });
+    expect(box("Description")).toBeInvalid();
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+  });
+
+  it("a third person who saves behind the question is not replaced by its yes", async () => {
+    const { server } = open([
+      overtaken(["description"], { description: "Brakes fail" }),
+      overtaken(["description"], { description: "Brakes mended" }),
+      ok({ ...LOADED, description: "Long haul east" }),
+    ]);
+    await type("Description", "Long haul east");
+    await save();
+    await waitFor(() => expect(box("Description")).toBeInvalid());
+    await save();
+    await replace();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(box("Description")).toHaveAccessibleDescription(changedTo("Brakes mended"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toHaveFocus());
+    await save();
+    expect(question()).toHaveTextContent('"Brakes mended" becomes "Long haul east"');
+    await replace();
+    await screen.findByText("The unit was saved.");
+    expect(server.sent(SAVE).map((sent) => (sent as { seen: unknown }).seen)).toEqual([
+      { description: "Long haul" },
+      { description: "Brakes fail" },
+      { description: "Brakes mended" },
+    ]);
+  });
+
+  it("names a choice that was made while an earlier save ran", async () => {
+    const reply = held();
+    open([
+      reply.answer,
+      overtaken(["homeDepotId"], { homeDepotId: "d3", homeDepotName: "Durban" }),
+    ]);
+    const picker = await screen.findByRole("combobox", { name: "Home depot" });
+    await userEvent.selectOptions(picker, "d2");
+    await save();
+    await userEvent.selectOptions(picker, "");
+    reply.settle(ok({ ...LOADED, homeDepotId: "d2", homeDepotName: "Isando" }));
+    await screen.findByText("The unit was saved.");
+    await save();
+    await waitFor(() => expect(picker).toBeInvalid());
+    await save();
+    expect(question()).toHaveTextContent('Home depot"Durban" becomes "None"');
+  });
+
+  it("several fields stand one by one in the line, and in one question", async () => {
+    const { server } = open(
+      overtaken(["registration", "bodyType", "homeDepotId"], {
+        registration: "SBX777GP",
+        bodyType: null,
+        homeDepotId: "d3",
+        homeDepotName: "Durban",
+      }),
+    );
+    await type("Registration", "SBX999GP");
+    await type("Body type", "Flat deck");
+    await type("Description", "");
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: "Home depot" }),
+      "d2",
+    );
+    await save();
+    await userEvent.click(screen.getByRole("button", { name: "Remove and save" }));
+    await waitFor(() => expect(box("Registration")).toBeInvalid());
+    const line = screen.getByRole("alert");
+    expect(line).toHaveTextContent(/^Nothing was saved, because this was changed after you began:/);
+    expect(
+      within(line)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Registration is now "SBX777GP".',
+      "Body type is now empty.",
+      'Home depot is now "Durban".',
+    ]);
+
+    await save();
+    expect(
+      within(question())
+        .getAllByRole("definition")
+        .map((d) => d.textContent),
+    ).toEqual([
+      '"SBX777GP" becomes "SBX999GP"',
+      'Empty now, becomes "Flat deck"',
+      '"Durban" becomes "Isando"',
+      "Long haul",
+    ]);
+    expect(server.sent(SAVE)).toHaveLength(1);
   });
 
   it("closes the question of Remove details, and asks again with what stands there now", async () => {
@@ -634,7 +1000,7 @@ describe("a field that somebody else changed after typing began", () => {
     await save();
     const yes = () => user.click(screen.getByRole("button", { name: "Remove and save" }));
     await yes();
-    await waitFor(() => expect(box("Description")).toHaveFocus());
+    await waitFor(() => expect(box("Description")).toBeInvalid());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(box("Description")).toHaveAccessibleDescription(changedTo("Brakes fail"));
 
@@ -657,7 +1023,7 @@ describe("a field that somebody else changed after typing began", () => {
     await user.keyboard("B");
     reply.settle(overtaken(["description"], { description: "Brakes fail" }));
     await waitFor(() => expect(box("Description")).toBeInvalid());
-    expect(screen.getByRole("alert")).toHaveTextContent('Description was changed to "Brakes fail"');
+    expect(screen.getByRole("alert")).toHaveTextContent('Description is now "Brakes fail".');
     await user.keyboard("C");
     expect(box("Unit descriptor")).toHaveValue("Horse ABC");
     expect(box("Description")).toHaveValue("Long haul east");
@@ -686,9 +1052,12 @@ describe("a field that somebody else changed after typing began", () => {
     await save();
     await waitFor(() => expect(box("Description")).toBeInvalid());
     await save();
-    await waitFor(() =>
-      expect(screen.getByRole("alert")).toHaveTextContent("The unit could not be saved."),
+    await replace();
+    expect(await within(question()).findByRole("alert")).toHaveTextContent(
+      "The unit could not be saved.",
     );
+    await userEvent.click(within(question()).getByRole("button", { name: "Go back" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("The unit could not be saved.");
     expect(screen.getByRole("button", { name: "Save changes" })).toHaveFocus();
   });
 });
@@ -1105,7 +1474,7 @@ describe("where the answer to a press is said", () => {
         unit: theirs,
       }),
       role: "alert",
-      words: 'Description was changed to "Brakes fail" after you began, so nothing was saved.',
+      words: 'Description is now "Brakes fail".',
     },
     {
       ending: "refused",
@@ -1143,7 +1512,7 @@ describe("where the answer to a press is said", () => {
 
   it.each(ENDINGS)(
     "$ending: the focus never drops from a person who waits",
-    async ({ ending, answer, role, words }) => {
+    async ({ answer, role, words }) => {
       const server = serve();
       const reply = held();
       server.now(SAVE, reply.answer);
@@ -1155,8 +1524,7 @@ describe("where the answer to a press is said", () => {
       expect(button()).toHaveAttribute("aria-busy", "true");
       reply.settle(answer);
       await waitFor(() => expect(screen.getByRole(role)).toHaveTextContent(words));
-      const at = ending === "overtaken by a colleague" ? box("Description") : button();
-      await waitFor(() => expect(at).toHaveFocus());
+      await waitFor(() => expect(button()).toHaveFocus());
     },
   );
 

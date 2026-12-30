@@ -162,6 +162,48 @@ test("whoever reaches a button of a long question has all its words and its fiel
   }
 });
 
+test("whoever reaches the button that replaces a colleague's words has them all above it, on a small phone", async ({
+  page,
+}) => {
+  const configs = (await apiGet(page, "/api/axle-configurations")) as AxleConfiguration[];
+  const truck = `R531-${uniqueRunSuffix()}`;
+  const unitId = await createUnit(page, truck, "HORSE", configFor(configs, "HORSE_6X4"));
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto(`/fleet/units/${unitId}`);
+  const boxes = [
+    { field: "registration", label: "Registration", theirs: "SBX777GP", yours: "SBX999GP" },
+    {
+      field: "description",
+      label: "Description",
+      theirs: "Brakes fail, keep it here until the workshop has signed",
+      yours: "Long haul east, reefer",
+    },
+    { field: "bodyType", label: "Body type", theirs: "Flat deck", yours: "Tanker" },
+    { field: "unitDescriptor", label: "Unit descriptor", theirs: "Link B", yours: "Link C" },
+  ];
+  for (const { label, yours } of boxes) {
+    await page.getByRole("textbox", { name: label, exact: true }).fill(yours);
+  }
+  const colleague = await page.request.patch(`/api/vehicles/${unitId}`, {
+    headers: SANDBOX_CONTROLLER_HEADERS,
+    data: {
+      ...Object.fromEntries(boxes.map(({ field, theirs }) => [field, theirs])),
+      seen: Object.fromEntries(boxes.map(({ field }) => [field, ""])),
+    },
+  });
+  expect(colleague.ok()).toBe(true);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText('Unit descriptor is now "Link B".')).toBeInViewport({ ratio: 1 });
+
+  const question = await open(page, "Save changes");
+  const act = question.getByRole("button", { name: "Replace and save" });
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(act).toBeFocused();
+  await expect(act).toBeInViewport({ ratio: 1 });
+  await expect(question.getByText('"Link B" becomes "Link C"')).toBeInViewport({ ratio: 1 });
+});
+
 for (const [layer, opens] of [
   ["a question", "End trip"],
   ["a sheet", "Open the bottom sheet"],
