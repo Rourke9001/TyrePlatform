@@ -44,7 +44,7 @@ function firstUnfilledField({ treads, pressureKpa }: Reading, count: number): nu
 export function PositionSheet({
   rig,
   ctx,
-  savedEntry,
+  savedEntry: entryHere,
   onChange,
   onDone,
   onClose,
@@ -65,6 +65,8 @@ export function PositionSheet({
   onEnded: () => void;
 }) {
   const count = ctx.config.treadReadingCount;
+  const savedEntry = entryHere?.tyreId === rig.position.tyreId ? entryHere : undefined;
+  const [tyreChanged] = useState(entryHere !== undefined && savedEntry === undefined);
   const [state, setState] = useState<EntryState>(() => {
     if (!savedEntry) return newEntryState(count);
     return {
@@ -112,13 +114,14 @@ export function PositionSheet({
   const complete = allFieldsEntered(state, count);
   const needsAcknowledging = complete && warnings.length > 0 && !acknowledged;
   const damageTypes = ctx.config.damageTypes ?? [];
-  const cell = useCellPhotos(
-    inspection,
-    rig.position.vehicleId,
-    rig.position.id,
-    settings,
-    onEnded,
-  );
+  const cell = useCellPhotos(inspection, rig.position, settings, onEnded);
+  const noPhotos = cell.photos.length === 0;
+  const oldTyresPhotos = cell.photos.some((p) => p.state === "oldTyre");
+  const thisTyresPhotos = cell.photos.some((p) => p.state !== "oldTyre");
+  const changedLine = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (noPhotos || oldTyresPhotos) changedLine.current?.scrollIntoView({ block: "nearest" });
+  }, [noPhotos, oldTyresPhotos]);
   const photoDue = complete && asked;
   const photoStatus = cell.adding ? "Keeping the photo…" : cell.refusal;
   const saysNoRoom = !cell.adding && cell.storageLow && cell.photos.length === 0;
@@ -316,7 +319,7 @@ export function PositionSheet({
       footer={
         stepShown ? (
           <Button variant="primary" size="glove" block disabled={cell.adding} onClick={finish}>
-            {cell.photos.length > 0 || cell.adding ? "Next tyre" : "Next tyre, photo later"}
+            {thisTyresPhotos || cell.adding ? "Next tyre" : "Next tyre, photo later"}
           </Button>
         ) : (
           <Keypad
@@ -361,9 +364,18 @@ export function PositionSheet({
         </div>
       )}
 
+      {(tyreChanged || oldTyresPhotos) && (
+        <p ref={changedLine} role="alert" className="cap-alert cap-alert--caution cap-tyre-changed">
+          {!tyreChanged
+            ? "The tyre here has changed. Remove the old tyre's photos below."
+            : oldTyresPhotos
+              ? "The tyre here has changed since you read it. Remove the old tyre's photos below, then read it again."
+              : "The tyre here has changed since you read it. Read it again."}
+        </p>
+      )}
+
       <TreadReadings
         readings={state.treads.map((t) => (t === null ? "" : String(t)))}
-        governingIndex={null}
         activeIndex={state.field < count ? state.field : undefined}
         needsReading={emptyBoxPrompt ?? undefined}
         onSelect={(i) => {

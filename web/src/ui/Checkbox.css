@@ -10,6 +10,10 @@
   cursor: pointer;
 }
 
+.tr-check:has(input:disabled) {
+  cursor: not-allowed;
+}
+
 .tr-check--card {
   padding: var(--space-3) var(--space-4);
   min-height: var(--target-glove);

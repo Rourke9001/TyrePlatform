@@ -34,6 +34,13 @@ describe("PageHeader", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveAttribute("id", "units-heading");
   });
 
+  it("lets the focus be sent to its heading", () => {
+    render(<PageHeader title="Units" />);
+    const heading = screen.getByRole("heading", { level: 1 });
+    heading.focus();
+    expect(heading).toHaveFocus();
+  });
+
   it("links back through the router", () => {
     render(
       <MemoryRouter>

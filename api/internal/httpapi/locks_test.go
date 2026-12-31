@@ -2,16 +2,19 @@ package httpapi_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
 	"tyreplatform/api/internal/auth"
 	"tyreplatform/api/internal/store"
+	"tyreplatform/api/internal/testdb"
 )
 
 const exceptionPassLockClass = 243
@@ -41,6 +44,21 @@ func awaitWaiterOn(t *testing.T, ctx context.Context, watcher connOrTx, holder p
 		blocks, err := blocksAnother(ctx, watcher, holder)
 		return err == nil && blocks
 	}, 10*time.Second, 20*time.Millisecond, "nothing waited for the held lock")
+}
+
+func awaitQueueBehind(t *testing.T, ctx context.Context, watcher connOrTx, holder pgx.Tx, length int) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := watcher.QueryRow(ctx,
+			`WITH RECURSIVE queue (pid) AS (
+			   SELECT $1::int
+			    UNION
+			   SELECT l.pid FROM queue q JOIN pg_locks l ON NOT l.granted AND q.pid = ANY (pg_blocking_pids(l.pid)))
+			 SELECT count(*) - 1 FROM queue`,
+			holder.Conn().PgConn().PID()).Scan(&waiting)
+		return err == nil && waiting == length
+	}, 10*time.Second, 20*time.Millisecond, "%d did not wait in line for the held lock", length)
 }
 
 type writerRace struct {
@@ -99,4 +117,26 @@ func runWhileWriterHolds(t *testing.T, ctx context.Context, s *store.Store, admi
 	free()
 	require.NoError(t, <-firstDone)
 	return <-secondDone
+}
+
+type afterLocking func()
+
+type isLocking struct{}
+
+func (afterLocking) TraceQueryStart(ctx context.Context, _ *pgx.Conn, query pgx.TraceQueryStartData) context.Context {
+	return context.WithValue(ctx, isLocking{}, strings.Contains(query.SQL, "FOR UPDATE"))
+}
+
+func (then afterLocking) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if ctx.Value(isLocking{}) == true {
+		then()
+	}
+}
+
+func storeThatStopsAfterLocking(t *testing.T, ctx context.Context, then func()) *store.Store {
+	t.Helper()
+	s, err := store.New(ctx, testdb.App(t), func(cfg *pgxpool.Config) { cfg.ConnConfig.Tracer = afterLocking(then) })
+	require.NoError(t, err)
+	t.Cleanup(s.Close)
+	return s
 }

@@ -1,12 +1,13 @@
+import type { Rig } from "../../api/combinations";
 import type {
   FitmentHistoryRow,
   OpenFitment,
-  OperatingGroup,
   Unit,
   UnitOdometerReading,
   UnitPosition,
 } from "../../api/units";
-import type { UnitTrip } from "../../api/trips";
+import type { TripUnit, UnitTrip } from "../../api/trips";
+import type { Vehicle } from "../../api/vehicles";
 import { diagramSide } from "../../domain/side";
 import {
   conditionLabel,
@@ -17,8 +18,10 @@ import {
 import { formatCount, formatMm } from "../../format/numbers";
 import { formatTreadAge } from "../../format/treadAge";
 import type { DiagramPosition, DiagramUnit } from "../../ui/AxleDiagram";
+import type { SelectOption } from "../../ui/Select";
 import type { UnitLabels } from "../../units/units";
 import type { PositionState } from "./condition.view";
+import { isRetired } from "./vocabulary";
 
 function occupantOf(position: UnitPosition): string {
   return position.fitment?.displayCode ?? "empty";
@@ -63,9 +66,46 @@ export function tripSummary(unit: Unit, state: UnitTrip): string {
   return state.trip !== null ? `Driver: ${state.trip.driver.displayName}` : "Not on a trip.";
 }
 
+export function openRigOf(unitId: string, rigs: Rig[]): Rig | undefined {
+  return rigs.find((r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unitId));
+}
+
+export function coupledTo(unitId: string, rigs: Rig[]): TripUnit[] {
+  return openRigOf(unitId, rigs)?.members.filter((m) => m.vehicleId !== unitId) ?? [];
+}
+
+export function trailersFor(
+  unitId: string,
+  rigs: Rig[] | null,
+  units: Vehicle[] | null,
+  added: TripUnit[],
+): SelectOption[] {
+  if (rigs === null || units === null) return [];
+  const heldBy = new Map(
+    rigs
+      .filter((r) => r.effectiveTo === null && r.motiveVehicleId !== unitId)
+      .flatMap((r) => r.members.map((m) => [m.vehicleId, r.motiveFleetNumber] as const)),
+  );
+  const taken = new Set([...coupledTo(unitId, rigs), ...added].map((t) => t.vehicleId));
+  return units
+    .filter((v) => v.unitKind === "TRAILER" && !isRetired(v.status) && !taken.has(v.id))
+    .map((v) => {
+      const holder = heldBy.get(v.id);
+      return holder === undefined
+        ? { value: v.id, label: v.fleetNumber }
+        : { value: v.id, label: `${v.fleetNumber}, coupled to ${holder}`, disabled: true };
+    });
+}
+
 function acrossVehicle(position: UnitPosition): number {
   const depth = position.slot === "OUTER" ? 2 : 1;
   return position.side === "RIGHT" ? depth : -depth;
+}
+
+function tileWords(word: string, why: PositionState["why"]): string[] {
+  if (why === "read" || why === "read-elsewhere") return [word];
+  const missed = conditionLabel(why === "absent" ? "nospare" : "unread");
+  return word === missed ? [word] : [word, missed];
 }
 
 function tile(position: UnitPosition, state?: PositionState): DiagramPosition {
@@ -80,11 +120,13 @@ function tile(position: UnitPosition, state?: PositionState): DiagramPosition {
   };
   if (state === undefined || state.condition === null) return base;
   const word = conditionLabel(state.condition);
+  const words = tileWords(word, state.why);
   return {
     ...base,
     condition: state.condition,
-    badgeText: word,
-    ariaLabel: `${base.ariaLabel}, ${word}`,
+    badgeText: words.join("\n"),
+    stale: words.length > 1,
+    ariaLabel: [`${base.ariaLabel}, ${word}`, state.note].filter(Boolean).join(". "),
   };
 }
 
@@ -108,18 +150,20 @@ export function diagramUnit(unit: Unit, states?: Map<string, PositionState>): Di
   };
 }
 
-export function operatingGroupChoices(
-  groups: OperatingGroup[],
+export function placeChoices(
+  open: { id: string; name: string }[],
   heldId: string | null,
   heldName: string | null,
-): { value: string; label: string }[] | null {
-  if (groups.length === 0 && heldId === null) return null;
+  offered = open,
+): { value: string; label: string }[] {
   const choices = [
     { value: "", label: "None" },
-    ...groups.map((g) => ({ value: g.id, label: g.name })),
+    ...offered.map((p) => ({ value: p.id, label: p.name })),
   ];
-  if (heldId !== null && !groups.some((g) => g.id === heldId)) {
-    choices.push({ value: heldId, label: `${heldName ?? heldId} (inactive)` });
+  if (heldId !== null && !offered.some((p) => p.id === heldId)) {
+    const name = heldName ?? heldId;
+    const isOpen = open.some((p) => p.id === heldId);
+    choices.push({ value: heldId, label: isOpen ? name : `${name} (closed)` });
   }
   return choices;
 }

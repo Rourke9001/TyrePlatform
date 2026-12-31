@@ -310,7 +310,7 @@ install_browsers = @cd web && npx --no-install playwright install $(if $(CLOUD_S
 .PHONY: web-production
 web-production: ## Test the production bundle in Chromium, under its CSP and config.json
 	$(call install_browsers,chromium)
-	cd web && npm run e2e:production
+	cd web && npm run e2e:production -- --project=chromium
 
 .PHONY: deploy-gate-test
 deploy-gate-test: ## Test the deploy gate, with stub az and curl
@@ -370,6 +370,14 @@ visual-needed: ## Say whether this branch changes what somebody sees: make visua
 .PHONY: visual-gate
 visual-gate: ## Check that somebody looked at the last screen change: make visual-gate [RUN=<run folder>]
 	@bash scripts/visual-check.sh gate "$$RUN"
+
+.PHONY: brake-check
+brake-check: ## Refuse a fix while a first review with five or more serious findings waits for a design check: make brake-check [RUN=<run folder>]
+	@bash scripts/brake-check.sh "$$RUN"
+
+.PHONY: brake-check-test
+brake-check-test: ## Test when the brake is on, what lets it go, and the commit hook that asks it
+	bash scripts/brake-check.test.sh
 
 .PHONY: visual-shots
 visual-shots: ## Take pictures of one side of a change; node scripts/visual-shots.mjs --help says how
@@ -449,7 +457,7 @@ pipeline-usage-test: ## Test the usage sum on planted transcripts
 	node scripts/pipeline-usage.test.mjs
 
 .PHONY: hooks-install
-hooks-install: ## Point git at .githooks, so pre-push refuses a push to develop or main
+hooks-install: ## Point git at .githooks, so pre-push refuses a push to develop or main, and pre-commit a commit while the brake is on
 	@git config core.hooksPath .githooks
 
 .PHONY: guard-check
@@ -543,7 +551,7 @@ test: $(CLOUD_TEST_PRE) db-reset db-test db-test-privileged db-routines-check db
 # The longest come first, so that none is left to run alone at the end. Windows
 # starts programs no faster past six at a time.
 TOOLS_TESTS := migration-compat-test migration-compat-check-test migration-files-test deploy-roles-test guard-check-test deploy-gate-test pipeline-review-test \
-  hooks-test deploy-smoke-test check-changed-test cloud-path-test visual-check-test deploy-migrate-test deploy-guard-test ci-changes-test \
+  hooks-test deploy-smoke-test check-changed-test cloud-path-test visual-check-test brake-check-test deploy-migrate-test deploy-guard-test ci-changes-test \
   migrate-failure-test run-database-test load-tenant-file-test pipeline-wait-test pipeline-launch-test pipeline-usage-test \
   infra-identities-test test-helpers-test
 

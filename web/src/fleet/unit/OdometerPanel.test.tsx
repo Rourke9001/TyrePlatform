@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -255,6 +255,59 @@ describe("the unit's odometer panel", () => {
       expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
     });
     expect(screen.queryByRole("button", { name: "Record this reading" })).toBeNull();
+  });
+
+  describe("when the tenant's day turns while the page stands open", () => {
+    const EVENING = Date.UTC(2026, 11, 10, 21, 50);
+    const odometer = () => screen.getByRole("textbox", { name: "Odometer" });
+    const nextDay = () =>
+      act(() => {
+        vi.advanceTimersByTime(11 * 60_000);
+      });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+      vi.setSystemTime(EVENING);
+      vi.mocked(fetch).mockImplementation(() =>
+        Promise.resolve(respond(200, { previous: null, kmPerDay: null })),
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("reads on the new day, and what was checked for the old one is checked again", async () => {
+      renderPanel();
+      expect(dateField()).toHaveValue("2026-12-10");
+      await userEvent.type(odometer(), "125000");
+      await userEvent.click(screen.getByRole("button", { name: "Check" }));
+      await screen.findByRole("button", { name: "Record this reading" });
+      nextDay();
+      expect(dateField()).toHaveValue("2026-12-11");
+      expect(dateField()).toHaveAttribute("max", "2026-12-11");
+      expect(odometer()).toHaveValue("125000");
+      expect(screen.queryByRole("button", { name: "Record this reading" })).toBeNull();
+
+      await userEvent.click(screen.getByRole("button", { name: "Check" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Record this reading" }));
+      await screen.findByText("The reading was recorded.");
+      const last = vi.mocked(fetch).mock.calls.length - 1;
+      expect(sentBody(last)).toEqual({ readingDate: "2026-12-11", odometerKm: 125000 });
+    });
+
+    it("stays on a day that somebody chose", () => {
+      renderPanel();
+      fireEvent.change(dateField(), { target: { value: "2026-12-08" } });
+      nextDay();
+      expect(dateField()).toHaveValue("2026-12-08");
+    });
+
+    it("stays empty when somebody emptied it", () => {
+      renderPanel();
+      fireEvent.change(dateField(), { target: { value: "" } });
+      nextDay();
+      expect(dateField()).toHaveValue("");
+    });
   });
 
   it("shows a refusal in the server's own words", async () => {

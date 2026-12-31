@@ -1,4 +1,13 @@
-import { useEffect, useEffectEvent, useInsertionEffect, useRef, type RefObject } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useInsertionEffect,
+  useRef,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
+
+import { useScrollLock } from "./useScrollLock";
 
 const FOCUSABLE = [
   "a[href]",
@@ -25,6 +34,24 @@ function focused(): Focusable | null {
 }
 
 const openTraps: HTMLElement[] = [];
+const watchers = new Set<() => void>();
+
+function trapsChanged(): void {
+  for (const watcher of watchers) watcher();
+}
+
+function watchTraps(watcher: () => void): () => void {
+  watchers.add(watcher);
+  return () => watchers.delete(watcher);
+}
+
+export function innermostTrap(): HTMLElement | null {
+  return openTraps.filter((trap) => trap.isConnected).at(-1) ?? null;
+}
+
+export function useInnermostTrap(): HTMLElement | null {
+  return useSyncExternalStore(watchTraps, innermostTrap);
+}
 
 // Safari does not focus a button on click, so a caller that knows its opener
 // passes returnTo.
@@ -34,6 +61,7 @@ export function useFocusTrap(
   onEscape: () => void,
   returnTo?: RefObject<Focusable | null>,
 ): void {
+  useScrollLock(active);
   const escape = useEffectEvent(onEscape);
   const returnTarget = useEffectEvent(() => returnTo?.current ?? null);
   const opener = useRef<Focusable | null>(null);
@@ -50,6 +78,7 @@ export function useFocusTrap(
       if (now !== null && now !== document.body && !root.contains(now)) back = now;
     }
     openTraps.push(root);
+    trapsChanged();
     if (!root.contains(document.activeElement)) root.focus();
     const innermost = () => openTraps[openTraps.length - 1] === root;
 
@@ -74,7 +103,10 @@ export function useFocusTrap(
       let next = at === -1 ? (event.shiftKey ? n - 1 : 0) : (at + step + n) % n;
       for (let tried = 0; tried < n; tried++) {
         stops[next].focus();
-        if (document.activeElement === stops[next]) return;
+        if (document.activeElement === stops[next]) {
+          stops[next].scrollIntoView({ block: "nearest" });
+          return;
+        }
         next = (next + step + n) % n;
       }
       root.focus();
@@ -90,6 +122,7 @@ export function useFocusTrap(
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
       openTraps.splice(openTraps.indexOf(root), 1);
+      trapsChanged();
       opener.current = null;
       if (back?.isConnected) back.focus();
     };

@@ -1,23 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
-import { ApiError } from "../api/apiError";
 import type { ExceptionRecord as RecordBody } from "../api/exceptions";
 import type { RefusalWording } from "../api/refusal";
 import { absenceLabel, exceptionStateLabel, photoNotReceivedLabel } from "../domain/vocabulary";
 import { RefusalAlert } from "../fleet/RefusalAlert";
+import { Load } from "../office/Load";
+import { exceptionsPlace, thisException } from "../office/reads";
 import { useRecordTitle } from "../shell/pageTitle";
 import { useTenantInstant } from "../time/tenantTime";
 import { Badge } from "../ui/Badge";
-import { Banner } from "../ui/Banner";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
-import { EmptyState } from "../ui/EmptyState";
 import { PageHeader } from "../ui/PageHeader";
 import { PhotoShelf } from "../fleet/PhotoShelf";
 import { AssignControl } from "./AssignControl";
 import { ExceptionNoteDialog } from "./ExceptionNoteDialog";
-import { useExceptionMove, useExceptionRecord } from "./exceptionRecord.data";
+import { useExceptionMove } from "./exceptionRecord.data";
 import {
   can,
   closureText,
@@ -35,46 +34,10 @@ const WORDING: RefusalWording = {
   fallback: "That did not go through. Check your connection and try again.",
 };
 
-const BACK = { label: "Exceptions", to: "/exceptions" };
-
 export default function ExceptionRecord({ exceptionId }: { exceptionId: string }) {
-  const read = useExceptionRecord(exceptionId);
-  const gone = read.error instanceof ApiError && read.error.status === 404;
-  useRecordTitle(!gone && read.data !== undefined ? recordHeading(read.data) : null);
-
-  if (read.isPending) return <p className="clock-note">Loading…</p>;
-
-  if (gone) {
-    return (
-      <div className="analytics-page">
-        <PageHeader title="Exception" back={BACK} />
-        <EmptyState
-          headingLevel={2}
-          title="No such exception in this fleet."
-          action={<Link to="/exceptions">Back to exceptions</Link>}
-        />
-      </div>
-    );
-  }
-
-  if (read.data === undefined) {
-    return (
-      <div className="analytics-page">
-        <PageHeader title="Exception" back={BACK} />
-        <Banner
-          tone="critical"
-          title="The exception did not load."
-          action={
-            <Button variant="primary" onClick={() => void read.refetch()}>
-              Retry
-            </Button>
-          }
-        />
-      </div>
-    );
-  }
-
-  return <RecordBodyView record={read.data} />;
+  return (
+    <Load of={thisException(exceptionId)}>{(record) => <RecordBodyView record={record} />}</Load>
+  );
 }
 
 type Opened = "action" | "close" | "assign" | null;
@@ -88,21 +51,28 @@ const SAID: Record<Moved, string> = {
 };
 
 function RecordBodyView({ record }: { record: RecordBody }) {
+  useRecordTitle(recordHeading(record));
   const formatInstant = useTenantInstant();
   const [opened, setOpened] = useState<Opened>(null);
-  const [openings, setOpenings] = useState(0);
   const [said, setSaid] = useState("");
   const last = useRef<Moved>("acknowledge");
   const moved = useRef(false);
   const sentFrom = useRef<{ state: string; assigneeId: string | null } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const actionButton = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const move = useExceptionMove(record.exception.id, () => {
     moved.current = true;
     setSaid(SAID[last.current]);
     setOpened(null);
   });
   const e = record.exception;
+  const refusal = Object.values(move).find(({ error }) => error !== null)?.error ?? null;
+  const letGoOfRefusals = () => {
+    for (const { reset } of Object.values(move)) reset();
+  };
   const send = (which: Moved) => {
+    letGoOfRefusals();
     last.current = which;
     sentFrom.current = { state: e.state, assigneeId: e.assigneeId };
     setSaid("");
@@ -115,9 +85,12 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     const active = document.activeElement;
     if (active === null || active === document.body) heading.current?.focus();
   }, [opened, e.state, e.assigneeId]);
-  const open = (which: Opened) => {
-    setOpenings((n) => n + 1);
+  const ask = (which: "action" | "close") => {
+    letGoOfRefusals();
     setOpened(which);
+  };
+  const keep = () => {
+    setOpened(null);
   };
   const closure = closureText(record, formatInstant);
   const photos = record.photos.map((p) => ({
@@ -131,7 +104,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
     <div className="analytics-page">
       <PageHeader
         title={recordHeading(record)}
-        back={BACK}
+        back={exceptionsPlace}
         headingRef={heading}
         description={recordSubject(record)}
         actions={
@@ -150,7 +123,7 @@ function RecordBodyView({ record }: { record: RecordBody }) {
               <Button
                 variant="ghost"
                 onClick={() => {
-                  open("assign");
+                  setOpened("assign");
                 }}
               >
                 Change
@@ -194,8 +167,9 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           ) : null}
           {can(record, "action") ? (
             <Button
+              ref={actionButton}
               onClick={() => {
-                open("action");
+                ask("action");
               }}
             >
               Mark actioned
@@ -203,8 +177,9 @@ function RecordBodyView({ record }: { record: RecordBody }) {
           ) : null}
           {can(record, "close") ? (
             <Button
+              ref={closeButton}
               onClick={() => {
-                open("close");
+                ask("close");
               }}
             >
               Close
@@ -214,43 +189,40 @@ function RecordBodyView({ record }: { record: RecordBody }) {
         <p className="record-said" role="status">
           {said}
         </p>
-        <RefusalAlert error={move.acknowledge.error} wording={WORDING} />
-        <RefusalAlert error={move.assign.error} wording={WORDING} />
+        {opened !== "action" && opened !== "close" && (
+          <RefusalAlert error={refusal} wording={WORDING} />
+        )}
       </Card>
-      <ExceptionNoteDialog
-        key={`action-${String(openings)}`}
-        open={opened === "action"}
-        title="Mark this exception actioned?"
-        confirm="Mark actioned"
-        required={false}
-        pending={move.action.isPending}
-        error={move.action.error}
-        wording={WORDING}
-        onClose={() => {
-          setOpened(null);
-        }}
-        onSubmit={(note) => {
-          send("action");
-          move.action.submit(note);
-        }}
-      />
-      <ExceptionNoteDialog
-        key={`close-${String(openings)}`}
-        open={opened === "close"}
-        title="Close this exception?"
-        confirm="Close exception"
-        required
-        pending={move.close.isPending}
-        error={move.close.error}
-        wording={WORDING}
-        onClose={() => {
-          setOpened(null);
-        }}
-        onSubmit={(note) => {
-          send("close");
-          move.close.submit(note ?? "");
-        }}
-      />
+      {opened === "action" && (
+        <ExceptionNoteDialog
+          asks="action"
+          exception={e}
+          busy={move.action.isPending}
+          error={move.action.error}
+          wording={WORDING}
+          onClose={keep}
+          onSubmit={(note) => {
+            send("action");
+            move.action.submit(note);
+          }}
+          returnTo={actionButton}
+        />
+      )}
+      {opened === "close" && (
+        <ExceptionNoteDialog
+          asks="close"
+          exception={e}
+          busy={move.close.isPending}
+          error={move.close.error}
+          wording={WORDING}
+          onClose={keep}
+          onSubmit={(note) => {
+            send("close");
+            move.close.submit(note ?? "");
+          }}
+          returnTo={closeButton}
+        />
+      )}
       {(photos.length > 0 || owed.length > 0) && (
         <Card title="Photographs">
           {owed.map((code) => (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PositionState } from "./condition.view";
-import { diagramUnit, odometerReadingText, operatingGroupChoices } from "./unit.view";
+import { diagramUnit, odometerReadingText, placeChoices } from "./unit.view";
 import { openFitment, unit, unitPosition } from "../../test/fixtures";
 
 const UNIT = unit({
@@ -128,6 +128,7 @@ describe("the vehicle screen's diagram", () => {
 });
 
 describe("the diagram with condition per position", () => {
+  const STATE = { note: null, reading: null, openProblems: [], lastReadingProblems: [] };
   const tileOf = (states: Map<string, PositionState>, id: string) =>
     diagramUnit(UNIT, states)
       .axles.flatMap((a) => a.positions)
@@ -135,18 +136,44 @@ describe("the diagram with condition per position", () => {
 
   it("sets a judged tile's condition, its badge and the word in its name", () => {
     const states = new Map<string, PositionState>([
-      ["l-out", { condition: "limit", why: "read", reading: null, exceptions: [] }],
+      ["l-out", { ...STATE, condition: "limit", why: "read" }],
     ]);
     expect(tileOf(states, "l-out")).toMatchObject({
       condition: "limit",
       badgeText: "Critical",
+      stale: false,
       ariaLabel: "Position 5: TY100, Critical",
     });
   });
 
+  it.each([
+    ["limit", "not-read", "Critical\nNot read", "Critical", true],
+    ["ok", "other-tyre", "No exception\nNot read", "No exception", true],
+    ["near", "absent", "Warning\nNo spare", "Warning", true],
+    ["limit", "never", "Critical\nNot read", "Critical", true],
+    ["ok", "read-elsewhere", "No exception", "No exception", false],
+    ["unread", "not-read", "Not read", "Not read", false],
+    ["unread", "fitted-since", "Not read", "Not read", false],
+    ["nospare", "absent", "No spare", "No spare", false],
+  ] as const)(
+    "a tile %s that is %s says %s, and why in its name",
+    (condition, why, badge, word, stale) => {
+      const note = "Not read on 20 Nov 2026.";
+      const states = new Map<string, PositionState>([
+        ["l-out", { ...STATE, condition, why, note }],
+      ]);
+      expect(tileOf(states, "l-out")).toMatchObject({
+        condition,
+        badgeText: badge,
+        stale,
+        ariaLabel: `Position 5: TY100, ${word}. ${note}`,
+      });
+    },
+  );
+
   it("leaves an empty position's tile as it was", () => {
     const states = new Map<string, PositionState>([
-      ["l-in", { condition: null, why: "empty", reading: null, exceptions: [] }],
+      ["l-in", { ...STATE, condition: null, why: "empty" }],
     ]);
     const tile = tileOf(states, "l-in");
     expect(tile?.condition).toBeUndefined();
@@ -155,40 +182,35 @@ describe("the diagram with condition per position", () => {
   });
 });
 
-describe("operatingGroupChoices", () => {
+describe("placeChoices", () => {
   const EASTERN = { id: "g1", name: "Eastern" };
   const NORTHERN = { id: "g2", name: "Northern" };
 
-  it("offers no field when the tenant has no group and the unit holds none", () => {
-    expect(operatingGroupChoices([], null, null)).toBeNull();
-  });
-
-  it("offers None, then the groups in the order given", () => {
-    expect(operatingGroupChoices([EASTERN, NORTHERN], null, null)).toEqual([
+  it("offers None, then the open ones in the order given", () => {
+    expect(placeChoices([EASTERN, NORTHERN], "g1", "Eastern")).toEqual([
       { value: "", label: "None" },
       { value: "g1", label: "Eastern" },
       { value: "g2", label: "Northern" },
     ]);
   });
 
-  it("keeps a retired group the unit holds, marked inactive", () => {
-    expect(operatingGroupChoices([EASTERN], "g0", "Old routes")).toEqual([
-      { value: "", label: "None" },
-      { value: "g1", label: "Eastern" },
-      { value: "g0", label: "Old routes (inactive)" },
-    ]);
-  });
+  it.each([{ open: [EASTERN] }, { open: [] }])(
+    "keeps the unit's own closed one beside $open.length open, by name, marked closed",
+    ({ open }) => {
+      expect(placeChoices(open, "g0", "Old routes")).toEqual([
+        { value: "", label: "None" },
+        ...open.map(({ id, name }) => ({ value: id, label: name })),
+        { value: "g0", label: "Old routes (closed)" },
+      ]);
+    },
+  );
 
-  it("shows the field for a retired group even when the tenant has no active one", () => {
-    expect(operatingGroupChoices([], "g0", "Old routes")).toEqual([
-      { value: "", label: "None" },
-      { value: "g0", label: "Old routes (inactive)" },
-    ]);
-  });
-
-  it("marks nothing inactive when the held group is listed", () => {
-    const choices = operatingGroupChoices([EASTERN], "g1", "Eastern") ?? [];
-    expect(choices.some((c) => c.label.includes("(inactive)"))).toBe(false);
+  it("offers only some of the open ones, and keeps the unit's own by name when it is not among them", () => {
+    const place = (heldId: string, name: string) =>
+      placeChoices([EASTERN, NORTHERN], heldId, name, [NORTHERN]).map((c) => c.label);
+    expect(place("g2", "Northern")).toEqual(["None", "Northern"]);
+    expect(place("g1", "Eastern")).toEqual(["None", "Northern", "Eastern"]);
+    expect(place("g3", "Southern")).toEqual(["None", "Northern", "Southern (closed)"]);
   });
 });
 

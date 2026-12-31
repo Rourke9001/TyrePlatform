@@ -16,8 +16,8 @@ unit. To ask whether an inspection read a unit, use `app.inspection_read_unit`. 
 newest inspection, use `app.v_latest_unit_inspection`.
 
 A reading flagged "Not the tyre I expected" keeps the tyre the phone showed, and the flag adds a
-warning beside it. Storing it with no tyre would hide a worn or damaged one, because the rules in
-`app.v_exception` that judge one tyre skip a reading that names none.
+warning beside it. Storing it with no tyre would hide a worn or damaged one, because
+`app.reading_findings` says nothing about a reading that names none.
 
 An inspection is corrected with `app.void_inspection` and a new one.
 
@@ -83,6 +83,11 @@ The guard `exception_moves_once` is `STABLE`, so it judges by the snapshot of th
 fired it. An inspection or a void that commits while the pass runs cannot refuse the pass its own
 close. The racing write's own pass sees it next. The guard does not run the rule view: a condition
 that still holds comes back at the next pass as a new record.
+
+A wheel has the worst colour of its open records and of `app.v_wheel_now`, so a problem that a person
+closed leaves the wheel its colour. That view judges the newest standing reading of the wheel's tyre on
+this unit since the tyre was fitted, by the rules of the wheel where the tyre is now, and counts a pair
+only for a reading taken at this wheel.
 
 A record's timeline is its rows in `app.audit_log`.
 

@@ -38,10 +38,10 @@ func TestEveryTextLimitCountsCharacters(t *testing.T) {
 			return map[string]any{"fleetNumber": text, "configurationId": config, "unitKind": "HORSE"}
 		}, "fleetNumber is too long", http.StatusCreated},
 		{"a unit's changed fleet number", http.MethodPatch, "/api/vehicles/" + unit, func(text string) map[string]any {
-			return map[string]any{"fleetNumber": "p" + strings.TrimPrefix(text, "é")}
+			return map[string]any{"fleetNumber": "p" + strings.TrimPrefix(text, "é"), "seen": map[string]any{"fleetNumber": fleet}}
 		}, "fleetNumber is too long", http.StatusOK},
 		{"a unit's tag", http.MethodPatch, "/api/vehicles/" + unit, func(text string) map[string]any {
-			return map[string]any{"tags": []string{text}}
+			return map[string]any{"tags": []string{text}, "seen": map[string]any{"tags": []string{}}}
 		}, "tags contains a name that is too long", http.StatusOK},
 		{"a user's email", http.MethodPost, "/api/users", func(text string) map[string]any {
 			return map[string]any{"email": strings.TrimSuffix(text, strings.Repeat("é", 16)) + "@example.invalid", "displayName": "Email", "role": "DRIVER"}

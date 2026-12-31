@@ -39,6 +39,7 @@ const (
 	codeEmailTaken          = "email_taken"
 	codeEmailInactive       = "email_inactive"
 	codeNothingToReactivate = "nothing_to_reactivate"
+	codeReactivateForbidden = "reactivate_forbidden"
 	codeTripOverlaps        = "trip_overlaps"
 	codeStaffNumberTaken    = "staff_number_taken"
 	codeDisplayCodeTaken    = "display_code_taken"
@@ -46,6 +47,7 @@ const (
 	codeTyreAlreadyFitted   = "tyre_already_fitted"
 	codeObservationResolved = "observation_resolved"
 	codeConcurrentChange    = "concurrent_change"
+	codeUnitChanged         = "unit_changed"
 
 	codePhotoTooLarge         = "photo_too_large"
 	codePhotoNotJPEG          = "photo_not_jpeg"
@@ -67,9 +69,10 @@ const (
 	msgClientClosedRequest = "the client closed the request before it was answered"
 
 	msgFleetNumberTaken    = "a unit with that fleet number already exists"
-	msgEmailTaken          = "a user with that email address already exists in this tenant"
-	msgEmailInactive       = "a user with this email address was deactivated; reactivate them instead of adding a new one"
+	msgEmailTaken          = "Somebody uses this address already."
+	msgEmailInactive       = "This address belongs to somebody whose access was stopped."
 	msgNothingToReactivate = "no deactivated user holds that email address any more; refresh and add them as a new user if that is still the intent"
+	msgReactivateForbidden = "This address belongs to somebody whose access was stopped. Ask an organisation admin to bring them back."
 	msgTripOverlaps        = "that unit or driver went on another trip at the same moment; refresh and try again"
 	msgStaffNumberTaken    = "another active user already has that staff number; give this one a different number"
 	msgDisplayCodeTaken    = "an active tyre already carries that display code; two active tyres may never share one"
@@ -77,6 +80,8 @@ const (
 	msgTyreAlreadyFitted   = "that tyre is already fitted elsewhere; remove it first"
 	msgObservationResolved = "someone has already applied or dismissed that report; refresh the list"
 	msgConcurrentChange    = "another change to the same records landed at the same moment; try again"
+	msgUnitChanged         = "This unit was changed after you began, so nothing was saved. Look at it again, then save what you still want."
+	msgPageBeforeUpdate    = "The app is being updated. Nothing was saved. Copy what you typed and load the page again. If you see this again, wait a few minutes."
 
 	msgPhotoTooLarge         = "the photograph is larger than 1 MiB"
 	msgPhotoNotJPEG          = "the body is not a JPEG"

@@ -1,18 +1,24 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useRef, useState } from "react";
 
-import { fetchRigs } from "../../api/combinations";
+import { answerOf } from "../../api/answerOf";
+import type { Rig } from "../../api/combinations";
 import { getDevTenantId } from "../../api/devTenant";
 import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
   fetchUnit,
+  type OpenFitment,
   rotateTyres,
   type Rotation,
   type RotationMove,
   type Unit,
   type UnitPosition,
 } from "../../api/units";
-import { useTenantToday } from "../../time/tenantTime";
+import { useFailures } from "../../api/useFailure";
+import { Load, Shown } from "../../office/Load";
+import { theRigs, unitsPlace } from "../../office/reads";
+import { inAnotherDepot, loading } from "../../office/words";
+import { useTenantToday } from "../../time/useTenantToday";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { Checkbox } from "../../ui/Checkbox";
@@ -24,9 +30,11 @@ import { treadMisshapen, TREAD_SHAPE_ERROR } from "../figureShapes";
 import { OccurredOnFields } from "../OccurredOnFields";
 import { askWhy, occurredOnBody, WHY_REQUIRED } from "../occurredOn";
 import { useFormMutation } from "../useFormMutation";
+import { useRefused } from "../useRefused";
 import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
-import { openFitmentsKey, rigsKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { fitmentRefreshKeys, unitKey } from "./queryKeys";
+import { openRigOf } from "./unit.view";
 
 const ROTATE_WORDING: RefusalWording = {
   speakable: ["TY009", "TY012", "TY014", "TY040"],
@@ -37,83 +45,122 @@ const ROTATE_WORDING: RefusalWording = {
 const TOO_FEW =
   "Pick at least two positions: a rotation moves tyres between positions of this unit or its rig.";
 const INCOMPLETE = "Every picked position needs a target and a tread reading.";
+const ALREADY_THERE = "The tyres already stand where you want them. This press sent nothing.";
+const chooseAnotherUnit = (positionCode: string) => `Choose another unit for ${positionCode}.`;
+const tyreHasLeft = (at: string, picked: string, now: string | undefined) =>
+  now === undefined
+    ? `${picked} is no longer at ${at}. Take the tick away at ${at} and choose the targets again.`
+    : `The tyre at ${at} is now ${now}, and you picked ${picked}. Take the tick away, pick ${at} again, enter the tread of ${now} and choose the targets again.`;
+
+interface Picked {
+  tyre: OpenFitment;
+  unit?: Unit;
+  target: string;
+  tread: string;
+}
 
 function pairKey(unitId: string, positionId: string): string {
   return `${unitId} ${positionId}`;
 }
 
 export function RotateForm({ unit }: { unit: Unit }) {
+  if (unit.positions.every((p) => p.fitment === null)) {
+    return (
+      <Card title="Rotate" padding="md">
+        <p>This unit carries no tyres to rotate.</p>
+      </Card>
+    );
+  }
+  return (
+    <Card title="Rotate" padding="md">
+      <div className="tr-stack">
+        <Load of={theRigs()} beside quietWhileLoading>
+          {(rigs, { loading: rigsLoading }) => (
+            <RotateFields
+              unit={unit}
+              rig={openRigOf(unit.id, rigs ?? [])}
+              rigsLoading={rigsLoading}
+            />
+          )}
+        </Load>
+      </div>
+    </Card>
+  );
+}
+
+function RotateFields({
+  unit,
+  rig,
+  rigsLoading,
+}: {
+  unit: Unit;
+  rig: Rig | undefined;
+  rigsLoading: string | null;
+}) {
   const tenantKey = getDevTenantId() ?? "default";
   const labels = useUnitLabels();
-  const occupied = unit.positions.filter((p) => p.fitment !== null);
+  const client = useQueryClient();
+  const button = useRef<HTMLButtonElement>(null);
 
-  const [picked, setPicked] = useState<Record<string, boolean>>({});
-  const [destinations, setDestinations] = useState<Record<string, string>>({});
-  const [targets, setTargets] = useState<Record<string, string>>({});
-  const [treads, setTreads] = useState<Record<string, string>>({});
+  const [picks, setPicks] = useState<ReadonlyMap<string, Picked>>(new Map());
   const [odometers, setOdometers] = useState<Record<string, string>>({});
   const [day, setDay] = useState("");
   const [why, setWhy] = useState("");
-  const [refused, setRefused] = useState("");
+  const { refused, setRefused, line } = useRefused();
   const focusInvalid = useFocusInvalid();
   const today = useTenantToday();
 
-  const rigs = useQuery({ queryKey: rigsKey(tenantKey), queryFn: fetchRigs });
-  const openRig = (rigs.data ?? []).find(
-    (r) => r.effectiveTo === null && r.members.some((m) => m.vehicleId === unit.id),
-  );
-  const siblings = openRig?.members.filter((m) => m.vehicleId !== unit.id) ?? [];
-
-  const siblingReads = useQueries({
-    queries: siblings.map((m) => ({
+  const others = (rig?.members ?? []).filter((m) => m.vehicleId !== unit.id);
+  const reads = useQueries({
+    queries: others.map((m) => ({
       queryKey: unitKey(m.vehicleId),
       queryFn: () => fetchUnit(m.vehicleId),
-      enabled: openRig !== undefined,
     })),
   });
-
-  const loadedSiblings = new Map<string, Unit>();
-  siblings.forEach((m, index) => {
-    const read = siblingReads[index].data;
-    if (read !== undefined) loadedSiblings.set(m.vehicleId, read);
+  const failures = useFailures(reads);
+  const elsewhere = others.filter((_, index) => {
+    const failure = failures[index];
+    return failure !== null && answerOf(failure) === "missing";
   });
+  const isElsewhere = (unitId: string) => elsewhere.some((m) => m.vehicleId === unitId);
+  const loaded = new Map([
+    [unit.id, unit],
+    ...reads.flatMap(({ data }) =>
+      data === undefined || isElsewhere(data.id) ? [] : [[data.id, data] as const],
+    ),
+  ]);
+  const rigUnits =
+    rig === undefined ? [unit] : rig.members.flatMap((m) => loaded.get(m.vehicleId) ?? []);
+  const stillLoading = others.filter(
+    (_, index) => reads[index].data === undefined && failures[index] === null,
+  );
 
-  const rigUnits: Unit[] =
-    openRig === undefined
-      ? [unit]
-      : openRig.members.flatMap((m) => {
-          if (m.vehicleId === unit.id) return [unit];
-          const sibling = loadedSiblings.get(m.vehicleId);
-          return sibling === undefined ? [] : [sibling];
-        });
-
+  const invalidate = fitmentRefreshKeys(
+    tenantKey,
+    rigUnits.map((u) => u.id),
+  );
   const rotate = useFormMutation({
     mutate: (vars: Rotation) => rotateTyres(unit.id, vars),
-    invalidate: [
-      ...rigUnits.flatMap((u) => [unitKey(u.id), unitFitmentsKey(u.id)]),
-      openFitmentsKey(tenantKey),
-      vehiclesKey(tenantKey),
-    ],
+    invalidate,
+    onError: () => {
+      for (const queryKey of invalidate) void client.invalidateQueries({ queryKey });
+    },
     onSuccess: () => {
-      setPicked({});
-      setDestinations({});
-      setTargets({});
-      setTreads({});
+      setPicks(new Map());
       setOdometers({});
       setDay("");
       setWhy("");
     },
   });
 
-  const chosen = occupied.filter((p) => picked[p.id]);
+  const rows = unit.positions
+    .filter((p) => p.fitment !== null || picks.has(p.id))
+    .map((p) => ({ p, pick: picks.get(p.id) }));
+  const chosen = rows.flatMap(({ p, pick }) =>
+    pick === undefined ? [] : [{ ...pick, position: p, unit: pick.unit ?? unit }],
+  );
 
-  const treadBad = (positionId: string) => treadMisshapen(treads[positionId] ?? "");
-
-  function destinationOf(positionId: string): string {
-    return destinations[positionId] ?? unit.id;
-  }
-
-  const vacated = new Set(chosen.map((p) => pairKey(unit.id, p.id)));
+  const vacated = new Set(chosen.map(({ position }) => pairKey(unit.id, position.id)));
 
   function targetsFor(unitId: string): UnitPosition[] {
     const destination = rigUnits.find((u) => u.id === unitId);
@@ -122,10 +169,27 @@ export function RotateForm({ unit }: { unit: Unit }) {
     );
   }
 
-  const touched = new Set([unit.id, ...chosen.map((p) => destinationOf(p.id))]);
-  const involved = rigUnits.filter((u) => touched.has(u.id));
-  const perUnit = involved.length > 1;
-  const needReadings = involved.filter((u) => u.hasOdometer);
+  function put(positionId: string, pick: Picked) {
+    setPicks(new Map(picks).set(positionId, pick));
+  }
+
+  function untick(positionId: string) {
+    const comesHere = (pick: Picked) =>
+      pick.target === positionId && (pick.unit ?? unit).id === unit.id;
+    const left = [...picks].filter(([from]) => from !== positionId);
+    setPicks(
+      new Map(left.map(([from, pick]) => [from, comesHere(pick) ? { ...pick, target: "" } : pick])),
+    );
+  }
+
+  const tyreAt = (unitId: string, positionId: string) =>
+    loaded.get(unitId)?.positions.find((p) => p.id === positionId)?.fitment;
+
+  const involved = new Map(
+    [unit, ...chosen.map((c) => c.unit)].map((u) => [u.id, loaded.get(u.id) ?? u]),
+  );
+  const perUnit = involved.size > 1;
+  const needReadings = [...involved.values()].filter((u) => u.hasOdometer);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -133,26 +197,34 @@ export function RotateForm({ unit }: { unit: Unit }) {
       setRefused(TOO_FEW);
       return;
     }
+    if (chosen.every((c) => tyreAt(c.unit.id, c.target)?.tyreId === c.tyre.tyreId)) {
+      setRefused(ALREADY_THERE);
+      return;
+    }
     const moves: RotationMove[] = [];
-    for (const position of chosen) {
-      const target = targets[position.id] ?? "";
-      const tread = (treads[position.id] ?? "").trim();
-      const offerable = targetsFor(destinationOf(position.id)).some((p) => p.id === target);
-      if (target === "" || tread === "" || position.fitment === null || !offerable) {
+    for (const { position, tyre, unit: destination, target, tread } of chosen) {
+      if (position.fitment?.tyreId !== tyre.tyreId) {
+        setRefused(tyreHasLeft(position.code, tyre.displayCode, position.fitment?.displayCode));
+        return;
+      }
+      const unitHasLeft = !rigUnits.some((u) => u.id === destination.id);
+      if (isElsewhere(destination.id) || (unitHasLeft && target === "")) {
+        setRefused(chooseAnotherUnit(position.code));
+        return;
+      }
+      if (target === "" || tread.trim() === "") {
         setRefused(INCOMPLETE);
         return;
       }
       const move: RotationMove = {
-        tyreId: position.fitment.tyreId,
+        tyreId: tyre.tyreId,
         toPositionId: target,
-        treadMm: tread,
+        treadMm: tread.trim(),
       };
-      if (destinationOf(position.id) !== unit.id) {
-        move.toVehicleId = destinationOf(position.id);
-      }
+      if (destination.id !== unit.id) move.toVehicleId = destination.id;
       moves.push(move);
     }
-    if (chosen.some((p) => treadBad(p.id))) {
+    if (chosen.some((c) => treadMisshapen(c.tread))) {
       setRefused("");
       focusInvalid(e.currentTarget);
       return;
@@ -179,53 +251,72 @@ export function RotateForm({ unit }: { unit: Unit }) {
     rotate.submit(body);
   }
 
-  if (occupied.length === 0) {
-    return (
-      <Card title="Rotate" padding="md">
-        <p>This unit carries no tyres to rotate.</p>
-      </Card>
-    );
-  }
-
   return (
-    <Card title="Rotate" padding="md">
+    <>
+      {others.map((m, index) =>
+        isElsewhere(m.vehicleId) ? null : (
+          <Shown
+            key={m.vehicleId}
+            of={{ what: m.fleetNumber, list: unitsPlace, queryKey: unitKey(m.vehicleId) }}
+            read={reads[index]}
+            beside
+            quietWhileLoading
+          >
+            {() => null}
+          </Shown>
+        ),
+      )}
       <form className="unit-form" onSubmit={submit}>
         <ul className="unit-rows">
-          {occupied.map((p) => (
+          {rows.map(({ p, pick }) => (
             <li key={p.id}>
               <Checkbox
                 className="unit-rotate-pick"
                 label={`Rotate ${p.code}`}
-                checked={picked[p.id] ?? false}
-                onChange={(e) => {
-                  setPicked({ ...picked, [p.id]: e.target.checked });
-                  if (!e.target.checked) setTargets({ ...targets, [p.id]: "" });
+                checked={pick !== undefined}
+                onChange={() => {
+                  if (pick !== undefined) untick(p.id);
+                  else if (p.fitment !== null)
+                    put(p.id, { tyre: p.fitment, target: "", tread: "" });
+                  if (p.fitment === null) button.current?.focus();
                 }}
               />
 
-              {picked[p.id] && (
+              {pick !== undefined && (
                 <>
-                  {openRig !== undefined && (
+                  {rigsLoading !== null && <p className="unit-hint">{rigsLoading}</p>}
+                  {(rig !== undefined || pick.unit !== undefined) && (
                     <Field label={`Unit for ${p.code}`}>
                       <Select
                         id={`rotate-unit-${p.id}`}
-                        value={destinationOf(p.id)}
-                        onChange={(e) => {
-                          setDestinations({ ...destinations, [p.id]: e.target.value });
-                          setTargets({ ...targets, [p.id]: "" });
-                        }}
-                        options={rigUnits.map((u) => ({ value: u.id, label: u.fleetNumber }))}
+                        value={(pick.unit ?? unit).id}
+                        onChange={(e) =>
+                          put(p.id, { ...pick, unit: loaded.get(e.target.value), target: "" })
+                        }
+                        options={[
+                          ...rigUnits.map((u) => ({ value: u.id, label: u.fleetNumber })),
+                          ...stillLoading.map((m) => ({
+                            value: m.vehicleId,
+                            label: loading(m.fleetNumber),
+                            disabled: true,
+                          })),
+                          ...elsewhere.map((m) => ({
+                            value: m.vehicleId,
+                            label: inAnotherDepot(m.fleetNumber),
+                            disabled: true,
+                          })),
+                        ]}
                       />
                     </Field>
                   )}
                   <Field label={`Target for ${p.code}`}>
                     <Select
                       id={`rotate-target-${p.id}`}
-                      value={targets[p.id] ?? ""}
-                      onChange={(e) => setTargets({ ...targets, [p.id]: e.target.value })}
+                      value={pick.target}
+                      onChange={(e) => put(p.id, { ...pick, target: e.target.value })}
                       options={[
                         { value: "", label: "Choose…" },
-                        ...targetsFor(destinationOf(p.id)).map((target) => ({
+                        ...targetsFor((pick.unit ?? unit).id).map((target) => ({
                           value: target.id,
                           label: target.code,
                         })),
@@ -234,15 +325,15 @@ export function RotateForm({ unit }: { unit: Unit }) {
                   </Field>
                   <Field
                     label={`Tread for ${p.code}`}
-                    error={treadBad(p.id) ? TREAD_SHAPE_ERROR : undefined}
+                    error={treadMisshapen(pick.tread) ? TREAD_SHAPE_ERROR : undefined}
                   >
                     <TextInput
                       id={`rotate-tread-${p.id}`}
                       className="unit-rotate-tread"
                       inputMode="decimal"
                       mono
-                      value={treads[p.id] ?? ""}
-                      onChange={(e) => setTreads({ ...treads, [p.id]: e.target.value })}
+                      value={pick.tread}
+                      onChange={(e) => put(p.id, { ...pick, tread: e.target.value })}
                     />
                   </Field>
                 </>
@@ -285,14 +376,20 @@ export function RotateForm({ unit }: { unit: Unit }) {
           ask={askWhy(day, today, rotate.error)}
         />
 
-        <Button variant="primary" type="submit" disabled={rotate.isPending}>
+        <Button ref={button} variant="primary" type="submit" disabled={rotate.isPending}>
           {rotate.isPending ? "Rotating…" : "Rotate"}
         </Button>
       </form>
 
       {rotate.isSuccess && refused === "" && <p role="status">The rotation was applied.</p>}
-      {refused !== "" && <p role="alert">{refused}</p>}
-      {rotate.error !== null && <p role="alert">{refusalMessage(rotate.error, ROTATE_WORDING)}</p>}
-    </Card>
+      {refused !== "" && (
+        <p role="alert" ref={line}>
+          {refused}
+        </p>
+      )}
+      {refused === "" && rotate.error !== null && (
+        <p role="alert">{refusalMessage(rotate.error, ROTATE_WORDING)}</p>
+      )}
+    </>
   );
 }

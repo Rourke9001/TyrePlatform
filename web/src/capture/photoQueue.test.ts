@@ -19,13 +19,14 @@ import {
   discardDraft,
   discardPhoto,
   flushPhotos,
-  heldPhotoCounts,
   heldPhotosAt,
+  heldPhotoTyres,
   photoRoom,
   photoSettings,
   photoTable,
   removeHeldPhoto,
   type PhotoRow,
+  watchPhotoTyres,
 } from "./photoQueue";
 import { backoffMs } from "./sendRules";
 
@@ -370,9 +371,11 @@ describe("addPhoto", () => {
     const insp = await draft();
     const before = Date.now();
 
-    const got = await addPhoto(insp, file, { vehicleId: "v1", positionId: "p1" }, settings, ok);
+    const cell = { vehicleId: "v1", positionId: "p1", tyreId: "t1" };
+    const got = await addPhoto(insp, file, cell, settings, ok);
 
     expect(got.ok).toBe(true);
+    expect((await heldPhotosAt(insp, "v1", "p1")).map((p) => p.tyreId)).toEqual(["t1"]);
     const row = got.ok ? await photoTable().get(got.clientUuid) : undefined;
     expect(row).toMatchObject({
       inspectionClientUuid: insp,
@@ -788,18 +791,28 @@ describe("the sheet's reads of the photograph store", () => {
     await expect(removeHeldPhoto("none")).resolves.toBeUndefined();
   });
 
-  it("counts an inspection's photographs by cell", async () => {
+  it("tells a watcher that the photographs could not be read, not that there are none", async () => {
+    vi.spyOn(photoTable(), "where").mockImplementation(() => {
+      throw new Error("the store is closed");
+    });
+    const said = vi.fn();
+    const stop = watchPhotoTyres("insp", said);
+    await vi.waitFor(() => expect(said).toHaveBeenCalledExactlyOnceWith(null));
+    stop();
+  });
+
+  it("names the tyre of each of an inspection's photographs, by cell", async () => {
     const insp = await draftWithACompletedCell();
     await photoTable().bulkAdd([
-      photo(insp, "v1", "p1"),
-      photo(insp, "v1", "p1"),
+      { ...photo(insp, "v1", "p1"), clientUuid: "a", tyreId: "t0" },
+      { ...photo(insp, "v1", "p1"), clientUuid: "b", tyreId: "t1" },
       photo(insp, "v2", "p1"),
       photo("other", "v1", "p1"),
     ]);
-    expect(await heldPhotoCounts(insp)).toEqual(
+    expect(await heldPhotoTyres(insp)).toEqual(
       new Map([
-        [cellKey("v1", "p1"), { vehicleId: "v1", count: 2 }],
-        [cellKey("v2", "p1"), { vehicleId: "v2", count: 1 }],
+        [cellKey("v1", "p1"), { vehicleId: "v1", tyreIds: ["t0", "t1"] }],
+        [cellKey("v2", "p1"), { vehicleId: "v2", tyreIds: [undefined] }],
       ]),
     );
   });

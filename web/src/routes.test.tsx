@@ -1,20 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Link, MemoryRouter } from "react-router";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 
+import { setDevActorId } from "./api/devTenant";
+import { officeQueryClient } from "./api/queryClient";
+import { forgetAccount, lastKnownToStartOnMy, rememberSubject } from "./api/token";
 import { ActorContext } from "./auth/actorContext";
+import { myTasksQuery, myTripQuery } from "./driver/driver.data";
 import { ActorProvider } from "./auth/ActorProvider";
+import { db, startDraft } from "./capture/draft";
 import { AppRoutes } from "./routes";
 import routesSource from "./routes.tsx?raw";
 import { NAV_ITEMS } from "./shell/navigation";
 import boundarySource from "./shell/RouteErrorBoundary.tsx?raw";
 import { deriveBrandTheme } from "./theme/derive";
 import { ThemeContext } from "./theme/themeContext";
-import type { Me } from "./auth/me";
+import { fetchMe, type Me } from "./auth/me";
 import {
   dashboardBody,
   exceptionRecord,
@@ -30,6 +35,7 @@ import {
   unitInspection,
   unitPosition,
 } from "./test/fixtures";
+import { statusLines } from "./test/statusLines";
 
 const actor = (capabilities: string[]): Me =>
   me({ userId: "00000000-0000-0000-0000-000000000001", capabilities });
@@ -79,10 +85,10 @@ afterEach(() => {
 
 const branding = { displayName: "Sandbox Fleet", primaryColor: "#E2202A", logoUrl: null };
 
-function renderAt(path: string, me: Me, beside?: ReactNode) {
+function renderAt(path: string, me: Me, beside?: ReactNode, client = testQueryClient()) {
   render(
     <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
-      <QueryClientProvider client={testQueryClient()}>
+      <QueryClientProvider client={client}>
         <ActorContext.Provider value={signedInAs(me)}>
           <MemoryRouter initialEntries={[path]}>
             {beside}
@@ -117,7 +123,7 @@ const PAGES: Record<string, string> = {
   "/admin/units/new": "Add a unit",
   "/admin/users/new": "Add a user",
   "/dev/design": "Design gallery",
-  "*": "Not found",
+  "*": "Page not found",
 };
 
 function mockUnitReads(units: Record<string, string>, hold: Record<string, Promise<void>> = {}) {
@@ -149,6 +155,307 @@ function mockUnitReads(units: Record<string, string>, hold: Record<string, Promi
     }),
   );
 }
+
+const OPENED_BY: Record<string, readonly string[]> = {
+  "/fleet": ["ViewFleet"],
+  "/fleet/rigs": ["ViewFleet"],
+  "/fleet/tyres": ["ManageAssets"],
+  "/fleet/tyres/new": ["ManageAssets"],
+  "/fleet/tyres/receipts": ["ManageAssets"],
+  "/fleet/tyres/:tyreId/history": ["ManageAssets"],
+  "/fleet/tyres/retreads": ["LogRetread"],
+  "/fleet/units/:unitId": ["ViewFleet"],
+  "/fleet/units/:unitId/inspections/:inspectionId": ["ViewFleet"],
+  "/fleet/fitments": ["ViewFleet"],
+  "/exceptions": ["ViewFleet"],
+  "/exceptions/:exceptionId": ["ViewFleet"],
+  "/at-risk": ["ViewValuation"],
+  "/settings": ["ManageConfig"],
+  "/capture/:vehicleId": ["CaptureInspection"],
+  "/admin/units/new": ["ManageAssets"],
+  "/admin/users/new": ["ManageUsers", "InviteDriver"],
+};
+const RIGHTS = [...new Set(Object.values(OPENED_BY).flat())];
+const addressOf = (pattern: string) => pattern.replace(/:\w+/g, "x");
+
+function renderSigningIn(path: string, answers: (url: string) => Response | Promise<Response>) {
+  const asked: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: RequestInfo | URL) => {
+      asked.push(requestedUrl(input));
+      return Promise.resolve(answers(requestedUrl(input)));
+    }),
+  );
+  render(
+    <ThemeContext value={{ branding, theme: deriveBrandTheme(branding.primaryColor) }}>
+      <QueryClientProvider client={officeQueryClient()}>
+        <MemoryRouter initialEntries={[path]}>
+          <ActorProvider>
+            <AppRoutes />
+          </ActorProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ThemeContext>,
+  );
+  return { timesAsked: (url: string) => asked.filter((one) => one === url).length };
+}
+
+const never = () => new Promise<Response>(() => undefined);
+
+describe("who may open a page", () => {
+  it("counts every page that asks for a right", () => {
+    const open = ["/", "/my", "/dev/design", "*"];
+    expect(Object.keys(OPENED_BY).sort()).toEqual(
+      Object.keys(PAGES)
+        .filter((pattern) => !open.includes(pattern))
+        .sort(),
+    );
+    expect(Object.keys(OPENED_BY)).toHaveLength(17);
+  });
+
+  it.each(Object.entries(OPENED_BY))("%s says no without its right", (pattern, needed) => {
+    const others = RIGHTS.filter((right) => !needed.includes(right));
+    const fetched = mockFetchJson(200, []);
+    for (const held of [others.filter((right) => right !== "ViewFleet"), others]) {
+      renderAt(addressOf(pattern), actor(held));
+      expect(screen.getByRole("heading", { level: 1, name: PAGES[pattern] })).toBeVisible();
+      expect(
+        screen.getByText("Your role cannot open this page. Ask a controller if you need it."),
+      ).toBeVisible();
+      const [button, ...more] = screen.getAllByRole("link");
+      expect(more).toEqual([]);
+      expect(button).toHaveTextContent(
+        held.includes("ViewFleet") ? /^Back to the first page$/ : /^My inspections$/,
+      );
+      expect(button).toHaveAttribute("href", held.includes("ViewFleet") ? "/" : "/my");
+      cleanup();
+    }
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it.each(
+    Object.entries(OPENED_BY).flatMap(([pattern, rights]) =>
+      rights.map((right) => [pattern, right]),
+    ),
+  )("%s opens for %s alone", (pattern, right) => {
+    mockFetchJson(200, []).mockImplementation(never);
+    renderAt(addressOf(pattern), actor([right]));
+    expect(screen.queryByText(/Your role cannot/)).toBeNull();
+  });
+
+  it.each(Object.entries(OPENED_BY))(
+    "%s says that the account did not load, and opens when it does",
+    async (pattern, needed) => {
+      let works = false;
+      renderSigningIn(addressOf(pattern), (url) => {
+        if (url !== "/api/me") return never();
+        return works
+          ? respond(200, actor([...needed]))
+          : respond(429, { code: "rate_limited", message: "slow down" });
+      });
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(PAGES[pattern]);
+      expect(await screen.findByText("We could not load your account.")).toBeVisible();
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(PAGES[pattern]);
+      expect(document.body).not.toHaveTextContent(/permission|role/i);
+      works = true;
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByText(/your account/)).toBeNull());
+      expect(screen.queryByText(/Your role cannot/)).toBeNull();
+    },
+  );
+
+  it.each(["/", "/fleet/tyres"])(
+    "asks for the account four times at most while it fails for two minutes, at %s",
+    async (path) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        let works = false;
+        const { timesAsked } = renderSigningIn(path, (url) => {
+          if (url !== "/api/me") return never();
+          return works
+            ? respond(200, actor(RIGHTS))
+            : respond(500, { code: "internal", message: "pool closed" });
+        });
+        await act(() => vi.advanceTimersByTimeAsync(120_000));
+        expect(screen.getAllByText("We could not load your account.")).toHaveLength(1);
+        expect(timesAsked("/api/me")).toBe(4);
+        vi.useRealTimers();
+        works = true;
+        await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+        await waitFor(() => expect(screen.queryByText(/your account/)).toBeNull());
+        expect(timesAsked("/api/me")).toBe(5);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("offers a driver's own page beside the sentence on the first page", async () => {
+    setDevActorId("d1");
+    renderSigningIn("/", (url) => {
+      if (url === "/api/me") return respond(429, { code: "rate_limited", message: "slow down" });
+      if (url === "/api/my/trip") return respond(200, { trip: null });
+      return respond(200, []);
+    });
+    expect(screen.getByRole("heading", { level: 1, name: "First page" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "My inspections" })).toBeVisible();
+    expect(await screen.findByText("We could not load your account.")).toBeVisible();
+    await titleIs("First page, Sandbox Fleet");
+    expect(document.body).not.toHaveTextContent("Dashboard");
+    await userEvent.click(screen.getByRole("link", { name: "My inspections" }));
+    expect(await screen.findByText("You are not on a trip.")).toBeVisible();
+    expect(screen.queryByText(/your account/)).toBeNull();
+  });
+
+  describe("an inspection while the account does not load", () => {
+    const failing = (url: string) =>
+      url === "/api/me" ? respond(429, { code: "rate_limited", message: "slow down" }) : never();
+    const startedOn = (vehicleId: string, driverSubject: string) =>
+      startDraft({ driverSubject, vehicleId, taskId: null, startedAt: new Date().toISOString() });
+    afterEach(async () => {
+      await db.drafts.clear();
+    });
+
+    it("says that its readings are saved, and leads back to the driver's own page", async () => {
+      setDevActorId("d1");
+      await startedOn("v-1", "d1");
+      renderSigningIn("/capture/v-1", failing);
+      expect(await screen.findByText("We could not load your account.")).toBeVisible();
+      expect(await screen.findByText("Your readings are saved.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "My inspections" })).toHaveAttribute("href", "/my");
+    });
+
+    it.each([
+      ["another truck", "v-2", "d1"],
+      ["another driver", "v-1", "d2"],
+    ])("says nothing of readings that belong to %s", async (_, vehicleId, driver) => {
+      setDevActorId("d1");
+      await startedOn(vehicleId, driver);
+      renderSigningIn("/capture/v-1", failing);
+      expect(await screen.findByText("We could not load your account.")).toBeVisible();
+      expect(screen.getByRole("link", { name: "My inspections" })).toBeVisible();
+      expect(screen.queryByText(/readings/)).toBeNull();
+    });
+  });
+
+  it("offers no driver's page to somebody who has yet to sign in", async () => {
+    renderSigningIn("/", (url) =>
+      url === "/api/me" ? respond(429, { code: "rate_limited", message: "slow down" }) : never(),
+    );
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(await screen.findByText("We could not load your account.")).toBeVisible();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("leads back from nowhere while nobody is known yet", async () => {
+    renderSigningIn("/nowhere", (url) =>
+      url === "/api/me" ? respond(429, { code: "rate_limited", message: "slow down" }) : never(),
+    );
+    await titleIs("Page not found, Sandbox Fleet");
+    expect(screen.getByRole("link")).toHaveTextContent(/^Back to the first page$/);
+  });
+
+  it("says that an address leads nowhere", () => {
+    renderAt("/nowhere", actor(["ViewFleet"]));
+    expect(screen.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+    expect(screen.getByText("This address leads nowhere. It may be an old link.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Back to the first page" })).toBeVisible();
+  });
+});
+
+describe("the first page on a phone that knows its person", () => {
+  const slowDown = () => respond(429, { code: "rate_limited", message: "slow down" });
+  const PAGE_NAME = "My inspections";
+  const DRIVER = actor(["CaptureInspection"]);
+  const MANAGER = actor(["CaptureInspection", "ViewFleet"]);
+  const SILENT: [string, () => Response | Promise<Response>, boolean][] = [
+    ["does not answer", never, true],
+    ["cannot be loaded", slowDown, true],
+    ["waits for signal", never, false],
+  ];
+
+  const openedBy = async (subject: string, me: Me) => {
+    setDevActorId(subject);
+    rememberSubject(subject);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(respond(200, me))),
+    );
+    await fetchMe();
+  };
+
+  const openFirstPage = (account: () => Response | Promise<Response>, signal = true) => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(signal);
+    return renderSigningIn("/", (url) => {
+      if (url === "/api/me") return account();
+      if (url === "/api/my/trip") return respond(200, { trip: null });
+      return url === "/api/my/tasks" ? respond(200, []) : never();
+    });
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    onlineManager.setOnline(true);
+  });
+
+  it.each(SILENT)("opens a driver's own page when the account %s", async (_, account, signal) => {
+    await openedBy("oid-a", DRIVER);
+    openFirstPage(account, signal);
+    expect(screen.getByRole("heading", { level: 1, name: PAGE_NAME })).toBeVisible();
+    expect(screen.queryByText(/your account/)).toBeNull();
+    if (signal) expect(await screen.findByText("You are not on a trip.")).toBeVisible();
+    await titleIs("My inspections, Sandbox Fleet");
+    expect(screen.queryByText(/your account/)).toBeNull();
+  });
+
+  it.each(SILENT)(
+    "keeps a manager on the first page when the account %s",
+    async (_, account, signal) => {
+      await openedBy("oid-a", MANAGER);
+      openFirstPage(account, signal);
+      expect(await screen.findByText(/your account/)).toBeVisible();
+      expect(screen.getByRole("link", { name: "My inspections" })).toBeVisible();
+      expect(screen.getByRole("heading", { level: 1, name: "First page" })).toBeVisible();
+      await titleIs("First page, Sandbox Fleet");
+    },
+  );
+
+  it("does not know the next person by the one before", async () => {
+    await openedBy("oid-a", DRIVER);
+    forgetAccount();
+    rememberSubject("oid-b");
+    openFirstPage(slowDown);
+    expect(await screen.findByText("We could not load your account.")).toBeVisible();
+    await titleIs("First page, Sandbox Fleet");
+  });
+
+  it("is the dashboard by name once the account says that somebody works in the office", async () => {
+    await openedBy("oid-a", MANAGER);
+    let works = false;
+    openFirstPage(() => (works ? respond(200, MANAGER) : slowDown()));
+    expect(await screen.findByText("We could not load your account.")).toBeVisible();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/^First page$/);
+    works = true;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+    await titleIs("Dashboard, Sandbox Fleet");
+    expect(screen.queryByText("First page")).toBeNull();
+  });
+
+  it("opens the first page for a driver who is now a manager, once the account has said so", async () => {
+    await openedBy("oid-a", DRIVER);
+    openFirstPage(() => respond(200, MANAGER));
+    expect(screen.getByRole("heading", { level: 1, name: PAGE_NAME })).toBeVisible();
+    await waitFor(() => expect(lastKnownToStartOnMy()).toBe(false));
+    cleanup();
+    openFirstPage(never);
+    expect(await screen.findByText(/your account/)).toBeVisible();
+    cleanup();
+    openFirstPage(() => respond(200, MANAGER));
+    expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
+  });
+});
 
 describe("AppRoutes", () => {
   it("lands a driver on their own work rather than a fleet view they cannot read", async () => {
@@ -209,18 +516,6 @@ describe("AppRoutes", () => {
     await titleIs("Units, Sandbox Fleet");
   });
 
-  it("refuses /at-risk out loud without ViewValuation", async () => {
-    mockFetchJson(200, []);
-    renderAt("/at-risk", actor(["ViewFleet"]));
-    expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission");
-  });
-
-  it("refuses /exceptions out loud without ViewFleet", async () => {
-    mockFetchJson(200, []);
-    renderAt("/exceptions", actor(["CaptureInspection"]));
-    expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission");
-  });
-
   it("opens /exceptions for ViewFleet alone and /at-risk with ViewValuation beside it", async () => {
     mockListsByPath();
     renderAt("/exceptions", actor(["ViewFleet"]));
@@ -231,7 +526,7 @@ describe("AppRoutes", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Value at risk" })).toBeDefined();
   });
 
-  it("opens /exceptions/:exceptionId for ViewFleet and refuses it out loud without", async () => {
+  it("opens /exceptions/:exceptionId for ViewFleet", async () => {
     mockFetchJson(200, exceptionRecord());
     renderAt("/exceptions/r1", actor(["ViewFleet"]));
     expect(
@@ -240,46 +535,40 @@ describe("AppRoutes", () => {
         name: "Tread below removal threshold (FR-EXC-020)",
       }),
     ).toBeDefined();
-    cleanup();
-    mockFetchJson(200, exceptionRecord());
-    renderAt("/exceptions/r1", actor(["CaptureInspection"]));
-    expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission");
   });
 
-  it("opens /fleet/tyres/:tyreId/history for ManageAssets and refuses it out loud without", async () => {
+  it("opens /fleet/tyres/:tyreId/history for ManageAssets", async () => {
     mockFetchJson(200, tyreHistoryRecord());
     renderAt("/fleet/tyres/t1/history", actor(["ManageAssets"]));
     expect(await screen.findByRole("heading", { level: 1, name: "T-0412" })).toBeDefined();
     await titleIs("Tyre T-0412, Sandbox Fleet");
-    cleanup();
-    mockFetchJson(200, tyreHistoryRecord());
-    renderAt("/fleet/tyres/t1/history", actor(["ViewFleet"]));
-    expect(await screen.findByRole("alert")).toHaveTextContent("You do not have permission");
-    expect(screen.queryByText(/Loading/)).toBeNull();
-  });
-
-  it("renders a not-found view for an unknown path", () => {
-    renderAt("/nowhere", actor(["ViewFleet"]));
-    expect(screen.getByText(/not found/i)).toBeDefined();
-  });
-
-  it("shows nothing at /fleet for an actor who can only capture inspections", () => {
-    renderAt("/fleet", actor(["CaptureInspection"]));
-    expect(screen.queryByRole("heading", { name: /units/i })).toBeNull();
-    expect(screen.queryByText(/loading/i)).toBeNull();
   });
 
   it("shows an unassigned driver's empty task list rather than an error", async () => {
     mockMyReads(200, [], { trip: null });
     renderAt("/my", actor(["CaptureInspection"]));
     expect(await screen.findByText("You are not on a trip.")).toBeDefined();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(statusLines()).toEqual([]);
+  });
+
+  it("says once, above the greeting, that neither of a driver's lists could be read again", async () => {
+    const client = testQueryClient();
+    client.setQueryData(myTasksQuery().queryKey, []);
+    client.setQueryData(myTripQuery().queryKey, { trip: null });
+    mockMyReads(429, { code: "rate_limited" }, { code: "rate_limited" });
+    renderAt("/my", actor(["CaptureInspection"]), undefined, client);
+
+    const notice = await screen.findByText("We could not check your trip and your inspections.");
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(notice.compareDocumentPosition(heading)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
+    expect(screen.getByText("You are not on a trip.")).toBeVisible();
   });
 
   it("surfaces a capability refusal on /api/my/tasks as an error, not an empty list", async () => {
     mockMyReads(403, { error: "forbidden" }, { error: "forbidden" });
     renderAt("/my", actor(["CaptureInspection"]));
-    expect((await screen.findAllByRole("alert")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByRole("status")).length).toBeGreaterThan(0);
     expect(screen.queryByText(/nothing due/i)).toBeNull();
     expect(screen.queryByText("You are not on a trip.")).toBeNull();
   });
@@ -299,11 +588,6 @@ describe("AppRoutes", () => {
     for (const [, init] of fetchMock.mock.calls) {
       expect(new Headers(init?.headers).get("X-User-ID")).toBe(devActorId);
     }
-  });
-
-  it("explains a refusal at /capture rather than rendering nothing", () => {
-    renderAt("/capture/11111111-1111-1111-1111-111111111111", actor(["ViewFleet"]));
-    expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
   });
 
   it("waits for the actor before choosing a landing view", async () => {
@@ -332,29 +616,17 @@ describe("AppRoutes", () => {
     );
 
     expect(screen.queryByRole("heading", { name: /inspections/i })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Dashboard" })).toBeNull();
-    expect(screen.queryByText(/loading/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Refresh/ })).toBeNull();
+    expect(screen.getByText("Loading your account…")).toBeVisible();
 
     release(new Response(JSON.stringify(controller), { status: 200 }));
     expect(await screen.findByRole("heading", { level: 1, name: "Dashboard" })).toBeDefined();
-  });
-
-  it("tells an actor without the capability, rather than blanking the screen, at /admin/units/new", () => {
-    mockFetchJson(200, []);
-    renderAt("/admin/units/new", actor(["CaptureInspection"]));
-    expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
   });
 
   it("renders the add-a-unit screen for an actor holding ManageAssets", async () => {
     mockFetchJson(200, []);
     renderAt("/admin/units/new", actor(["ManageAssets"]));
     expect(await screen.findByRole("heading", { name: /add a unit/i })).toBeInTheDocument();
-  });
-
-  it("tells an actor without the capability, rather than blanking the screen, at /admin/users/new", () => {
-    mockFetchJson(200, []);
-    renderAt("/admin/users/new", actor(["CaptureInspection"]));
-    expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
   });
 
   it("renders the add-a-user screen for an actor holding ManageUsers", async () => {
@@ -367,22 +639,13 @@ describe("AppRoutes", () => {
     expect(await screen.findByRole("heading", { name: /add a user/i })).toBeInTheDocument();
   });
 
-  it("tells an actor without the capability, rather than blanking the screen, at /fleet/tyres", () => {
-    renderAt("/fleet/tyres", actor(["ViewFleet"]));
-    expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
-  });
-
   it("renders the tyre register for an actor holding ManageAssets", async () => {
     mockFetchJson(200, { tyres: [] });
     renderAt("/fleet/tyres", actor(["ViewFleet", "ManageAssets"]));
     expect(await screen.findByRole("heading", { name: /tyres/i })).toBeInTheDocument();
   });
 
-  it("opens /settings only for an actor holding ManageConfig", async () => {
-    renderAt("/settings", actor(["ViewFleet", "ManageAssets"]));
-    expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
-    cleanup();
-
+  it("opens /settings for an actor holding ManageConfig", async () => {
     mockFetchJson(200, {
       fleet: {
         timezone: "Africa/Johannesburg",
@@ -399,11 +662,6 @@ describe("AppRoutes", () => {
     });
     renderAt("/settings", actor(["ViewFleet", "ManageConfig"]));
     expect(await screen.findByRole("heading", { name: "Fleet settings" })).toBeInTheDocument();
-  });
-
-  it("tells an actor without the capability, rather than blanking the screen, at /fleet/tyres/new", () => {
-    renderAt("/fleet/tyres/new", actor(["ViewFleet"]));
-    expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
   });
 
   it("renders the receive-tyre screen for an actor holding ManageAssets", async () => {
@@ -434,13 +692,6 @@ describe("AppRoutes", () => {
     await titleIs("Unit HORSE-2, Sandbox Fleet");
   });
 
-  it("explains a refusal at /fleet/units/:unitId rather than rendering nothing", () => {
-    renderAt("/fleet/units/u9", actor(["CaptureInspection"]));
-    expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
-    expect(screen.queryByRole("heading", { name: "HORSE-1" })).toBeNull();
-    expect(screen.queryByText(/loading/i)).toBeNull();
-  });
-
   it("renders an inspection's page at /fleet/units/:unitId/inspections/:inspectionId for a ViewFleet holder", async () => {
     mockFetchJson(
       200,
@@ -452,24 +703,10 @@ describe("AppRoutes", () => {
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("LINK-6");
   });
 
-  it("explains a refusal at an inspection's page rather than rendering nothing", () => {
-    renderAt("/fleet/units/u9/inspections/i1", actor(["CaptureInspection"]));
-    expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
-    expect(screen.queryByText(/loading/i)).toBeNull();
-  });
-
   it("renders the fitments list at /fleet/fitments for a ViewFleet holder", async () => {
     mockFetchJson(200, []);
     renderAt("/fleet/fitments", actor(["ViewFleet"]));
     expect(await screen.findByRole("heading", { name: /fitments/i })).toBeInTheDocument();
-  });
-
-  it("shows nothing at /fleet/fitments for an actor without ViewFleet", () => {
-    renderAt("/fleet/fitments", actor(["CaptureInspection"]));
-    expect(screen.queryByRole("heading", { name: /fitments/i })).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(/not found/i)).toBeNull();
-    expect(screen.queryByText(/loading/i)).toBeNull();
   });
 
   it("renders the rigs screen at /fleet/rigs for a ViewFleet holder", async () => {
@@ -478,25 +715,12 @@ describe("AppRoutes", () => {
     expect(await screen.findByRole("heading", { name: "Rigs" })).toBeInTheDocument();
   });
 
-  it("shows nothing at /fleet/rigs for an actor without ViewFleet", () => {
-    renderAt("/fleet/rigs", actor(["CaptureInspection"]));
-    expect(screen.queryByRole("heading", { name: "Rigs" })).toBeNull();
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(/not found/i)).toBeNull();
-    expect(screen.queryByText(/loading/i)).toBeNull();
-  });
-
   it("shows Open rigs without the Set a rig form for a ViewFleet holder alone", async () => {
     mockFetchJson(200, []);
     renderAt("/fleet/rigs", actor(["ViewFleet"]));
     expect(await screen.findByRole("heading", { name: "Open rigs" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Set a rig" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Set rig" })).toBeNull();
-  });
-
-  it("tells an actor without the capability, rather than blanking the screen, at /fleet/tyres/retreads", () => {
-    renderAt("/fleet/tyres/retreads", actor(["ViewFleet"]));
-    expect(screen.getByRole("alert")).toHaveTextContent(/permission/i);
   });
 
   it("renders the retread queue for an actor holding LogRetread", async () => {

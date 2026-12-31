@@ -61,8 +61,8 @@ function draftOf(positions: DraftPosition[]): Draft {
 }
 
 const at = (id: string) => cellKey(ctx.vehicleId, id);
-const photosAt = (id: string, count: number) =>
-  new Map([[at(id), { vehicleId: ctx.vehicleId, count }]]);
+const photosAt = (id: string, ...tyreIds: (string | null | undefined)[]) =>
+  new Map([[at(id), { vehicleId: ctx.vehicleId, tyreIds }]]);
 const asked = [
   { code: "FR-INS-039" as const, enteredValue: null, response: "ACKNOWLEDGED" as const },
 ];
@@ -87,20 +87,35 @@ describe("reviewRows", () => {
     expect(reviewRows(rig, draft, new Map(), where).map((r) => r.words)).toEqual([
       "photo asked for, none taken",
     ]);
-    expect(reviewRows(rig, draft, photosAt("p5", 1), where)).toEqual([]);
+    expect(reviewRows(rig, draft, photosAt("p5", "t1"), where)).toEqual([]);
+  });
+
+  const ASKED = "photo asked for, none taken";
+  const DIFFERENT = "a photo and the reading are of different tyres";
+  it.each([
+    ["the old tyre's photograph beside the new reading", "t1", ["t0"], [ASKED, DIFFERENT]],
+    ["the new tyre's photograph beside the old reading", "t0", ["t1"], [ASKED, DIFFERENT]],
+    ["both tyres' photographs", "t1", ["t0", "t1"], [DIFFERENT]],
+    ["a photograph of a tyre that was taken off", null, ["t0"], [ASKED, DIFFERENT]],
+    ["nothing for a photograph that names no tyre", "t1", [undefined, null], []],
+    ["nothing when both are of one tyre", "t0", ["t0"], []],
+  ])("names %s", (_, readOf, photosOf, words) => {
+    const draft = draftOf([pos("p5", { tyreId: readOf, warnings: asked })]);
+    const rows = reviewRows(rig, draft, photosAt("p5", ...photosOf), where);
+    expect(rows.map((r) => r.words)).toEqual(words);
   });
 
   it("says what an unread tyre holds will not be sent", () => {
     const draft = draftOf([
       pos("p5", { treads: [9, null, null], damageType: "Cut", tyreDiffers: true }),
     ]);
-    expect(reviewRows(rig, draft, photosAt("p5", 2), where).map((r) => r.words)).toEqual([
+    expect(reviewRows(rig, draft, photosAt("p5", "t0", "t1"), where).map((r) => r.words)).toEqual([
       "no tread readings, so its damage note, tyre report and photos will not be sent",
     ]);
   });
 
   it("names a photo-only cell", () => {
-    expect(reviewRows(rig, draftOf([]), photosAt("p3", 1), where)).toEqual([
+    expect(reviewRows(rig, draftOf([]), photosAt("p3", "t1"), where)).toEqual([
       {
         key: `${at("p3")}-unsent`,
         cell: at("p3"),
@@ -116,7 +131,7 @@ describe("reviewRows", () => {
     const rows = reviewRows(
       rig,
       draftOf([pos("p2", { tyreDiffers: true })]),
-      new Map([[gone, { vehicleId: "v-gone", count: 1 }]]),
+      new Map([[gone, { vehicleId: "v-gone", tyreIds: ["t1"] }]]),
       where,
     );
     expect(rows.map((r) => [r.where, r.words])).toEqual([

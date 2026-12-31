@@ -24,7 +24,7 @@ test("an admin receives a tyre, prices its receipt and scraps it on Sandbox", as
   await page.getByLabel("Depot", { exact: true }).selectOption({ label: SANDBOX_DEPOT });
   await page.getByRole("button", { name: /^receive$/i }).click();
 
-  const status = page.getByRole("status");
+  const status = page.getByRole("status").filter({ hasText: /\S/ });
   await expect(status).toBeVisible();
   const issuedCode = status.getByRole("listitem");
   await expect(issuedCode).toHaveText(/^SBX-\d{5}$/);
@@ -40,11 +40,16 @@ test("an admin receives a tyre, prices its receipt and scraps it on Sandbox", as
   const receipt = page.getByRole("row", { name: new RegExp(displayCode) });
   await receipt.getByRole("button", { name: "Record invoice" }).click();
   await receipt.getByLabel("Unit price").fill("550.00");
+  await receipt.getByRole("button", { name: "Save invoice" }).click();
+  const question = page.getByRole("dialog", { name: /^Save the invoice for the delivery of / });
+  await expect(question).toContainText(`R550.00 for 1 tyre, ${displayCode}.`);
   await Promise.all([
     postSucceeded(page, /^\/api\/tyre-receipts\/[^/]+\/invoice$/),
-    receipt.getByRole("button", { name: "Save invoice" }).click(),
+    question.getByRole("button", { name: "Save invoice" }).click(),
   ]);
-  await expect(page.getByRole("status")).toHaveText("Invoice recorded. 1 tyre priced.");
+  await expect(page.getByRole("status").filter({ hasText: /\S/ })).toHaveText(
+    "Invoice recorded. 1 tyre priced.",
+  );
 
   await page.goto("/fleet/tyres");
   await expect(row.getByText("No", { exact: true })).toBeVisible();
@@ -52,13 +57,17 @@ test("an admin receives a tyre, prices its receipt and scraps it on Sandbox", as
 
   await row.getByRole("combobox", { name: `Disposal for ${displayCode}` }).selectOption("SCRAPPED");
   await row.getByLabel(`Reason for ${displayCode}`).fill("worn beyond removal threshold");
+  await row.getByRole("button", { name: /^dispose$/i }).click();
   await Promise.all([
     page.waitForResponse(
       (res) =>
         /\/api\/tyres\/.+\/dispose$/.test(new URL(res.url()).pathname) &&
         res.request().method() === "POST",
     ),
-    row.getByRole("button", { name: /^dispose$/i }).click(),
+    page
+      .getByRole("dialog", { name: `Scrap ${displayCode}?` })
+      .getByRole("button", { name: "Scrap tyre" })
+      .click(),
   ]);
 
   await expect(row.getByText("Scrapped", { exact: true })).toBeVisible();
@@ -110,6 +119,8 @@ test("a received tyre waits in Codes to mark until its marking is recorded", asy
     postSucceeded(page, /^\/api\/tyres\/[^/]+\/code-marked$/),
     row.getByRole("button", { name: "Record as marked" }).click(),
   ]);
-  await expect(page.getByRole("status")).toHaveText(`Code ${displayCode} recorded as marked.`);
+  await expect(page.getByRole("status").filter({ hasText: /\S/ })).toHaveText(
+    `Code ${displayCode} recorded as marked.`,
+  );
   await expect(page.getByRole("row", { name: new RegExp(displayCode) })).toHaveCount(0);
 });

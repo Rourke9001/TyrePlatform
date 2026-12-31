@@ -164,6 +164,7 @@ export interface ExceptionRow {
   positionCode2: string | null;
   isSpare: boolean;
   tyreId: string | null;
+  tyreId2: string | null;
   displayCode: string | null;
   inspectionId: string;
   observedAt: string;

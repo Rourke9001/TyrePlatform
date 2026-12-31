@@ -77,6 +77,7 @@ without waiting, unless that message asked something.
 
 | Agent | Type | Model, effort | Report | Last line |
 | --- | --- | --- | --- | --- |
+| Trial | general-purpose | opus, high | `trial.md` | `STATUS:` |
 | Planner | general-purpose | opus, xhigh | `plan.md` | `STATUS:` |
 | Red team | `plan-red-team` | from its file | `red-team-<n>.md` | `VERDICT:` |
 | Implementer | general-purpose | see Build, high | `build.md` | `STATUS:` |
@@ -93,9 +94,11 @@ List the open questions. Send the owner every product question in one message, a
 answers. Settle the engineering ones yourself, each with a URL or `file:line` that you opened in
 this run.
 
-Write the spec as `docs/how-work-runs.md` says. Have a fresh agent (general-purpose,
-opus, high) read it as the builder and list what it would have to guess, and settle that. Commit
-the spec and comment its path on the ticket. Stop for the owner where stop 1 of
+Write the spec as `docs/how-work-runs.md` says. Give the draft to a fresh agent for the trial. It is
+the only writer in the checkout, keeps its pictures and output in `<run>/trial/`, commits nothing and
+leaves nothing behind but the draft spec. Change the spec by what it found. Have a fresh agent
+(general-purpose, opus, high) read it as the builder and list what it would have to guess, and
+settle that. Commit the spec and comment its path on the ticket. Stop for the owner where stop 1 of
 `docs/how-work-runs.md` says so.
 
 When the owner agrees to change a requirement, add the SRS row to the errata table yourself, as
@@ -108,7 +111,9 @@ owner is there: on the desktop it asks for permission.
 Rebase onto `origin/develop` before planning.
 
 **Planner.** Give it the spec, and `<run>/plan.md` to write. It uses `superpowers:writing-plans`,
-does its own research, asks for no execution method and writes no code.
+does its own research, asks for no execution method and writes no code. If the ticket needs more
+than eight tasks, it stops and says where to cut. You cut it as `docs/how-work-runs.md` says, and
+correct `<run>/ticket.md`. This job keeps its key.
 
 **Red team.** Give it the spec, the plan and the keys. Send its findings to the planner, which
 changes the plan for each bug or says, with evidence, why the finding is wrong. You rule on a
@@ -116,8 +121,9 @@ disputed engineering finding, from a source. A ruling can show that a finding is
 never closes a true one. List each under Decisions. A product one goes to the owner.
 
 After a Critical or Important finding, start one more fresh red team, with the first round's
-findings and what changed for each. On `REPLAN` the planner writes the plan again first. After the
-second round, another `REPLAN`, or a Critical or Important neither fixed nor disproved, is a stop.
+findings and what changed for each. On `REPLAN` the planner writes the plan again first, after any
+trial that was missing. After the second round, another `REPLAN`, or a Critical or Important
+neither fixed nor disproved, is a stop.
 Older bugs, and a Minor passed to the review, go in `<run>/sent-up.md`, each with its evidence and
 the reason.
 
@@ -147,7 +153,10 @@ Tell every implementer:
 > you built, where you left the plan and why, each older bug you found with its evidence, and
 > each gate with its exit code. If you need a decision, or a fix turns out to need a route, a
 > screen, a migration or anything else that makes its ticket larger, stop before you build that
-> part and ask.
+> part and ask. If the plan starts with a shared part, stop after it as well, and report.
+
+**After a shared part**, make `<run>/part` and do Visual check, Review and Fix rounds on those
+commits, with that folder for `<run>` and with no push or CI. Then tell the implementer to go on.
 
 It is ready when its last line says `done`, its gates passed and `git status --porcelain` is
 empty. Add the older bugs it found to `<run>/sent-up.md`.
@@ -214,9 +223,11 @@ anything else. A fix round has the ID of the review that follows it. `<from>` is
    review 0, a change to words alone does not count.
 3. Start a fresh verifier. Give it the range, the merge base, the spec or tickets, any dropped
    key, the owner's answers, every earlier review and fixer report of this job, and every raw
-   source: `code-review-<id>.md`, `visual-<id>.md`, the auditors' reports and `sent-up.md`.
+   source: `code-review-<id>.md`, `visual-<id>.md`, the auditors' reports and `sent-up.md`. Tell it
+   when this is review 0, the first one of the ticket or of the shared part.
 4. Read its report. Every raw item must be there, kept with a class and severity or dropped with
-   a reason. Send it back once if one is missing.
+   a reason. Send it back once if one is missing. After review 0 run
+   `make brake-check RUN=<run>`, and send back a report that it cannot read.
 5. Record the review, then act on each finding as `docs/how-work-runs.md` says for its class.
    Search the board before you raise a ticket for an older bug. One labelled `post-poc` does not
    count: raise a new one, with a row in `docs/implementation-order.md`. An older Minor goes in the pull
@@ -227,8 +238,8 @@ anything else. A fix round has the ID of the review that follows it. `<from>` is
 Wait for both the review and CI, so that one round fixes both. The loop's rules, its two rounds and
 its last pass are in `docs/how-work-runs.md`.
 
-1. If a finding lands on something this run has already fixed, run `/design-audit <mechanism>`
-   first and give the fixer its report.
+1. If the brake is on, run `/design-audit <keys>` first and give the fixer its report. If a finding
+   lands on something this run has already fixed, do the same with `/design-audit <mechanism>`.
 2. Record `Fix <id>: from <HEAD>` and start a fixer. A later round may message the same one at its
    ID. Start a fresh one if a finding lands on something already fixed once. Give it the review
    report, the visual report, the IDs and the comments to fix, any CI log, the owner's answers on
@@ -326,7 +337,7 @@ and effort in the table, and never run `az` or `terraform`.
 - Keys: <every key launched, in order>
 - Dropped: <key>: <why>
 - Size: <key>: <Small | Medium | Large>, because <reason>
-- Last finished stage: triage | spec | plan | red team | build | pushed | visual <id> | review <id> | fix <id> | loop done | handed over | ended
+- Last finished stage: triage | spec | plan | red team | shared part | build | pushed | visual <id> | review <id> | fix <id> | loop done | handed over | ended
 - Now: one entry for each thing running or waited for
   - <what>; agent <ID>; from <HEAD>; since <UTC time>
 - Branch: <name>

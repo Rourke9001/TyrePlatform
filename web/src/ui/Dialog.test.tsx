@@ -48,7 +48,6 @@ describe("Dialog", () => {
         open
         onClose={() => undefined}
         title="Dispose tyre"
-        tone="danger"
         actions={<button type="button">Dispose</button>}
       >
         The tyre leaves the register.
@@ -95,9 +94,13 @@ describe("Dialog", () => {
     expect(dialog.querySelector(".tr-dialog__body, .tr-dialog__desc")).toBeNull();
   });
 
-  it("keeps the panel inside the viewport and scrolls its body", () => {
-    expect(dialogCss).toMatch(/\.tr-dialog \{[^}]*max-height: 100%;/);
-    expect(dialogCss).toMatch(/\.tr-dialog__body \{[^}]*overflow-y: auto;/);
+  it("keeps the panel inside the viewport and scrolls it as a whole, so that the buttons come after all the words", () => {
+    expect(dialogCss).toMatch(/\.tr-dialog \{[^}]*max-height: 100%;[^}]*overflow-y: auto;/);
+    expect(dialogCss.match(/overflow-y: auto;/g)).toHaveLength(1);
+  });
+
+  it("breaks a word that is wider than the panel", () => {
+    expect(dialogCss).toMatch(/\.tr-dialog \{[^}]*overflow-wrap: anywhere;/);
   });
 
   it("traps focus, closes on Escape and returns focus to the control that opened it", async () => {
@@ -242,38 +245,7 @@ describe("Dialog", () => {
     expect(opener).toHaveFocus();
   });
 
-  it("a backdrop click closes when dismissOnBackdrop is set", async () => {
-    const user = userEvent.setup();
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button type="button" onClick={() => setOpen(true)}>
-            Dispose
-          </button>
-          <Dialog
-            open={open}
-            onClose={() => setOpen(false)}
-            dismissOnBackdrop
-            title="Dispose tyre"
-            actions={<button type="button">Keep it</button>}
-          />
-        </>
-      );
-    }
-    render(<Harness />);
-    const opener = screen.getByRole("button", { name: "Dispose" });
-    await user.click(opener);
-    const scrim = screen.getByRole("dialog").parentElement;
-    if (scrim === null) throw new Error("the dialog has no scrim");
-    await user.click(screen.getByRole("heading", { name: "Dispose tyre" }));
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    await user.click(scrim);
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(opener).toHaveFocus();
-  });
-
-  it("a backdrop click does nothing by default", async () => {
+  it("a backdrop click does nothing", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     render(
@@ -287,30 +259,6 @@ describe("Dialog", () => {
     const scrim = screen.getByRole("dialog").parentElement;
     if (scrim === null) throw new Error("the dialog has no scrim");
     await user.click(scrim);
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["press on the scrim, release on the panel", "scrim", "panel"],
-    ["press on the panel, release on the scrim", "panel", "scrim"],
-  ])("a drag does not close: %s", (_name, from, to) => {
-    const onClose = vi.fn();
-    render(
-      <Dialog
-        open
-        onClose={onClose}
-        dismissOnBackdrop
-        title="Dispose tyre"
-        actions={<button type="button">Dispose</button>}
-      />,
-    );
-    const panel = screen.getByRole("dialog");
-    const scrim = panel.parentElement;
-    if (scrim === null) throw new Error("the dialog has no scrim");
-    const el = (which: string) => (which === "scrim" ? scrim : panel);
-    fireEvent.mouseDown(el(from));
-    fireEvent.mouseUp(el(to));
-    fireEvent.click(scrim);
     expect(onClose).not.toHaveBeenCalled();
   });
 });

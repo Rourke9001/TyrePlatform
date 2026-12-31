@@ -1,4 +1,3 @@
-import { Button } from "../ui/Button";
 import { ACCESS_COPY } from "./actorContext";
 import "./auth.css";
 
@@ -12,11 +11,6 @@ export function AccessScreen({ failure }: { failure: keyof typeof ACCESS_COPY })
       <p role="alert" className="auth-body">
         {copy.body}
       </p>
-      {failure === "unavailable" && (
-        <Button variant="secondary" size="glove" onClick={() => window.location.reload()}>
-          Try again
-        </Button>
-      )}
     </section>
   );
 }

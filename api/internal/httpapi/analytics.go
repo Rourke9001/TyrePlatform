@@ -61,7 +61,7 @@ func loadTreadDistribution(ctx context.Context, tx pgx.Tx, a auth.Actor, depot *
 		 WHERE v.position_class = $2 AND v.level = 'VEHICLE'
 		   AND EXISTS (SELECT 1 FROM ` + unitSource(a) + ` sv WHERE sv.fleet_number = v.key_name)
 		   AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM app.vehicle dv WHERE dv.fleet_number = v.key_name AND dv.home_depot_id = $1))
-		 ORDER BY v.key_name, v.band_ordinal`
+		 ORDER BY ` + byFleetNumber("v.key_name") + `, v.band_ordinal`
 	}
 	rows, err := tx.Query(ctx, sql, depot, class)
 	if err != nil {
@@ -245,7 +245,7 @@ func wearRate(s *store.Store) http.HandlerFunc {
 				       w.distance_km, w.days_between, w.min_distance_km, w.wear_rate_mm_per_1000km::float8, w.wear_rate_status
 				  FROM app.v_tyre_wear_rate w
 				 WHERE true`+unitScope(a, "w.vehicle_id")+`
-				 ORDER BY w.fleet_number, length(w.position_code), w.position_code`, depot)
+				 ORDER BY `+byFleetNumber("w.fleet_number")+`, `+byPosition("w"), depot)
 			if err != nil {
 				return fmt.Errorf("listing wear rates: %w", err)
 			}
@@ -357,7 +357,7 @@ func removalForecast(s *store.Store) http.HandlerFunc {
 				       f.earliest_removal_date::text, f.latest_removal_date::text, f.basis, f.forecast_status
 				  FROM app.removal_forecast_within($2::date, $3::int, $4, false) f
 				 WHERE true`+unitScope(a, "f.vehicle_id")+`
-				 ORDER BY f.earliest_removal_date, f.fleet_number, length(f.position_code), f.position_code`,
+				 ORDER BY f.earliest_removal_date, `+byFleetNumber("f.fleet_number")+`, `+byPosition("f"),
 				depot, body.From, *body.HorizonDays, includeSpares)
 			if err != nil {
 				return fmt.Errorf("listing the removal forecast: %w", err)

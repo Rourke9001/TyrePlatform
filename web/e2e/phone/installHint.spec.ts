@@ -55,7 +55,7 @@ test.describe("on an iPhone", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
     ).toBeVisible();
-    await expect(page.getByText("Loading…")).toHaveCount(0);
+    await expect(page.getByText(/^Loading/)).toHaveCount(0);
     expect(await page.evaluate((k) => window.localStorage.getItem(k), KEY)).toBe("dismissed");
     await expect(page.getByRole("status", { name: STEPS })).toHaveCount(0);
   });
@@ -89,7 +89,7 @@ test.describe("on Android", () => {
     await expect(
       page.getByRole("heading", { level: 1, name: /^(Morning|Afternoon|Evening)\b/ }),
     ).toBeVisible();
-    await expect(page.getByText("Loading…")).toHaveCount(0);
+    await expect(page.getByText(/^Loading/)).toHaveCount(0);
     expect(await dispatchInstallPromptAndReportCancelled(page)).toBe(true);
     expect(await page.evaluate((k) => window.localStorage.getItem(k), KEY)).toBe("dismissed");
     await expect(page.getByRole("status", { name: BUTTON })).toHaveCount(0);

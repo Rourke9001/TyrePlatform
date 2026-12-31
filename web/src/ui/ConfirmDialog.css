@@ -1,0 +1,54 @@
+.tr-confirm {
+  position: relative;
+}
+
+.tr-confirm .tr-dialog__title {
+  padding-right: calc(var(--target-min) - var(--space-3));
+  text-wrap: balance;
+}
+
+@media (max-width: 480px) {
+  .tr-confirm .tr-dialog__title {
+    font-size: var(--type-title-3-size);
+    line-height: var(--type-title-3-line);
+  }
+}
+
+.tr-confirm .tr-dialog__body,
+.tr-confirm__said {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.tr-confirm__said > p {
+  margin: 0;
+}
+
+.tr-confirm__close {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+}
+
+.tr-confirm__refusal,
+.tr-confirm__final {
+  flex: 1 0 100%;
+}
+
+.tr-confirm__final {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+.tr-confirm__refusal {
+  font-weight: 700;
+  color: var(--critical-text);
+}
+
+.tr-confirm__refusal:empty {
+  display: none;
+}
+
+.tr-confirm__refusal > p {
+  margin: 0;
+}

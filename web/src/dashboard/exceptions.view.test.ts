@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { ExceptionRow, ExceptionsParams } from "../api/dashboard";
 import { exceptionRow } from "../test/fixtures";
 import {
   exceptionRows,
@@ -50,37 +51,52 @@ describe("the exceptions URL", () => {
 });
 
 describe("exceptionsLede", () => {
-  it("counts the rows and names the clock", () => {
-    expect(exceptionsLede(4, "SUBMITTED_AT", undefined, undefined)).toBe(
-      "4 exceptions, as inspected",
+  const critical = exceptionRow({ subjectId: "a" });
+  const warning = exceptionRow({ subjectId: "b", severity: "WARNING", urgent: false });
+  const info = exceptionRow({ subjectId: "c", severity: "INFO", urgent: false });
+  const closed = exceptionRow({ subjectId: "d", state: "CLOSED", open: false });
+  const closedWarning = exceptionRow({ ...warning, state: "CLOSED", open: false });
+  const lede = (rows: ExceptionRow[], params: ExceptionsParams = {}, depotName?: string) =>
+    exceptionsLede(rows, "SUBMITTED_AT", params, depotName);
+
+  it.each([
+    ["critical and warning", {}, [critical, warning], "critical first, then longest open"],
+    ["one rule, all critical", { rule: "FR-EXC-020" }, [critical, critical], "longest open first"],
+    ["one rule, all warnings", { rule: "FR-EXC-035" }, [warning, warning], "longest open first"],
+    ["mine, a warning and an info", { assignee: "me" }, [warning, info], "longest open first"],
+    ["all, open and closed", { state: "all" }, [critical, closed], "open first, then closed"],
+    [
+      "all, every one open",
+      { state: "all" },
+      [critical, warning],
+      "critical first, then longest open",
+    ],
+    ["all, every one closed", { state: "all" }, [closed, closedWarning], "last closed first"],
+  ] satisfies [string, ExceptionsParams, ExceptionRow[], string][])(
+    "says the order that the rows show: %s",
+    (_, params, rows, order) => {
+      expect(lede(rows, params)).toBe(`2 exceptions, ${order}, as\u00a0inspected`);
+    },
+  );
+
+  it("counts closed ones as closed", () => {
+    expect(lede([closed, closedWarning], { state: "closed" })).toBe(
+      "2 closed exceptions, last closed first, as\u00a0inspected",
     );
-    expect(exceptionsLede(1, "SUBMITTED_AT", undefined, undefined)).toBe(
-      "1 exception, as inspected",
-    );
+  });
+
+  it("says no order where there is none or one", () => {
+    expect(lede([])).toBe("0 exceptions, as\u00a0inspected");
+    expect(lede([critical])).toBe("1 exception, as\u00a0inspected");
+    expect(lede([closed], { state: "closed" })).toBe("1 closed exception, as\u00a0inspected");
+    expect(lede([closed], { state: "all" })).toBe("1 exception, as\u00a0inspected");
   });
 
   it("names the depot of a depot view", () => {
-    expect(exceptionsLede(4, "SUBMITTED_AT", "d1", "Johannesburg")).toBe(
-      "4 exceptions, as inspected, at Johannesburg",
+    expect(lede([critical, warning], { depot: "d1" }, "Johannesburg")).toBe(
+      "2 exceptions, critical first, then longest open, as\u00a0inspected, at Johannesburg",
     );
-    expect(exceptionsLede(4, "SUBMITTED_AT", "d1", undefined)).toBe(
-      "4 exceptions, as inspected, at one depot",
-    );
-  });
-
-  it("says closed or open and closed for those lists", () => {
-    expect(exceptionsLede(4, "SUBMITTED_AT", undefined, undefined, "open")).toBe(
-      "4 exceptions, as inspected",
-    );
-    expect(exceptionsLede(2, "SUBMITTED_AT", undefined, undefined, "closed")).toBe(
-      "2 closed exceptions, as inspected",
-    );
-    expect(exceptionsLede(1, "SUBMITTED_AT", undefined, undefined, "closed")).toBe(
-      "1 closed exception, as inspected",
-    );
-    expect(exceptionsLede(5, "SUBMITTED_AT", "d1", "Johannesburg", "all")).toBe(
-      "5 exceptions, open and closed, as inspected, at Johannesburg",
-    );
+    expect(lede([critical], { depot: "d1" })).toBe("1 exception, as\u00a0inspected, at one depot");
   });
 });
 
@@ -119,7 +135,7 @@ describe("the filter options", () => {
 });
 
 describe("exceptionRows", () => {
-  it("writes the measure against its threshold, in mm or in %", () => {
+  it("writes the measure against its threshold, in mm or in %, and breaks the line only between the two", () => {
     const [mm, pct, none] = exceptionRows(
       [
         exceptionRow({ subjectId: "a" }),
@@ -134,8 +150,8 @@ describe("exceptionRows", () => {
       ],
       instant,
     );
-    expect(mm.measure).toBe("1.0 mm of 4.0 mm");
-    expect(pct.measure).toBe("27% of 80%");
+    expect(mm.measure).toBe("1.0\u00a0mm of\u00a04.0\u00a0mm");
+    expect(pct.measure).toBe("27% of\u00a080%");
     expect(none.measure).toBe("not measured");
   });
 
@@ -165,7 +181,7 @@ describe("exceptionRows", () => {
       vehicleId: "v1",
       fleetNumber: "HORSE",
       position: "8 and 7",
-      measure: "1.0 mm of 4.0 mm",
+      measure: "1.0\u00a0mm of\u00a04.0\u00a0mm",
       seen: "I(2026-07-23T05:46:30Z), 90 days ago",
       status: "Acknowledged",
       assignee: "T. Mokoena",

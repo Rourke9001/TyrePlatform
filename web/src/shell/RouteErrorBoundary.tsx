@@ -3,6 +3,7 @@ import { Component, createRef, type ReactNode } from "react";
 import { useLocation, useMatch } from "react-router";
 
 import { bounded } from "../api/deadline";
+import { readAnew } from "../api/readAnew";
 import { useActor } from "../auth/actorContext";
 import { refetchLoadedCaptureContexts } from "../capture/captureContext";
 import { ErrorDiscard } from "../capture/ErrorDiscard";
@@ -10,11 +11,12 @@ import { useStorageFaults, type StorageFaults } from "../capture/storageFaults";
 import { refreshDriverHome } from "../driver/driver.data";
 import { Button } from "../ui/Button";
 import { focusRegion } from "../ui/focusRegion";
+import { notShown } from "./notShown";
 import "./shell.css";
 
 interface BoundaryProps {
   resetKey: string;
-  route: "capture" | "home" | "lazy";
+  route: "capture" | "home" | "office";
   storage: StorageFaults;
   refresh: () => Promise<void>;
   reload: () => void;
@@ -80,44 +82,46 @@ class Boundary extends Component<BoundaryProps, BoundaryState> {
   private readonly discarded = (): void => this.recover(0);
 
   private readonly retry = (): void => {
-    if (this.props.route === "lazy") {
-      this.props.reload();
-      return;
-    }
-    if (this.state.retries === 0) {
+    const { route, refresh, reload } = this.props;
+    const inOffice = route === "office";
+    if (!inOffice && this.state.retries === 0) {
       this.recover(1);
       return;
     }
     this.attempt += 1;
     const attempt = this.attempt;
     const at = this.state.resetKey;
+    const ifStillHere = (then: () => void) => () => {
+      if (attempt === this.attempt && this.state.resetKey === at) then();
+    };
     this.setState({ busy: true });
-    void bounded(this.props.refresh(), "refresh")
+    if (inOffice) {
+      void bounded(readAnew(window.location.href), "the app").then(
+        ifStillHere(reload),
+        ifStillHere(() => this.recover(0)),
+      );
+      return;
+    }
+    void bounded(refresh(), "refresh")
       .catch(() => undefined)
-      .then(() => {
-        if (attempt === this.attempt && this.state.resetKey === at) {
-          this.recover(this.state.retries + 1);
-        }
-      });
+      .then(ifStillHere(() => this.recover(this.state.retries + 1)));
   };
 
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     const { route, storage } = this.props;
-    const escalated = route !== "lazy" && this.state.retries > 0;
+    const escalated = route !== "office" && this.state.retries > 0;
     const readings = route === "capture" ? readingsLine(storage) : null;
     return (
       <div ref={this.frame} className="route-error">
         <div className="route-error__words" role="alert">
-          <p className="route-error__lead">
-            {escalated ? "This page still cannot be shown." : "This page could not be shown."}
-          </p>
+          <p className="route-error__lead">{notShown(escalated)}</p>
           {escalated && <p>Try again fetches a fresh copy first. Find signal if you can.</p>}
           {readings !== null && <p>{readings}</p>}
         </div>
         <Button
           variant={escalated ? "primary" : "secondary"}
-          size={route !== "lazy" ? "glove" : "md"}
+          size={route !== "office" ? "glove" : "md"}
           block={escalated}
           loading={this.state.busy}
           onClick={this.retry}
@@ -140,7 +144,7 @@ export function RouteErrorBoundary({
   const { key } = useLocation();
   const onCapture = useMatch("/capture/:vehicleId") !== null;
   const onDriverHome = useMatch("/my") !== null;
-  const route = onCapture ? "capture" : onDriverHome ? "home" : "lazy";
+  const route = onCapture ? "capture" : onDriverHome ? "home" : "office";
   const storage = useStorageFaults();
   const client = useQueryClient();
   const timeZone = useActor()?.timezone ?? "UTC";

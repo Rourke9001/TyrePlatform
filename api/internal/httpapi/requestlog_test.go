@@ -240,7 +240,7 @@ func TestARequestTheDatabaseStallsOnIsAnAlertingFailure(t *testing.T) {
 	phone, cancel := context.WithCancel(ctx)
 	defer time.AfterFunc(5*time.Second, cancel).Stop()
 	r := httptest.NewRequest(http.MethodPatch, "/api/vehicles/"+unit.String(),
-		strings.NewReader(`{"description":"stalled"}`)).WithContext(phone)
+		strings.NewReader(`{"description":"stalled","seen":{"description":""}}`)).WithContext(phone)
 	r.Header.Set("Content-Type", "application/json")
 	for k, v := range identity(tenantID, userID) {
 		r.Header.Set(k, v)
@@ -278,7 +278,7 @@ func TestAClientThatLeavesDuringAStallIsStillAClientThatLeft(t *testing.T) {
 	phone, cancel := context.WithCancel(ctx)
 	defer time.AfterFunc(300*time.Millisecond, cancel).Stop()
 	r := httptest.NewRequest(http.MethodPatch, "/api/vehicles/"+unit.String(),
-		strings.NewReader(`{"description":"abandoned"}`)).WithContext(phone)
+		strings.NewReader(`{"description":"abandoned","seen":{"description":""}}`)).WithContext(phone)
 	r.Header.Set("Content-Type", "application/json")
 	for k, v := range identity(tenantID, userID) {
 		r.Header.Set(k, v)
@@ -317,7 +317,7 @@ func TestAWriteCommittedAsTheBoundFiresIsAnsweredAsCommitted(t *testing.T) {
 	phone, cancel := context.WithCancel(ctx)
 	defer time.AfterFunc(5*time.Second, cancel).Stop()
 	r := httptest.NewRequest(http.MethodPatch, "/api/vehicles/"+unit.String(),
-		strings.NewReader(`{"description":"committed late"}`)).WithContext(phone)
+		strings.NewReader(`{"description":"committed late","seen":{"description":""}}`)).WithContext(phone)
 	r.Header.Set("Content-Type", "application/json")
 	for k, v := range identity(tenantID, userID) {
 		r.Header.Set(k, v)
@@ -372,7 +372,7 @@ func TestABodyThatArrivesSlowlyIsNotAServerFailure(t *testing.T) {
 		want                     int
 	}{
 		{"a vehicle edit", http.MethodPatch, "/api/vehicles/" + f.VehicleA.String(),
-			`{"description":"sent slowly"}`, admin1, http.StatusOK},
+			`{"description":"sent slowly","seen":{"description":""}}`, admin1, http.StatusOK},
 		{"a submit", http.MethodPost, "/api/inspections",
 			submitBodyOnUnitA(t, ctx, admin, f, false), controller, http.StatusCreated},
 	} {

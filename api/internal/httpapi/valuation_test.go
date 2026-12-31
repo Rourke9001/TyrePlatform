@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -106,6 +107,40 @@ func TestValueAtRiskCarriesTreadAge(t *testing.T) {
 		require.NotNil(t, ty.TreadAgeDays, ty.DisplayCode)
 		require.Equal(t, want, *ty.TreadAgeDays, ty.DisplayCode)
 	}
+}
+
+func TestValueAtRiskPutsTheTyreFurthestBelowTheLimitFirst(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	f := plantDepotFixture(t, ctx, admin, "at-risk-order")
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+	controller := plantUser(t, ctx, admin, f.Tenant, auth.RoleController)
+	driver := plantUser(t, ctx, admin, f.Tenant, auth.RoleDriver)
+
+	order := func(t *testing.T) (units []uuid.UUID) {
+		t.Helper()
+		rec := get(t, h, "/api/valuation/at-risk", f.Tenant.String(), controller.String())
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		var body struct {
+			Tyres []struct {
+				VehicleID uuid.UUID `json:"vehicleId"`
+			} `json:"tyres"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+		for _, ty := range body.Tyres {
+			units = append(units, ty.VehicleID)
+		}
+		return units
+	}
+
+	require.Equal(t, []uuid.UUID{f.VehicleA, f.VehicleB}, order(t), "both 1 mm below: by fleet number")
+
+	var position uuid.UUID
+	require.NoError(t, admin.QueryRow(ctx,
+		`SELECT position_id FROM app.fitment WHERE vehicle_id = $1`, f.VehicleB).Scan(&position))
+	plantSheetAt(t, ctx, admin, f.Tenant, f.VehicleB, driver, time.Now().AddDate(0, 0, -20), 51000,
+		plantedReading{position: position, tyre: f.TyreB, treads: [3]string{"2.0", "3.0", "4.0"}})
+	require.Equal(t, []uuid.UUID{f.VehicleB, f.VehicleA}, order(t), "2 mm below, then 1 mm")
 }
 
 func TestValueAtRiskSumsAcrossTheActorsDepots(t *testing.T) {

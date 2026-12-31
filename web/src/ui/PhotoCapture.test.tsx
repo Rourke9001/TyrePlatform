@@ -12,6 +12,7 @@ const photos: Photo[] = [
   { id: "p3", src: "data:image/png;base64,AA==", state: "sending" },
   { id: "p4", src: "data:image/png;base64,AA==", state: "sent" },
   { id: "p5", src: "data:image/png;base64,AA==", state: "failed" },
+  { id: "p6", src: "data:image/png;base64,AA==", state: "oldTyre" },
 ];
 
 const file = (name: string) => new File(["x"], name, { type: "image/jpeg" });
@@ -79,7 +80,7 @@ describe("PhotoCapture", () => {
 
   it("shows each photo's queue state in words and names it for its subject", () => {
     render(<PhotoCapture photos={photos} onAdd={vi.fn()} subject="LINK-A position 3" />);
-    for (const word of ["On phone", "Needs Wi-Fi", "Sending", "Sent", "Not sent yet"]) {
+    for (const word of ["On phone", "Needs Wi-Fi", "Sending", "Sent", "Not sent yet", "Old tyre"]) {
       expect(screen.getByText(word)).toBeInTheDocument();
     }
     expect(screen.getByRole("img", { name: "Photo 1 of LINK-A position 3" })).toBeInTheDocument();
@@ -110,7 +111,7 @@ describe("PhotoCapture", () => {
     rerender(<PhotoCapture photos={[]} onAdd={vi.fn()} subject="LINK-A position 3" />);
     expect(screen.getByRole("button", { name: "Add photo" })).toBeInTheDocument();
 
-    rerender(<PhotoCapture photos={photos} onAdd={vi.fn()} subject="LINK-A position 3" max={5} />);
+    rerender(<PhotoCapture photos={photos} onAdd={vi.fn()} subject="LINK-A position 3" max={6} />);
     expect(screen.queryByRole("button", { name: "Another" })).toBeNull();
   });
 

@@ -17,7 +17,7 @@ interface ButtonLook {
 
 type LookKey = keyof ButtonLook;
 
-type ButtonAsButton = ButtonLook &
+export type ButtonAsButton = ButtonLook &
   Omit<ButtonHTMLAttributes<HTMLButtonElement>, LookKey> & {
     to?: undefined;
     loading?: boolean;
@@ -49,12 +49,15 @@ function Content({
   return (
     <>
       {loading ? (
-        <span className="tr-btn__spinner" aria-hidden="true" />
+        <span
+          className={cx("tr-btn__spinner", !icon && "tr-btn__spinner--added")}
+          aria-hidden="true"
+        />
       ) : icon ? (
         <Icon icon={icon} size={iconSize} />
       ) : null}
       <span>{children}</span>
-      {iconEnd && !loading ? <Icon icon={iconEnd} size={iconSize} /> : null}
+      {iconEnd ? <Icon icon={iconEnd} size={iconSize} /> : null}
     </>
   );
 }

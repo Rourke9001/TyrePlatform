@@ -41,11 +41,18 @@ Attack each of these:
    after an error, a reading with `orientation_known = false`.
 7. **Capture**, if touched. Count the taps and seconds added for each tyre, and what the
    first download gains.
-8. **Size.** Is there a simpler plan that meets the spec?
+8. **Size.** Is there a simpler plan that meets the spec? More than eight tasks is `REPLAN`: say
+   where you would cut the ticket.
+9. **The trial.** Does the spec's Trial list have every hard case that `docs/how-work-runs.md`
+   names, and each one you can think of for this design? Open the picture or output of each. A
+   missing list, a case that nobody ran, or one left out with no reason that holds is `REPLAN`.
+10. **Shared parts.** Name each one that the plan adds or redesigns, and every page or caller that
+    will use it. If it does not come first, on the page that asks most of it, with a stop for its
+    review before another page uses it, that is `REPLAN`.
 
 ## Report
 
-One line for each of the eight, `PASS` or its findings. Say what you could not check. Invent
+One line for each of the ten, `PASS` or its findings. Say what you could not check. Invent
 nothing to look thorough.
 
 Judge a finding by its effect:

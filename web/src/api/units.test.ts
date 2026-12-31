@@ -238,12 +238,19 @@ describe("the unit and fitment API module", () => {
         }),
       );
 
-      const result = await patchUnit("u1", { fleetNumber: "H1-renamed" });
+      const result = await patchUnit("u1", {
+        fleetNumber: { seen: "H1", to: "H1-renamed" },
+        tags: { seen: ["night"], to: [] },
+      });
 
       const [url, init] = vi.mocked(fetch).mock.calls[0];
       expect(url).toBe("/api/vehicles/u1");
       expect(init?.method).toBe("PATCH");
-      expect(sentBody(0)).toEqual({ fleetNumber: "H1-renamed" });
+      expect(sentBody(0)).toEqual({
+        fleetNumber: "H1-renamed",
+        tags: [],
+        seen: { fleetNumber: "H1", tags: ["night"] },
+      });
       expect(result.fleetNumber).toBe("H1-renamed");
     });
   });

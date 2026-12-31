@@ -3,15 +3,15 @@ import { Badge } from "../Badge";
 import { Banner } from "../Banner";
 import { Button } from "../Button";
 import { EmptyState } from "../EmptyState";
+import { TruckIcon } from "../icons/Truck";
 import { TyreIcon } from "../icons/Tyre";
 import { SeverityBadge } from "../SeverityBadge";
-import { Skeleton } from "../Skeleton";
 import { StatusBadge } from "../StatusBadge";
 import type { GallerySection } from "./types";
 
 export const section: GallerySection = {
   id: "status",
-  title: "Status: badges, banners, empty and loading",
+  title: "Status: badges, banners and empty lists",
   render: () => (
     <div className="tr-stack">
       <div className="tr-cluster">
@@ -62,14 +62,22 @@ export const section: GallerySection = {
       >
         It opens from your Home screen like any other app.
       </Banner>
-      <EmptyState
-        title="No exceptions"
-        headingLevel={4}
-        action={<Button variant="ghost">Refresh</Button>}
-      >
-        Nothing in the fleet is outside its configured policy.
+      <EmptyState kind="nothing to do" title="No open exceptions" headingLevel={4}>
+        Nothing in the fleet is outside its own policy.
       </EmptyState>
-      <Skeleton />
+      <EmptyState
+        kind="nothing yet"
+        icon={TruckIcon}
+        title="No units yet"
+        headingLevel={4}
+        action={<Button>Add a unit</Button>}
+      />
+      <EmptyState
+        kind="nothing matches"
+        hiding={["Critical", "Assigned to me"]}
+        onClear={() => undefined}
+        headingLevel={4}
+      />
     </div>
   ),
 };

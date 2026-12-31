@@ -9,11 +9,6 @@
   max-width: 100%;
 }
 
-.unit-list__failure {
-  margin: 0;
-  font: inherit;
-}
-
 .vehicles-count,
 .vehicles-fitted {
   margin: 0;
@@ -35,23 +30,4 @@
 
 .vehicle-rows > li:only-child > .tr-row {
   border-radius: var(--radius-lg);
-}
-
-.unit-row-skeleton {
-  display: flex;
-  align-items: center;
-  min-height: var(--target-glove);
-  padding: var(--space-3) var(--space-4);
-}
-
-.unit-row-skeleton + .unit-row-skeleton {
-  border-top: 1px solid var(--line);
-}
-
-.unit-row-skeleton span {
-  display: block;
-  width: 40%;
-  height: 1em;
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
 }

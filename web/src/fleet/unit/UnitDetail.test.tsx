@@ -9,10 +9,12 @@ import { rigsKey, unitKey } from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
 import type { Rig } from "../../api/combinations";
-import type { Unit } from "../../api/units";
+import type { LastReading, Unit } from "../../api/units";
 import type { ExceptionRow } from "../../api/dashboard";
 import type { InspectionDetail, UnitInspectionPage } from "../../api/inspections";
+import { PageReads } from "../../office/PageReads";
 import { forceNarrow } from "../../test/media";
+import { TEST_TENANT, withTitle } from "../../test/routeTitle";
 import { expectNoLegalClaim } from "../../test/spoken";
 import {
   dashboardBody,
@@ -20,6 +22,7 @@ import {
   fitmentRow,
   inspectionDetail,
   inspectionReading,
+  lastReading,
   openFitment,
   requestedUrl,
   respond,
@@ -145,9 +148,9 @@ function renderScreen(
     ...render(
       <ActorContext.Provider value={signedInAs({ capabilities })}>
         <QueryClientProvider client={client}>
-          <MemoryRouter>
-            <UnitDetail unitId="u9" />
-          </MemoryRouter>
+          <PageReads>
+            <MemoryRouter>{withTitle("Unit", <UnitDetail unitId="u9" />)}</MemoryRouter>
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>,
     ),
@@ -252,33 +255,10 @@ describe("the unit screen", () => {
     expect(screen.getByRole("button", { name: "Set status" })).toBeTruthy();
   });
 
-  it("does not carry a status picked for one unit to the next", async () => {
-    const client = testQueryClient();
-    client.setQueryData(unitKey("u8"), unit({ id: "u8", fleetNumber: "HORSE-8" }));
-    const screenFor = (unitId: string) => (
-      <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet", "ManageAssets"] })}>
-        <QueryClientProvider client={client}>
-          <MemoryRouter>
-            <UnitDetail unitId={unitId} />
-          </MemoryRouter>
-        </QueryClientProvider>
-      </ActorContext.Provider>
-    );
-    const { rerender } = render(screenFor("u9"));
-    const status = () => screen.getByRole("combobox", { name: "Status" });
-    await screen.findByRole("heading", { name: "HORSE-1" });
-    await userEvent.selectOptions(status(), "PARKED");
-
-    rerender(screenFor("u8"));
-
-    expect(await screen.findByRole("heading", { name: "HORSE-8" })).toBeInTheDocument();
-    expect(status()).toHaveValue("ACTIVE");
-  });
-
   it("says the unit did not load rather than rendering an empty screen", async () => {
     vi.mocked(fetch).mockResolvedValue(respond(500, {}));
     renderScreen();
-    expect((await screen.findByRole("alert")).textContent).toContain("Unit didn't load");
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load this truck.");
   });
 
   it("shows a reader Open inspections but not the schedule form", async () => {
@@ -342,6 +322,218 @@ describe("the unit screen", () => {
     expect(screen.getByRole("button", { name: "Position POS1: empty" })).toBeTruthy();
   });
 
+  it("keeps a critical tyre red when the latest inspection skips it, and says both of the tenant's days", async () => {
+    const row = exceptionRow({
+      subjectId: "t1",
+      vehicleId: "u9",
+      positionCode: "POS2",
+      inspectionId: "i0",
+      observedAt: "2026-12-17T23:00:00Z",
+      measureMm: 2,
+    });
+    const latest = unitInspection({ inspectionId: "i1", submittedAt: "2026-12-21T22:30:00Z" });
+    const fitment = openFitment({
+      displayCode: "TY100",
+      lastTreadMm: "2.0",
+      lastReading: lastReading({
+        inspectionId: "i0",
+        submittedAt: "2026-12-17T23:00:00Z",
+        treadsMm: [3, 2.5, 2],
+      }),
+    });
+    stubFetch(
+      [],
+      {
+        ...readAtPos2([row]),
+        detail: () => Promise.resolve(respond(200, inspectionDetail({ inspection: latest }))),
+      },
+      { ...UNIT, positions: [{ ...UNIT.positions[1], fitment }] },
+    );
+    const user = userEvent.setup();
+    renderScreen(["ViewFleet"]);
+
+    const note =
+      "Not read on 22\u00a0Dec\u00a02026. Last read on 18\u00a0Dec\u00a02026, 2.0\u00a0mm.";
+    const tile = await screen.findByRole("button", {
+      name: `Position POS2: TY100, Critical. ${note}`,
+    });
+    expect(within(tile).getByText("Critical Not read")).toBeInTheDocument();
+    await user.click(tile);
+    expect((await screen.findByText(/^Not read on 22 Dec 2026\./)).textContent).toBe(note);
+    expect(
+      screen.getByText("Tread below removal threshold: Critical, 2.0 mm on 18 Dec 2026"),
+    ).toBeInTheDocument();
+  });
+
+  describe("a problem says its own figure, what it is a figure of, and when it was read", () => {
+    const NOON = "2026-12-27T10:00:00Z";
+    const LATEST = unitInspection({ inspectionId: "i1", submittedAt: "2026-12-28T10:00:00Z" });
+    const LAST = lastReading({ inspectionId: "i0", submittedAt: NOON, treadsMm: [13, 12, 13] });
+    const SOFT = {
+      ruleCode: "FR-EXC-022",
+      ruleName: "Pressure dangerously under",
+      severity: "CRITICAL",
+      measureMm: null,
+      measurePct: 40,
+    };
+    const open = (row: Partial<ExceptionRow>) =>
+      exceptionRow({
+        subjectId: "t1",
+        vehicleId: "u9",
+        positionCode: "POS2",
+        inspectionId: "i0",
+        observedAt: NOON,
+        ...row,
+      });
+
+    async function panel(
+      rows: ExceptionRow[],
+      last: LastReading,
+      readings: InspectionDetail["readings"] = [],
+    ) {
+      const fitment = openFitment({ displayCode: "TY100", lastTreadMm: "12.0", lastReading: last });
+      const detail = inspectionDetail({ inspection: LATEST, readings });
+      stubFetch(
+        [],
+        { ...readAtPos2(rows), detail: () => Promise.resolve(respond(200, detail)) },
+        { ...UNIT, positions: [{ ...UNIT.positions[1], fitment }] },
+      );
+      const user = userEvent.setup();
+      renderScreen(["ViewFleet"]);
+      await user.click(
+        await screen.findByRole("button", { name: /^Position POS2: TY100, (Critical|Warning)/ }),
+      );
+      await screen.findByRole("heading", { name: "Latest inspection" });
+      const lines = (name: string) => {
+        const list = screen.queryByRole("list", { name });
+        return (
+          list &&
+          within(list)
+            .getAllByRole("listitem")
+            .map((li) => li.textContent)
+        );
+      };
+      return {
+        note: screen.queryByText(/^Not read on /)?.textContent,
+        open: lines("Open exceptions"),
+        last: lines("From the last reading"),
+      };
+    }
+
+    it("a pair's difference is not a tread, beside the tyre that was read again", async () => {
+      const pair = open({
+        ruleCode: "FR-EXC-036",
+        ruleName: "Dual-mate mismatch",
+        severity: "WARNING",
+        measureMm: 10,
+        positionCode2: "POS3",
+        tyreId2: "t3",
+      });
+      const again = inspectionReading({ positionId: "p2", positionCode: "POS2", tyreId: "t1" });
+      const last = { ...LAST, inspectionId: "i1", submittedAt: LATEST.submittedAt };
+      expect((await panel([pair], last, [again])).open).toEqual([
+        "Dual-mate mismatch: Warning, 10.0\u00a0mm apart on 27\u00a0Dec\u00a02026",
+      ]);
+    });
+
+    it("a soft tyre says its pressure, when only the tread of its last reading is shown", async () => {
+      expect(await panel([open(SOFT)], LAST)).toEqual({
+        note: "Not read on 28\u00a0Dec\u00a02026. Last read on 27\u00a0Dec\u00a02026, 12.0\u00a0mm.",
+        open: ["Pressure dangerously under: Critical, 40% of target on 27\u00a0Dec\u00a02026"],
+        last: null,
+      });
+    });
+
+    it("a soft tyre with nothing open says its pressure too", async () => {
+      const findings = [{ ...SOFT, closedByHand: false }];
+      const last = { ...LAST, severity: "CRITICAL", findings };
+      expect((await panel([], last)).last).toEqual([
+        "Pressure dangerously under: Critical, 40% of target on 27\u00a0Dec\u00a02026, no exception open",
+      ]);
+    });
+
+    it("two readings on one day say their times, in every line", async () => {
+      const last = { ...LAST, inspectionId: "i2", submittedAt: "2026-12-27T16:00:00Z" };
+      expect(await panel([open({ measureMm: 2 })], last)).toEqual({
+        note: "Not read on 28\u00a0Dec\u00a02026\u00a012:00. Last read on 27\u00a0Dec\u00a02026\u00a018:00, 12.0\u00a0mm.",
+        open: [
+          "Tread below removal threshold: Critical, 2.0\u00a0mm on 27\u00a0Dec\u00a02026\u00a012:00",
+        ],
+        last: null,
+      });
+    });
+  });
+
+  it("keeps a skipped tyre red when its last reading was critical and nothing is open", async () => {
+    const fitment = openFitment({
+      displayCode: "TY100",
+      lastReading: lastReading({ severity: "CRITICAL" }),
+    });
+    stubFetch(
+      [],
+      {
+        ...readAtPos2([]),
+        detail: () => Promise.resolve(respond(200, inspectionDetail())),
+      },
+      { ...UNIT, positions: [{ ...UNIT.positions[1], fitment }] },
+    );
+    renderScreen(["ViewFleet"]);
+
+    const tile = await screen.findByRole("button", { name: /^Position POS2: TY100, Critical\./ });
+    expect(within(tile).getByText("Critical Not read")).toBeInTheDocument();
+  });
+
+  it("drops a problem that the server closed once its tyre was rotated away and back", async () => {
+    const wheel = (code: string, id: string, tyreId: string, displayCode: string) =>
+      unitPosition({ id, code, fitment: openFitment({ tyreId, displayCode }) });
+    const home = [wheel("POS1", "p1", "t1", "TY100"), wheel("POS2", "p2", "t2", "TY200")];
+    const away = [wheel("POS1", "p1", "t2", "TY200"), wheel("POS2", "p2", "t1", "TY100")];
+    let positions = home;
+    let open = [exceptionRow({ subjectId: "t1", vehicleId: "u9", positionCode: "POS1" })];
+    stubFetch(
+      [],
+      {
+        ...readAtPos2([]),
+        detail: () => Promise.resolve(respond(200, inspectionDetail())),
+        exceptions: () => Promise.resolve(respond(200, exceptionsBody(open))),
+      },
+      UNIT,
+    );
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((input, init) => {
+      const url = requestedUrl(input);
+      if (url === "/api/vehicles/u9/rotations") {
+        positions = positions === home ? away : home;
+        open = [];
+        return Promise.resolve(respond(200, { moves: [] }));
+      }
+      if (url === "/api/vehicles/u9")
+        return Promise.resolve(respond(200, { ...UNIT, hasOdometer: false, positions }));
+      return answer(input, init);
+    });
+    const user = userEvent.setup();
+    const swap = async () => {
+      await user.click(screen.getByRole("checkbox", { name: "Rotate POS1" }));
+      await user.click(screen.getByRole("checkbox", { name: "Rotate POS2" }));
+      await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS1" }), "p2");
+      await user.selectOptions(screen.getByRole("combobox", { name: "Target for POS2" }), "p1");
+      await user.type(screen.getByRole("textbox", { name: "Tread for POS1" }), "11.0");
+      await user.type(screen.getByRole("textbox", { name: "Tread for POS2" }), "12.5");
+      await user.click(screen.getByRole("button", { name: "Rotate" }));
+    };
+    renderScreen();
+
+    expect(
+      await screen.findByRole("button", { name: /^Position POS1: TY100, Critical/ }),
+    ).toBeInTheDocument();
+    await swap();
+    await screen.findByRole("button", { name: /^Position POS2: TY100, Not read/ });
+    await swap();
+    expect(
+      await screen.findByRole("button", { name: /^Position POS1: TY100, Not read/ }),
+    ).toBeInTheDocument();
+  });
+
   it("lists a rule that names no position beside the plan, in words", async () => {
     stubFetch(
       [],
@@ -371,7 +563,7 @@ describe("the unit screen", () => {
     expect(await screen.findByRole("button", { name: "Position POS2: TY100" })).toBeTruthy();
   });
 
-  it("says the condition could not be loaded, and retries", async () => {
+  it("says that the colours could not be loaded, and tries again", async () => {
     let failing = true;
     stubFetch([], {
       exceptions: () =>
@@ -380,9 +572,9 @@ describe("the unit screen", () => {
     const user = userEvent.setup();
     renderScreen(["ViewFleet"]);
 
-    expect(await screen.findByText("Condition could not be loaded.")).toBeTruthy();
+    expect(await screen.findByText("We could not check its colours.")).toBeInTheDocument();
     failing = false;
-    await user.click(screen.getByRole("button", { name: "Retry the condition" }));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(
       await screen.findByRole("button", {
         name: "Position POS2: TY100, Not read",
@@ -414,7 +606,7 @@ describe("the unit screen", () => {
     });
   });
 
-  it("keeps the condition on the plan when it cannot be read again, and says it may be old", async () => {
+  it("takes the colours off the plan when they cannot be read again, and says so", async () => {
     let failing = false;
     const row = exceptionRow({
       subjectId: "t1",
@@ -439,16 +631,84 @@ describe("the unit screen", () => {
       focusManager.setFocused(true);
     });
 
-    expect(
-      await screen.findByText("Could not refresh the condition. It may be out of date."),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Position POS2: TY100, Critical" }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry the condition" })).toBeInTheDocument();
-    expect(screen.queryByText("Condition could not be loaded.")).toBeNull();
+    expect(await screen.findByText("We could not check its colours.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Position POS2: TY100" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Critical/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
     act(() => {
       focusManager.setFocused(undefined);
+    });
+  });
+
+  describe("when the unit cannot be read again", () => {
+    const NOT_CHECKED = "We could not check this truck.";
+    const theNotice = () =>
+      screen.getAllByRole("alert").find((line) => line.textContent.startsWith(NOT_CHECKED));
+
+    async function typeThenRefresh(answer: Response) {
+      const user = userEvent.setup();
+      const unitReads = vi.fn<() => Response | Promise<Response>>(() => respond(200, UNIT));
+      const server = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation((input, init) =>
+        requestedUrl(input) === "/api/vehicles/u9"
+          ? Promise.resolve(unitReads())
+          : server(input, init),
+      );
+      const { client } = renderScreen();
+      const box = await screen.findByRole("textbox", { name: "Description" });
+      await user.type(box, "Bull bar");
+      unitReads.mockReturnValue(answer);
+      await act(() => client.refetchQueries({ queryKey: unitKey("u9") }));
+      return { user, box, unitReads };
+    }
+
+    it("keeps the page and what was typed, says so, and reads it again on Check again", async () => {
+      const { user, box, unitReads } = await typeThenRefresh(respond(500, {}));
+
+      await screen.findByText(NOT_CHECKED);
+      expect(theNotice()).toHaveTextContent(
+        /^We could not check this truck\.The server could not be reached\. What you see was read at \d\d:\d\d\./,
+      );
+      expect(screen.getByRole("heading", { name: "HORSE-1" })).toBeInTheDocument();
+      await waitFor(() => expect(document.title).toBe(`Unit HORSE-1, ${TEST_TENANT}`));
+      expect(box).toBeInTheDocument();
+      expect(box).toHaveValue("Bull bar");
+
+      unitReads.mockReturnValue(respond(200, UNIT));
+      await user.click(screen.getByRole("button", { name: "Check again" }));
+      await waitFor(() => expect(screen.queryByText(NOT_CHECKED)).toBeNull());
+      expect(screen.getByRole("heading", { name: "HORSE-1" })).toHaveFocus();
+      expect(box).toHaveValue("Bull bar");
+    });
+
+    it("leaves the cursor where somebody types while the unit is read again", async () => {
+      const { user, box, unitReads } = await typeThenRefresh(respond(500, {}));
+      let land!: (answer: Response) => void;
+      unitReads.mockReturnValue(new Promise<Response>((resolve) => (land = resolve)));
+      await user.click(await screen.findByRole("button", { name: "Check again" }));
+      await user.type(box, " fitted");
+      land(respond(200, UNIT));
+
+      await waitFor(() => expect(screen.queryByText(NOT_CHECKED)).toBeNull());
+      expect(box).toHaveFocus();
+      expect(box).toHaveValue("Bull bar fitted");
+    });
+
+    it.each([
+      [403, "You are not allowed to see this truck. Ask a controller if you need it."],
+      [
+        404,
+        "We could not find this truck. It may have been removed, or it may be outside your depots.",
+      ],
+    ])("shows nothing of a unit that is refused with %d", async (status, words) => {
+      await typeThenRefresh(respond(status, { code: "not_found" }));
+
+      const [lead, rest] = words.split(/(?<=\.) (?=Ask|It may)/);
+      expect(await screen.findByRole("heading", { level: 1, name: lead })).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(rest);
+      expect(screen.getByRole("link", { name: "Back to Units" })).toHaveAttribute("href", "/fleet");
+      expect(screen.queryByRole("heading", { name: "HORSE-1" })).toBeNull();
+      await waitFor(() => expect(document.title).toBe(`Unit, ${TEST_TENANT}`));
     });
   });
 
@@ -542,7 +802,7 @@ describe("the unit screen", () => {
       stubFetch([], { page: () => new Promise<Response>(() => undefined) });
       renderScreen(["ViewFleet"]);
 
-      expect(await within(await region()).findByText("Loading…")).toBeTruthy();
+      expect(await within(await region()).findByText("Loading the past inspections…")).toBeTruthy();
     });
 
     it("says when the unit has no inspections", async () => {
@@ -551,7 +811,7 @@ describe("the unit screen", () => {
       expect(await within(await region()).findByText("No inspections yet.")).toBeTruthy();
     });
 
-    it("says the list failed and refetches on Retry", async () => {
+    it("says the list failed and asks again on Try again", async () => {
       let failing = true;
       stubFetch([], {
         page: () => Promise.resolve(failing ? respond(500, {}) : respond(200, LIST)),
@@ -561,11 +821,11 @@ describe("the unit screen", () => {
       renderScreen(["ViewFleet"]);
 
       const card = await region();
-      expect(await within(card).findByRole("alert")).toHaveTextContent(
-        "The inspections could not be loaded.",
+      expect(await within(card).findByRole("status")).toHaveTextContent(
+        "We could not load the past inspections.",
       );
       failing = false;
-      await user.click(within(card).getByRole("button", { name: "Retry" }));
+      await user.click(within(card).getByRole("button", { name: "Try again" }));
       expect(await within(card).findByText("412,300 km")).toBeTruthy();
     });
 
@@ -597,7 +857,9 @@ describe("the unit screen", () => {
       const card = await region();
       await user.click(await within(card).findByRole("button", { name: "Show older inspections" }));
 
-      expect(await within(card).findByText("Older inspections could not be loaded.")).toBeTruthy();
+      expect(
+        await within(card).findByText("We could not load the older inspections."),
+      ).toBeTruthy();
       expect(within(card).getAllByRole("row")).toHaveLength(3);
       expect(within(card).queryByText("The inspections could not be loaded.")).toBeNull();
     });

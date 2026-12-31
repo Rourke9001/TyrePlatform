@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -113,19 +112,7 @@ func dismissTyreDifference(s *store.Store) http.HandlerFunc {
 }
 
 func reachableTyreDifference(ctx context.Context, tx pgx.Tx, a auth.Actor, warningID uuid.UUID) error {
-	if a.Scope() == auth.ScopeTenant {
-		return nil
-	}
-	const notFound = "no such report in this fleet"
-	var unit uuid.UUID
-	err := tx.QueryRow(ctx,
+	return lockUnitBehind(ctx, tx, a,
 		`SELECT r.vehicle_id FROM app.inspection_warning w JOIN app.reading r ON r.id = w.reading_id
-		  WHERE w.id = $1`, warningID).Scan(&unit)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return refusalError{refusal{status: http.StatusNotFound, code: codeNotFound, message: notFound}}
-	}
-	if err != nil {
-		return fmt.Errorf("resolving tyre report %s: %w", warningID, err)
-	}
-	return lockUnitInScope(ctx, tx, a, unit, notFound)
+		  WHERE w.id = $1`, warningID, "no such report in this fleet")
 }

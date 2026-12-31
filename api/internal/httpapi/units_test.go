@@ -165,8 +165,18 @@ type unitPositionBody struct {
 		LastTreadSource  *string `json:"lastTreadSource"`
 		LastTreadAgeDays *int    `json:"lastTreadAgeDays"`
 		LastReading      *struct {
-			InspectionID     string    `json:"inspectionId"`
-			ReadingID        string    `json:"readingId"`
+			InspectionID string  `json:"inspectionId"`
+			ReadingID    string  `json:"readingId"`
+			SubmittedAt  string  `json:"submittedAt"`
+			Severity     *string `json:"severity"`
+			Findings     []struct {
+				RuleCode     string   `json:"ruleCode"`
+				RuleName     string   `json:"ruleName"`
+				Severity     string   `json:"severity"`
+				MeasureMm    *float64 `json:"measureMm"`
+				MeasurePct   *float64 `json:"measurePct"`
+				ClosedByHand bool     `json:"closedByHand"`
+			} `json:"findings"`
 			TreadsMm         []float64 `json:"treadsMm"`
 			TreadAnatomy     []string  `json:"treadAnatomy"`
 			OrientationKnown *bool     `json:"orientationKnown"`
@@ -371,6 +381,155 @@ func TestGetUnitLastTreadIsTheLatestReadingSinceTheFit(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Nil(t, byCode["SP1"].Fitment)
+}
+
+func TestGetUnitLastReadingCarriesWhatTheRulesSayAboutIt(t *testing.T) {
+	ctx := context.Background()
+	s, admin := testStore(t, ctx)
+	h := httpapi.New(s, httpapi.HeaderActorResolver{})
+
+	type truck struct {
+		unitFixture
+		tyre   uuid.UUID
+		reads  func(t *testing.T, daysAgo int, mm string)
+		skips  func(t *testing.T, daysAgo int)
+		refits func(t *testing.T, daysAgo int, position uuid.UUID)
+		as     func(t *testing.T, sql string, args ...any)
+	}
+	tests := []struct {
+		name string
+		when func(t *testing.T, k truck)
+		want string
+	}{
+		{"the latest inspection read it", func(t *testing.T, k truck) {
+			k.reads(t, 6, "12.0")
+		}, "none"},
+		{"a later inspection skipped it", func(t *testing.T, k truck) {
+			k.reads(t, 6, "12.0")
+			k.skips(t, 2)
+		}, "none"},
+		{"its problem was closed by hand, then a later inspection skipped it", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
+			k.as(t, `SELECT app.close_exception(id, 'Seen by the workshop') FROM app.exception WHERE tyre_id = $1`, k.tyre)
+			k.skips(t, 2)
+		}, "CRITICAL FR-EXC-020 by hand"},
+		{"it arrived after a later inspection", func(t *testing.T, k truck) {
+			k.skips(t, 2)
+			k.reads(t, 6, "3.0")
+		}, "CRITICAL FR-EXC-020"},
+		{"another inspection was voided and took its problem away", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
+			k.reads(t, 4, "3.0")
+			k.skips(t, 2)
+			k.as(t, `SELECT app.void_inspection(inspection_id, 'Wrong unit') FROM app.exception WHERE tyre_id = $1`, k.tyre)
+		}, "CRITICAL FR-EXC-020"},
+		{"its problem was cleared by a reading that was voided after a third inspection skipped it", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
+			k.reads(t, 4, "12.0")
+			k.skips(t, 2)
+			k.as(t, `SELECT app.void_inspection(resolving_inspection_id, 'Wrong unit') FROM app.exception WHERE tyre_id = $1`, k.tyre)
+		}, "CRITICAL FR-EXC-020"},
+		{"it was taken on a running wheel, and the tyre is the spare now", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
+			k.refits(t, 8, k.SparePos)
+		}, "CRITICAL FR-EXC-038"},
+		{"it came off and went back, recorded late, which closed its problem", func(t *testing.T, k truck) {
+			k.reads(t, 6, "3.0")
+			k.refits(t, 8, k.LeftPos)
+			k.skips(t, 2)
+		}, "CRITICAL FR-EXC-020"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k := truck{unitFixture: plantUnitFixture(t, ctx, admin, "unit-findings")}
+			plantRemovalReasons(t, ctx, admin, k.Tenant, "WORN")
+			for _, sql := range []string{
+				`INSERT INTO app.threshold_policy (tenant_id, retread_threshold_mm, warning_threshold_mm, max_retreads, effective_from)
+				 VALUES ($1, 4.0, 6.0, 2, '-infinity')`,
+				`INSERT INTO app.exception_rule (tenant_id, code, name, enabled, severity, cleared_by)
+				 VALUES ($1, 'FR-EXC-020', 'Tread below removal threshold', true, 'CRITICAL'::app.severity, 'TREAD_READING'),
+				        ($1, 'FR-EXC-038', 'Spare below removal threshold', true, 'CRITICAL'::app.severity, 'TREAD_READING')`,
+			} {
+				_, err := admin.Exec(ctx, sql, k.Tenant)
+				require.NoError(t, err)
+			}
+			controller := plantUser(t, ctx, admin, k.Tenant, auth.RoleController)
+			driver := plantUser(t, ctx, admin, k.Tenant, auth.RoleDriver)
+			k.tyre = plantTyre(t, ctx, admin, k.Tenant, "FOUND", nil)
+			other := plantTyre(t, ctx, admin, k.Tenant, "FOUND-OTHER", nil)
+			fitted := new(tenantDaysAgo(t, ctx, admin, k.Tenant, 10))
+			fitment := fitTyreAtViaActor(t, ctx, s, k.Tenant, controller, k.tyre, k.Horse, k.LeftPos, "14.0", "MARK_OUTBOARD", int64Ptr(40000), fitted, "Recorded late")
+			fitTyreAtViaActor(t, ctx, s, k.Tenant, controller, other, k.Horse, k.RightPos, "14.0", "MARK_OUTBOARD", int64Ptr(40000), fitted, "Recorded late")
+
+			sheet := func(t *testing.T, daysAgo int, r plantedReading) {
+				t.Helper()
+				plantSheetAt(t, ctx, admin, k.Tenant, k.Horse, driver,
+					tenantDaysAgo(t, ctx, admin, k.Tenant, daysAgo).Add(12*time.Hour), 40100, r)
+				evaluateFor(t, ctx, admin, k.Tenant)
+			}
+			k.reads = func(t *testing.T, daysAgo int, mm string) {
+				t.Helper()
+				sheet(t, daysAgo, plantedReading{k.LeftPos, k.tyre, [3]string{mm, mm, mm}})
+			}
+			k.skips = func(t *testing.T, daysAgo int) {
+				t.Helper()
+				sheet(t, daysAgo, plantedReading{k.RightPos, other, [3]string{"12.0", "12.0", "12.0"}})
+			}
+			k.as = func(t *testing.T, sql string, args ...any) {
+				t.Helper()
+				require.NoError(t, s.InActorTx(ctx, store.ActorKey{TenantID: k.Tenant, UserID: controller}, func(tx pgx.Tx, _ auth.Actor) error {
+					tag, err := tx.Exec(ctx, sql, args...)
+					require.EqualValues(t, 1, tag.RowsAffected())
+					return err
+				}))
+				evaluateFor(t, ctx, admin, k.Tenant)
+			}
+			k.refits = func(t *testing.T, daysAgo int, position uuid.UUID) {
+				t.Helper()
+				off := tenantDaysAgo(t, ctx, admin, k.Tenant, daysAgo)
+				k.as(t, `SELECT app.remove_tyre($1, 'WORN', 3.0, 40000, $2, 'Recorded late')`, fitment, off)
+				k.as(t, `SELECT app.return_tyre_to_stock($1, NULL, $2, 'Recorded late')`, k.tyre, off.Add(time.Hour))
+				fitTyreAtViaActor(t, ctx, s, k.Tenant, controller, k.tyre, k.Horse, position, "3.0", "MARK_OUTBOARD",
+					int64Ptr(40000), new(off.Add(2*time.Hour)), "Recorded late")
+			}
+			tt.when(t, k)
+
+			rec := get(t, h, "/api/vehicles/"+k.Horse.String(), k.Tenant.String(), controller.String())
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			var body unitBody
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			found := false
+			for _, p := range body.Positions {
+				if p.Fitment == nil || p.Fitment.TyreID != k.tyre.String() {
+					continue
+				}
+				found = true
+				require.NotNil(t, p.Fitment.LastReading)
+				require.Equal(t, tenantDaysAgo(t, ctx, admin, k.Tenant, 6).Add(12*time.Hour).UTC().Format(time.RFC3339),
+					p.Fitment.LastReading.SubmittedAt)
+				got := "none"
+				if p.Fitment.LastReading.Severity != nil {
+					got = *p.Fitment.LastReading.Severity
+				}
+				require.NotNil(t, p.Fitment.LastReading.Findings)
+				for _, f := range p.Fitment.LastReading.Findings {
+					require.Equal(t, map[string]string{
+						"FR-EXC-020": "Tread below removal threshold",
+						"FR-EXC-038": "Spare below removal threshold",
+					}[f.RuleCode], f.RuleName)
+					require.Equal(t, "CRITICAL", f.Severity)
+					require.Equal(t, new(3.0), f.MeasureMm)
+					require.Nil(t, f.MeasurePct)
+					got += " " + f.RuleCode
+					if f.ClosedByHand {
+						got += " by hand"
+					}
+				}
+				require.Equal(t, tt.want, got)
+			}
+			require.True(t, found, "the tyre is on the unit")
+		})
+	}
 }
 
 func TestGetUnitIsTenantScoped(t *testing.T) {
@@ -791,9 +950,17 @@ func plantOperatingGroup(t *testing.T, ctx context.Context, admin *pgx.Conn, ten
 	return groupID
 }
 
+func editUnit(t *testing.T, h http.Handler, vehicleID, tenant, user, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	var edit details
+	require.NoError(t, json.Unmarshal([]byte(body), &edit))
+	page := unitPage{h: h, tenant: tenant, person: user, unit: vehicleID}
+	return page.sends(t, edit, page.shows(t))
+}
+
 func patchedUnit(t *testing.T, h http.Handler, vehicleID, tenant, user, body string) unitBody {
 	t.Helper()
-	rec := patch(t, h, "/api/vehicles/"+vehicleID, tenant, user, body)
+	rec := editUnit(t, h, vehicleID, tenant, user, body)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var out unitBody
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
@@ -885,7 +1052,7 @@ func TestPatchUnitEditsDescriptiveFields(t *testing.T) {
 
 	for _, blank := range []string{"", "   "} {
 		t.Run(fmt.Sprintf("%q is refused as a fleet number", blank), func(t *testing.T) {
-			rec := patch(t, h, "/api/vehicles/"+f.Horse.String(), f.Tenant.String(), controller.String(),
+			rec := editUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
 				`{"fleetNumber":"`+blank+`","description":"not written"}`)
 			require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
 			after := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(), `{}`)
@@ -897,7 +1064,7 @@ func TestPatchUnitEditsDescriptiveFields(t *testing.T) {
 	t.Run("another tenant's group is refused", func(t *testing.T) {
 		tenantB, _ := plantTenant(t, ctx, admin, "patch-fields-b")
 		groupB := plantOperatingGroup(t, ctx, admin, tenantB)
-		crossTenant := patch(t, h, "/api/vehicles/"+f.Horse.String(), f.Tenant.String(), controller.String(),
+		crossTenant := editUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
 			`{"operatingGroupId":"`+groupB.String()+`"}`)
 		require.Equal(t, http.StatusUnprocessableEntity, crossTenant.Code, crossTenant.Body.String())
 		var crossRef refusalBody
@@ -922,7 +1089,7 @@ func TestATechnicianReadsAUnitAndMayNotEditIt(t *testing.T) {
 	require.Equal(t, http.StatusOK,
 		get(t, h, "/api/vehicles/"+home.Vehicle.String(), tenantID.String(), technician.String()).Code)
 	require.Equal(t, http.StatusForbidden,
-		patch(t, h, "/api/vehicles/"+home.Vehicle.String(), tenantID.String(), technician.String(),
+		editUnit(t, h, home.Vehicle.String(), tenantID.String(), technician.String(),
 			`{"description":"a technician may not edit this"}`).Code)
 }
 
@@ -1030,10 +1197,9 @@ func TestPatchUnitRefusesAMalformedBody(t *testing.T) {
 	})
 
 	t.Run("white space after the body is accepted", func(t *testing.T) {
-		edited := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
-			"{\"description\":\"still editable\"}  \n")
-		require.NotNil(t, edited.Description)
-		require.Equal(t, "still editable", *edited.Description)
+		rec := patch(t, h, "/api/vehicles/"+f.Horse.String(), f.Tenant.String(), controller.String(),
+			"{\"description\":\"still editable\",\"seen\":{\"description\":\"\"}}  \n")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	})
 }
 
@@ -1102,7 +1268,7 @@ func TestPatchUnitReplacesTags(t *testing.T) {
 
 	narrowed := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
 		`{"tags":["REEFER"]}`)
-	require.Equal(t, []string{"REEFER"}, narrowed.Tags, "the set is replaced, not merged")
+	require.Equal(t, []string{"REEFER"}, narrowed.Tags, "the tag that the box no longer holds goes")
 	require.Equal(t, 1, countMapEntries(f.Horse, "DELETE"), "narrowing removes one link: one DELETE entry")
 	require.Equal(t, 2, countMapEntries(f.Horse, "INSERT"), "the link the unit keeps is not deleted and added again")
 
@@ -1123,7 +1289,7 @@ func TestPatchUnitReplacesTags(t *testing.T) {
 	require.NotNil(t, removedBy, "the removal recorded no actor")
 	require.Equal(t, controller, *removedBy)
 
-	blank := patch(t, h, "/api/vehicles/"+f.Horse.String(), f.Tenant.String(), controller.String(),
+	blank := editUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
 		`{"tags":["LONG HAUL","  "]}`)
 	require.Equal(t, http.StatusUnprocessableEntity, blank.Code, blank.Body.String())
 	var blankRef refusalBody
@@ -1181,7 +1347,7 @@ func TestPatchUnitCapsTagCount(t *testing.T) {
 	atCap := patchedUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(), names(50))
 	require.Len(t, atCap.Tags, 50, "the cap is inclusive; fifty tags land whole")
 
-	over := patch(t, h, "/api/vehicles/"+f.Horse.String(), f.Tenant.String(), controller.String(), names(51))
+	over := editUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(), names(51))
 	require.Equal(t, http.StatusUnprocessableEntity, over.Code, over.Body.String())
 	var ref refusalBody
 	require.NoError(t, json.Unmarshal(over.Body.Bytes(), &ref))
@@ -1210,7 +1376,7 @@ func TestAFleetNumberIsUniqueWithinOneTenant(t *testing.T) {
 		`SELECT fleet_number FROM app.vehicle WHERE id = $1`, f.Horse).Scan(&mineBefore))
 
 	t.Run("another unit's number is a conflict and nothing is written", func(t *testing.T) {
-		rec := patch(t, h, "/api/vehicles/"+f.Horse.String(), f.Tenant.String(), controller.String(),
+		rec := editUnit(t, h, f.Horse.String(), f.Tenant.String(), controller.String(),
 			`{"fleetNumber":"`+taken+`","description":"landed anyway?"}`)
 		require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 		var ref refusalBody
@@ -1572,8 +1738,8 @@ func TestUnitByIDSurfaceIsDepotScoped(t *testing.T) {
 		})
 	}
 
-	require.Equal(t, http.StatusOK, patch(t, h, path(mine, ""), tn, mgr, `{"description":"mine"}`).Code)
-	rec := patch(t, h, path(elsewhere, ""), tn, mgr, `{"description":"reached"}`)
+	require.Equal(t, http.StatusOK, editUnit(t, h, mine.String(), tn, mgr, `{"description":"mine"}`).Code)
+	rec := patch(t, h, path(elsewhere, ""), tn, mgr, `{"description":"reached","seen":{"description":""}}`)
 	require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
 	var desc *string
 	require.NoError(t, admin.QueryRow(ctx, `SELECT description FROM app.vehicle WHERE id = $1`, elsewhere).Scan(&desc))
@@ -1586,7 +1752,7 @@ func TestUnitByIDSurfaceIsDepotScoped(t *testing.T) {
 	require.NoError(t, admin.QueryRow(ctx, `SELECT status::text FROM app.vehicle WHERE id = $1`, elsewhere).Scan(&status))
 	require.Equal(t, "ACTIVE", status, "the refused status change must not have written")
 
-	require.Equal(t, http.StatusOK, patch(t, h, path(elsewhere, ""), tn, ctl, `{"description":"reached"}`).Code)
+	require.Equal(t, http.StatusOK, editUnit(t, h, elsewhere.String(), tn, ctl, `{"description":"reached"}`).Code)
 }
 
 func TestPatchUnitRefusesAHomeDepotChangeFromADepotActor(t *testing.T) {
@@ -1611,7 +1777,7 @@ func TestPatchUnitRefusesAHomeDepotChangeFromADepotActor(t *testing.T) {
 		return id
 	}
 
-	rec := patch(t, h, "/api/vehicles/"+mine.String(), tenantID.String(), manager.String(),
+	rec := editUnit(t, h, mine.String(), tenantID.String(), manager.String(),
 		`{"homeDepotId":"`+otherDepot.String()+`"}`)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	var ref refusalBody
@@ -1620,18 +1786,18 @@ func TestPatchUnitRefusesAHomeDepotChangeFromADepotActor(t *testing.T) {
 	require.Contains(t, ref.Message, "whole fleet")
 	require.Equal(t, mineUnit.Depot, homeDepot())
 
-	rec = patch(t, h, "/api/vehicles/"+mine.String(), tenantID.String(), manager.String(),
+	rec = editUnit(t, h, mine.String(), tenantID.String(), manager.String(),
 		`{"homeDepotId":""}`)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &ref))
 	require.Equal(t, "forbidden", ref.Code)
 	require.Equal(t, mineUnit.Depot, homeDepot())
 
-	rec = patch(t, h, "/api/vehicles/"+mine.String(), tenantID.String(), manager.String(),
+	rec = editUnit(t, h, mine.String(), tenantID.String(), manager.String(),
 		`{"description":"still mine"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-	rec = patch(t, h, "/api/vehicles/"+mine.String(), tenantID.String(), controller.String(),
+	rec = editUnit(t, h, mine.String(), tenantID.String(), controller.String(),
 		`{"homeDepotId":"`+otherDepot.String()+`"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, otherDepot, homeDepot())

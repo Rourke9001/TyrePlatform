@@ -26,11 +26,14 @@ export function atRiskClassView(c: AtRiskClass): AtRiskClassView {
 }
 
 export function atRiskLede(
+  count: number,
   judgedAt: string,
   depot: string | undefined,
   depotName: string | undefined,
 ): string {
-  const parts = [`Tyres at or below the removal threshold, judged ${judgedAtLabel(judgedAt)}`];
+  const parts = ["Tyres at or below the removal threshold"];
+  if (count > 1) parts.push("furthest below first");
+  parts.push(`judged ${judgedAtLabel(judgedAt)}`);
   if (depot !== undefined) parts.push(`at ${depotName ?? absenceLabel("unnamedDepot")}`);
   return parts.join(", ");
 }

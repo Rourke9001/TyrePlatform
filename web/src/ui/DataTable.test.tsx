@@ -218,15 +218,6 @@ describe("DataTable", () => {
     expect(screen.getByText("none")).toBeInTheDocument();
   });
 
-  it("marks itself busy while loading, shows skeleton rows and says so in a status line", () => {
-    render(<DataTable {...base} rows={[]} empty={<p>none</p>} loading />);
-    const table = screen.getByRole("table", { name: "Tyres at risk" });
-    expect(table).toHaveAttribute("aria-busy", "true");
-    expect(within(table).getAllByRole("row")).toHaveLength(5);
-    expect(screen.getByRole("status")).toHaveTextContent("Loading Tyres at risk");
-    expect(screen.queryByText("none")).toBeNull();
-  });
-
   it("makes the named column's cell the row's header on desktop", () => {
     render(<DataTable {...base} rowHeaderKey="unit" rows={rows} />);
     const header = screen.getByRole("rowheader", { name: "TRK-01" });
@@ -237,30 +228,6 @@ describe("DataTable", () => {
     expect(screen.getByRole("cell", { name: "2.0 mm" })).toBeInTheDocument();
   });
 
-  it("renders no status line unless loading", () => {
-    render(<DataTable {...base} rows={rows} />);
-    expect(screen.queryByRole("status")).toBeNull();
-  });
-
-  it("renders its status line while loading", () => {
-    const { rerender } = render(<DataTable {...base} rows={rows} loading />);
-    expect(screen.getByRole("status")).toHaveTextContent("Loading Tyres at risk");
-    rerender(<DataTable {...base} rows={rows} loading={false} />);
-    expect(screen.getByRole("status")).toHaveTextContent("");
-  });
-
-  it("keeps its status line's node across the switch to and from empty", () => {
-    const empty = <p>No tyres at risk</p>;
-    const { rerender } = render(<DataTable {...base} rows={[]} loading={false} empty={empty} />);
-    const line = screen.getByRole("status");
-    rerender(<DataTable {...base} rows={[]} loading empty={empty} />);
-    expect(screen.getByRole("status")).toBe(line);
-    expect(line).toHaveTextContent("Loading Tyres at risk");
-    rerender(<DataTable {...base} rows={[]} loading={false} empty={empty} />);
-    expect(screen.getByRole("status")).toBe(line);
-    expect(line).toHaveTextContent("");
-  });
-
   describe("on a phone", () => {
     let restore: () => void;
     beforeEach(() => {
@@ -268,14 +235,6 @@ describe("DataTable", () => {
     });
     afterEach(() => {
       restore();
-    });
-
-    it("marks the card list busy and shows four skeleton cards while loading", () => {
-      render(<DataTable {...base} rows={[]} empty={<p>none</p>} loading />);
-      const list = screen.getByRole("list", { name: "Tyres at risk" });
-      expect(list).toHaveAttribute("aria-busy", "true");
-      expect(within(list).getAllByRole("listitem")).toHaveLength(4);
-      expect(screen.getByRole("status")).toHaveTextContent("Loading Tyres at risk");
     });
 
     it("leaves a link or button in a card's terms to its own action", async () => {

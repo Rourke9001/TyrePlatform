@@ -18,8 +18,7 @@ what they may do.
   never says that a record exists.
 - A page that a role may not open says what it is, that this role cannot open it and who to
   ask, and gives a way back. It names no record. A menu item the role lacks is not shown.
-  TYRE-531 brings every page to this. The web's checks are for display only: the server
-  decides on every request (NFR-SEC-006).
+  The web's checks are for display only: the server decides on every request (NFR-SEC-006).
 
 ## Why
 

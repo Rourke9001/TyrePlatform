@@ -1,17 +1,25 @@
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, onTestFinished, vi, beforeEach, afterEach } from "vitest";
 
 import type { PositionState } from "./condition.view";
 import { PositionPanel } from "./PositionPanel";
-import { onboardingProgressKey, openFitmentsKey, vehiclesKey } from "./queryKeys";
+import {
+  exceptionsKey,
+  onboardingProgressKey,
+  openFitmentsKey,
+  unitConditionKey,
+  vehiclesKey,
+} from "./queryKeys";
 import { ActorContext } from "../../auth/actorContext";
 import { getDevTenantId } from "../../api/devTenant";
-import type { Unit, UnitPosition } from "../../api/units";
+import type { UnitInspection } from "../../api/inspections";
+import type { LastReading, Unit, UnitPosition } from "../../api/units";
+import { PageReads } from "../../office/PageReads";
 import {
-  exceptionRow,
   inspectionReading,
+  lastReading,
   openFitment,
   registerTyre,
   renderWithActor,
@@ -76,6 +84,169 @@ describe("a position panel", () => {
     const picker = await screen.findByRole("combobox", { name: "Tyre" });
     expect(await within(picker).findByRole("option", { name: "TY007" })).toBeTruthy();
     expect(within(picker).queryByRole("option", { name: "TY008" })).toBeNull();
+  });
+
+  describe("what was typed for a tyre", () => {
+    const NEXT = registerTyre({ id: "t9", displayCode: "TY009" });
+    const picker = () => screen.getByRole("combobox", { name: "Tyre" });
+    const tread = () => screen.getByLabelText("Tread (mm)");
+    const press = () => userEvent.click(screen.getByRole("button", { name: "Fit tyre" }));
+    const fits = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "POST");
+
+    async function openFit(inStock: typeof STOCK) {
+      stubFetch();
+      const client = testQueryClient();
+      const stockIs = (tyres: typeof STOCK) => {
+        const answer = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation((input, init) =>
+          requestedUrl(input).startsWith("/api/tyres")
+            ? Promise.resolve(respond(200, { tyres }))
+            : answer(input, init),
+        );
+        return act(() => client.invalidateQueries());
+      };
+      await stockIs(inStock);
+      const u = unit({ positions: [unitPosition({ id: "p1" })], hasOdometer: true });
+      const capabilities = ["ManageAssets", "ViewFleet"];
+      renderWithActor(<PositionPanel unit={u} position={u.positions[0]} />, {
+        capabilities,
+        client,
+      });
+      await screen.findByRole("option", { name: "TY007" });
+      return { stockIs, client };
+    }
+
+    async function typeFor(tyreId: string, mm: string) {
+      await userEvent.selectOptions(picker(), tyreId);
+      await userEvent.type(tread(), mm);
+      await userEvent.click(screen.getByRole("radio", { name: "Mark outboard" }));
+      await userEvent.type(screen.getByLabelText("Odometer"), "125000");
+    }
+
+    it("stays with a tyre that left stock, which is named and refused, and never goes to the next", async () => {
+      const { stockIs } = await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      await stockIs([{ ...STOCK[0], state: "FITTED" }, NEXT]);
+      await waitFor(() => expect(picker()).toHaveDisplayValue("TY007 (no longer listed)"));
+      await press();
+      expect(screen.getByRole("alert").textContent).toBe(
+        "TY007 is no longer listed in stock. Choose another tyre, enter its tread and say where its mark is.",
+      );
+      expect(fits()).toEqual([]);
+      expect(tread()).toHaveValue("13.5");
+
+      await userEvent.selectOptions(picker(), "t9");
+      expect(tread()).toHaveValue("");
+      expect(screen.getByLabelText("Odometer")).toHaveValue("125000");
+      await userEvent.type(tread(), "18");
+      await userEvent.click(screen.getByRole("radio", { name: "Mark inboard" }));
+      await press();
+      await waitFor(() => expect(fits()).toHaveLength(1));
+      expect(JSON.parse(fits()[0][1]?.body as string)).toMatchObject({
+        tyreId: "t9",
+        treadMm: "18",
+        mountOrientation: "MARK_INBOARD",
+        odometer: 125000,
+      });
+      await waitFor(() => expect(picker()).toHaveValue(""));
+      expect(tread()).toHaveValue("");
+    });
+
+    it("is refused in the window, at each press", async () => {
+      const shown = vi.spyOn(Element.prototype, "scrollIntoView");
+      onTestFinished(() => shown.mockRestore());
+      const { stockIs } = await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      await stockIs([NEXT]);
+      await waitFor(() => expect(picker()).toHaveDisplayValue("TY007 (no longer listed)"));
+      shown.mockClear();
+      await press();
+      await press();
+      const alert = screen.getByRole("alert");
+      expect(shown.mock.contexts).toEqual([alert, alert]);
+    });
+
+    it("is not called out of stock when the stock may no longer be read", async () => {
+      const { client } = await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      vi.mocked(fetch).mockResolvedValue(respond(403, { code: "forbidden", message: "no" }));
+      await act(() => client.invalidateQueries());
+      await waitFor(() => expect(screen.getByRole("button", { name: "Fit tyre" })).toBeDisabled());
+      fireEvent.submit(tread().closest("form")!);
+      expect(screen.queryByText(/no longer listed/)).toBeNull();
+      expect(tread()).toHaveValue("13.5");
+    });
+
+    it("goes when another tyre in stock is chosen", async () => {
+      await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      await userEvent.selectOptions(picker(), "t9");
+      expect(tread()).toHaveValue("");
+    });
+
+    it.each([
+      ["at once", ["t9"]],
+      ["after no tyre was chosen", ["", "t9"]],
+    ])(
+      "asks where the mark of the next tyre is, chosen %s, and stores nothing before",
+      async (_, picks) => {
+        await openFit([STOCK[0], NEXT]);
+        await typeFor("t7", "13.5");
+        for (const tyreId of picks) await userEvent.selectOptions(picker(), tyreId);
+        await userEvent.type(tread(), "18");
+        await press();
+        expect(fits()).toEqual([]);
+        expect(screen.queryByRole("radio", { checked: true })).toBeNull();
+        expect(screen.getByRole("alert").textContent).toBe(
+          "Say where the mark of TY009 is: outboard, inboard or unknown.",
+        );
+        expect(screen.getByRole("radio", { name: "Mark outboard" })).toHaveFocus();
+        await userEvent.click(screen.getByRole("radio", { name: "Unknown" }));
+        await press();
+        await waitFor(() => expect(fits()).toHaveLength(1));
+        expect(JSON.parse(fits()[0][1]?.body as string)).toMatchObject({
+          tyreId: "t9",
+          treadMm: "18",
+          mountOrientation: "UNKNOWN",
+        });
+      },
+    );
+
+    it("asks about the next tyre alone, once the server has refused the first", async () => {
+      await openFit([STOCK[0], NEXT]);
+      await typeFor("t7", "13.5");
+      const reads = vi.mocked(fetch).getMockImplementation()!;
+      const said = "this tyre is FITTED on SBX-H03 position 6; remove it before fitting it again";
+      vi.mocked(fetch).mockImplementation((input, init) =>
+        init?.method === "POST"
+          ? Promise.resolve(respond(409, { code: "tyre_already_fitted", message: said }))
+          : reads(input, init),
+      );
+      await press();
+      expect(await screen.findByText(said)).toBeInTheDocument();
+      await userEvent.selectOptions(picker(), "t9");
+      await userEvent.type(tread(), "18");
+      await press();
+      expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([
+        "Say where the mark of TY009 is: outboard, inboard or unknown.",
+      ]);
+    });
+
+    it("leaves the way round unknown for the next tyre when nobody had said it", async () => {
+      await openFit([STOCK[0], NEXT]);
+      await userEvent.selectOptions(picker(), "t7");
+      await userEvent.selectOptions(picker(), "t9");
+      expect(screen.getByRole("radio", { name: "Unknown" })).toBeChecked();
+    });
+
+    it("stays when it was typed before a tyre was chosen", async () => {
+      await openFit([STOCK[0], NEXT]);
+      await userEvent.type(tread(), "13.5");
+      await userEvent.click(screen.getByRole("radio", { name: "Mark inboard" }));
+      await userEvent.selectOptions(picker(), "t9");
+      expect(tread()).toHaveValue("13.5");
+      expect(screen.getByRole("radio", { name: "Mark inboard" })).toBeChecked();
+    });
   });
 
   it("asks for an odometer on a unit that has one and never on a unit that does not", async () => {
@@ -262,7 +433,9 @@ describe("a position panel", () => {
     const tree = (position: UnitPosition) => (
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel unit={u} position={position} />
+          <PageReads>
+            <PositionPanel unit={u} position={position} />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>
     );
@@ -370,7 +543,9 @@ describe("a position panel", () => {
     const tree = (position: UnitPosition) => (
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel unit={u} position={position} />
+          <PageReads>
+            <PositionPanel unit={u} position={position} />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>
     );
@@ -411,10 +586,12 @@ describe("a position panel", () => {
     render(
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel
-            unit={unit({ hasOdometer: false, positions: [position] })}
-            position={position}
-          />
+          <PageReads>
+            <PositionPanel
+              unit={unit({ hasOdometer: false, positions: [position] })}
+              position={position}
+            />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>,
     );
@@ -429,11 +606,16 @@ describe("a position panel", () => {
     });
   });
 
-  it("marks the unit list and its fleet figure stale on a fit and on a removal", async () => {
+  it("marks the unit list, the wheels' condition and the exceptions stale on a fit and on a removal", async () => {
     stubFetch();
     const user = userEvent.setup();
     const tenantKey = getDevTenantId() ?? "default";
-    const keys = [vehiclesKey(tenantKey), onboardingProgressKey(tenantKey)];
+    const keys = [
+      vehiclesKey(tenantKey),
+      onboardingProgressKey(tenantKey),
+      unitConditionKey("u9"),
+      exceptionsKey(tenantKey),
+    ];
     const seeded = () => {
       const client = testQueryClient();
       for (const key of keys) client.setQueryData(key, []);
@@ -442,10 +624,17 @@ describe("a position panel", () => {
     const tree = (client: QueryClient, position: UnitPosition) => (
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel
-            unit={unit({ hasOdometer: false, removalReasons: ["Worn out"], positions: [position] })}
-            position={position}
-          />
+          <PageReads>
+            <PositionPanel
+              unit={unit({
+                id: "u9",
+                hasOdometer: false,
+                removalReasons: ["Worn out"],
+                positions: [position],
+              })}
+              position={position}
+            />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>
     );
@@ -560,19 +749,17 @@ describe("a position panel", () => {
     ).toEqual(["Choose…", "TY2", "TY10"]);
   });
 
-  it("says the stock read is loading, and offers a retry when it failed", async () => {
+  it("says that the stock is loading, and offers Try again when it failed", async () => {
     vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
     const { unmount } = renderPanel(unitPosition({ id: "p1" }));
-    const picker = await screen.findByRole("combobox", { name: "Tyre" });
-    expect(within(picker).getByRole("option", { name: "Loading…" }).hasAttribute("disabled")).toBe(
-      true,
-    );
+    expect(await screen.findByText("Loading the tyres in stock…")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Tyre" })).toBeNull();
     unmount();
 
     vi.mocked(fetch).mockResolvedValue(respond(500, { code: "internal", message: "boom" }));
     renderPanel(unitPosition({ id: "p1" }));
-    expect(await screen.findByRole("heading", { name: "Tyres didn't load" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(await screen.findByText("We could not load the tyres in stock.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("drops the fit's confirmation once another fitment holds the position", async () => {
@@ -584,7 +771,9 @@ describe("a position panel", () => {
     const tree = (position: UnitPosition) => (
       <ActorContext.Provider value={signedInAs({ capabilities: ["ManageAssets"] })}>
         <QueryClientProvider client={client}>
-          <PositionPanel unit={u} position={position} />
+          <PageReads>
+            <PositionPanel unit={u} position={position} />
+          </PageReads>
         </QueryClientProvider>
       </ActorContext.Provider>
     );
@@ -714,34 +903,43 @@ describe("a position panel's latest reading", () => {
     fitment: openFitment({ tyreId: "t1" }),
   });
 
-  function renderLatest(position: UnitPosition, state: PositionState) {
+  const READING = inspectionReading({ positionId: "p2", positionCode: "POS2" });
+
+  function renderLatest(
+    position: UnitPosition,
+    state: Partial<PositionState> & Pick<PositionState, "condition" | "why">,
+    latest: UnitInspection | null = LATEST,
+  ) {
     const u = unit({ id: "u9", positions: [position] });
     return renderWithActor(
-      <PositionPanel unit={u} position={position} state={state} latest={LATEST} />,
+      <PositionPanel
+        unit={u}
+        position={position}
+        state={{
+          note: null,
+          reading: null,
+          openProblems: [],
+          lastReadingProblems: [],
+          ...state,
+        }}
+        latest={latest}
+      />,
       { capabilities: ["ViewFleet"], withRouter: true },
     );
   }
 
-  it("draws the readings with the lowest marked, the pressure against its target, the age, the rules and a link", async () => {
-    const pressureRow = exceptionRow({
-      subjectId: "t1",
-      vehicleId: "u9",
-      ruleCode: "FR-EXC-022",
-      ruleName: "Dangerously under-inflated",
-      severity: "CRITICAL",
-      positionCode: "POS2",
-      inspectionId: "i1",
-    });
+  const lastSet = () => screen.queryByRole("group", { name: "Last tread readings" });
+
+  it("writes the readings with the lowest marked, the pressure against its target, the age, the rules and a link", async () => {
     const { container } = renderLatest(FITTED, {
       condition: "limit",
       why: "read",
-      reading: inspectionReading({ positionId: "p2", positionCode: "POS2" }),
-      exceptions: [pressureRow],
+      reading: READING,
+      openProblems: ["Dangerously under-inflated: Critical"],
     });
 
-    expect(await screen.findByText("Lowest")).toBeInTheDocument();
-    expect(container.querySelector(".tr-tread__low--critical")).toBeNull();
-    expect(screen.getByText("780 of 800 kPa, cold")).toBeInTheDocument();
+    expect(await screen.findByText("780 of 800 kPa, cold")).toBeInTheDocument();
+    expect(container).toHaveTextContent("Outer 5.0, centre 4.0 lowest, inner 4.0 mm lowest");
     expect(screen.getByText("Read 3 days ago")).toBeInTheDocument();
     expect(screen.getByText("Dangerously under-inflated: Critical")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the inspection" }).getAttribute("href")).toBe(
@@ -749,115 +947,136 @@ describe("a position panel's latest reading", () => {
     );
   });
 
-  const LAST = {
-    inspectionId: "i0",
-    readingId: "r-p2",
-    treadsMm: [6, 5.5, 5],
-    treadAnatomy: ["OUTER", "CENTRE", "INNER"],
-    orientationKnown: true,
-    governingIndex: 2,
-  };
+  const LAST = lastReading({ readingId: "r-p2" });
 
-  function lastRead(lastReading: typeof LAST | null) {
+  function lastRead(reading: LastReading | null) {
     return unitPosition({
       id: "p2",
       code: "POS2",
-      fitment: openFitment({ tyreId: "t1", lastReading }),
+      fitment: openFitment({ tyreId: "t1", lastReading: reading }),
     });
   }
 
-  it("draws the last tread's set once when the latest inspection read it", async () => {
-    renderLatest(lastRead(LAST), {
+  it("writes the last tread's set once when the latest inspection read it", async () => {
+    const { container } = renderLatest(lastRead(LAST), {
       condition: "ok",
       why: "read",
-      reading: inspectionReading({ positionId: "p2", positionCode: "POS2" }),
-      exceptions: [],
+      reading: READING,
     });
-    expect(await screen.findAllByText("Lowest")).toHaveLength(1);
+    expect(await screen.findByText("Read 3 days ago")).toBeInTheDocument();
+    expect(container).toHaveTextContent("Outer 5.0, centre 4.0 lowest, inner 4.0 mm lowest");
+    expect(lastSet()).toBeNull();
   });
 
-  it("draws the last tread's set when the latest inspection did not read the position", async () => {
-    renderLatest(lastRead(LAST), {
-      condition: "unread",
+  const SKIPPED = "Not read on 20 Nov 2026. Last read on 16 Nov 2026, 5.0 mm.";
+  const TREAD_LINE = "Tread below removal threshold: Critical, 5.0 mm on 16 Nov 2026";
+
+  it("keeps a skipped tyre's open problem, with the whole set of its last reading", async () => {
+    const { container } = renderLatest(lastRead(LAST), {
+      condition: "limit",
       why: "not-read",
-      reading: null,
-      exceptions: [],
+      note: SKIPPED,
+      openProblems: [TREAD_LINE],
     });
-    expect(await screen.findAllByText("Lowest")).toHaveLength(1);
-    expect(screen.getByText("Not read at the latest inspection.")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Last tread readings" })).toBeInTheDocument();
-  });
-
-  it("draws no set for a last tread that is not a reading", async () => {
-    renderLatest(lastRead(null), {
-      condition: "unread",
-      why: "not-read",
-      reading: null,
-      exceptions: [],
-    });
-    expect(await screen.findByText("Not read at the latest inspection.")).toBeInTheDocument();
-    expect(screen.queryAllByText("Lowest")).toHaveLength(0);
-  });
-
-  it("names the last tread's cells only where orientation is known", async () => {
-    const notRead = {
-      condition: "unread",
-      why: "not-read",
-      reading: null,
-      exceptions: [],
-    } as const;
-    const known = renderLatest(lastRead(LAST), { ...notRead, exceptions: [] });
-    expect(await screen.findByText("Outer")).toBeInTheDocument();
-    known.unmount();
-
-    renderLatest(lastRead({ ...LAST, orientationKnown: false }), { ...notRead, exceptions: [] });
-    expect(await screen.findAllByText("Lowest")).toHaveLength(1);
-    expect(screen.queryByText("Outer")).toBeNull();
-  });
-
-  it("says a tyre fitted since the latest inspection has not been read, and draws no reading", async () => {
-    renderLatest(FITTED, {
-      condition: "unread",
-      why: "other-tyre",
-      reading: null,
-      exceptions: [],
-    });
-
-    expect(
-      await screen.findByText("This tyre has not been read since it was fitted."),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Lowest")).toBeNull();
-  });
-
-  it("says why there is no reading: never read, not read last time, or a spare reported absent", async () => {
-    const never = renderLatest(FITTED, {
-      condition: "unread",
-      why: "never",
-      reading: null,
-      exceptions: [],
-    });
-    expect(await screen.findByText("No inspection has read this unit yet.")).toBeInTheDocument();
-    never.unmount();
-
-    const notRead = renderLatest(FITTED, {
-      condition: "unread",
-      why: "not-read",
-      reading: null,
-      exceptions: [],
-    });
-    expect(await screen.findByText("Not read at the latest inspection.")).toBeInTheDocument();
+    expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
+    expect(screen.getByText(TREAD_LINE)).toBeInTheDocument();
+    expect(lastSet()).toHaveTextContent("Outer 6.0, centre 5.5, inner 5.0 mm lowest");
+    expect(container.querySelectorAll(".unit-latest")).toHaveLength(2);
     expect(screen.getByRole("link", { name: "Open the inspection" })).toBeInTheDocument();
-    notRead.unmount();
+  });
 
+  const NOTHING_OPEN = "No open exceptions on this position.";
+
+  it("says that nothing is open on a skipped tyre whose last reading was fine", async () => {
+    renderLatest(lastRead(LAST), { condition: "ok", why: "not-read", note: SKIPPED });
+    expect(await screen.findByText(NOTHING_OPEN)).toBeInTheDocument();
+  });
+
+  const LAST_READING_COLOURS =
+    "No open exceptions on this position. This tyre has the colour of its last reading:";
+  const ALSO_SHOWS = "The last reading also shows:";
+
+  it.each([
+    { name: "nothing open", openProblems: [], lead: LAST_READING_COLOURS },
+    { name: "another problem open", openProblems: [TREAD_LINE], lead: ALSO_SHOWS },
+  ])("says why the wheel has its colour: $name", async ({ openProblems, lead }) => {
+    const line =
+      "Pressure dangerously under: Critical, 40% of target on 16 Nov 2026, closed by hand";
+    renderLatest(lastRead(LAST), {
+      condition: "limit",
+      why: "not-read",
+      note: SKIPPED,
+      openProblems,
+      lastReadingProblems: [line],
+    });
+    expect(await screen.findByText(lead)).toBeInTheDocument();
+    const listed = (name: string) =>
+      screen.queryAllByRole("list", { name }).map((list) => list.textContent);
+    expect(listed("From the last reading")).toEqual([line]);
+    expect(listed("Open exceptions")).toEqual(openProblems);
+    expect(screen.queryByText(NOTHING_OPEN)).toBeNull();
+  });
+
+  it("writes no set for a last tread that is not a reading, and does not call the tyre fine", async () => {
+    renderLatest(lastRead(null), { condition: "unread", why: "not-read", note: SKIPPED });
+    expect(await screen.findByText(SKIPPED)).toBeInTheDocument();
+    expect(lastSet()).toBeNull();
+    expect(screen.queryByText(NOTHING_OPEN)).toBeNull();
+  });
+
+  it("says that numbered figures of the latest inspection are the tread", async () => {
+    const { container } = renderLatest(FITTED, {
+      condition: "ok",
+      why: "read",
+      reading: { ...READING, orientationKnown: false },
+    });
+    expect(await screen.findByText("Read 3 days ago")).toBeInTheDocument();
+    expect(container).toHaveTextContent(
+      "Tread Reading 1: 5.0, Reading 2: 4.0 lowest, Reading 3: 4.0 mm lowest",
+    );
+  });
+
+  it("numbers the last tread's set where the side was not recorded", async () => {
+    renderLatest(lastRead({ ...LAST, orientationKnown: false }), {
+      condition: "ok",
+      why: "not-read",
+    });
+    expect(await screen.findByRole("group", { name: "Last tread readings" })).toHaveTextContent(
+      /^Last tread readingsReading 1: 6.0, Reading 2: 5.5, Reading 3: 5.0 mm lowest$/,
+    );
+  });
+
+  it("offers no inspection for a tyre that went on after it", async () => {
+    const note = "This tyre has not been read since it was fitted.";
+    const { container } = renderLatest(FITTED, { condition: "unread", why: "fitted-since", note });
+
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("lowest");
+    expect(screen.queryByRole("link", { name: "Open the inspection" })).toBeNull();
+  });
+
+  it("says that no inspection has read the unit, and still lists an open problem", async () => {
+    renderLatest(
+      FITTED,
+      {
+        condition: "limit",
+        why: "never",
+        openProblems: [TREAD_LINE],
+      },
+      null,
+    );
+    expect(await screen.findByText("No inspection has read this unit yet.")).toBeInTheDocument();
+    expect(screen.getByText(TREAD_LINE)).toBeInTheDocument();
+  });
+
+  it("says that a spare with no tyre on record was reported absent", async () => {
+    const note = "Reported absent on 20 Nov 2026.";
     renderLatest(unitPosition({ id: "s1", code: "S", isSpare: true }), {
       condition: "nospare",
       why: "absent",
-      reading: null,
-      exceptions: [],
+      note,
     });
-    expect(
-      await screen.findByText("Reported absent at the latest inspection."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(note)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the inspection" })).toBeInTheDocument();
   });
 
@@ -881,7 +1100,6 @@ describe("a position panel's latest reading", () => {
           side: null,
           targetKpa: null,
         }),
-        exceptions: [],
       },
     );
 
@@ -1008,10 +1226,11 @@ describe("a fit or a removal recorded for an earlier day", () => {
     });
   });
 
-  it("says that a fitment is already closed", async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      respond(422, { code: "TY041", message: "this fitment is already closed" }),
-    );
+  it.each([
+    ["is already closed", 422, "TY041", "this fitment is already closed"],
+    ["left the person's depots", 404, "not_found", "no such fitment in this fleet"],
+  ])("says that a fitment %s", async (_, status, code, message) => {
+    vi.mocked(fetch).mockResolvedValue(respond(status, { code, message }));
     const user = userEvent.setup();
     renderPanel(
       unitPosition({ id: "p2", code: "POS2", fitment: openFitment({ fitmentId: "f4" }) }),
@@ -1022,7 +1241,7 @@ describe("a fit or a removal recorded for an earlier day", () => {
     await user.type(screen.getByRole("textbox", { name: "Tread (mm)" }), "4.5");
     await user.click(screen.getByRole("button", { name: "Remove tyre" }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe("this fitment is already closed");
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
   });
 
   it("reads today in the tenant's zone, not the browser's", async () => {

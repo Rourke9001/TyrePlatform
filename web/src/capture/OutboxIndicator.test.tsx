@@ -517,7 +517,7 @@ describe("the sign-in line", () => {
     expect(screen.getByText("Sign in to send 1 inspection")).toBeInTheDocument();
   });
 
-  it.each(["signed-out", "not-set-up", "tenant-inactive", "unavailable"] as const)(
+  it.each(["signed-out", "not-set-up", "tenant-inactive"] as const)(
     "stays quiet while the %s gate screen is showing",
     async (failure) => {
       await outbox().put(heldInspection("u1", { lastStatus: 401 }));

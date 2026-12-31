@@ -6,11 +6,11 @@ import { useCan } from "../../auth/actorContext";
 import { useTenantDate } from "../../time/tenantTime";
 import { Card } from "../../ui/Card";
 import { KeyValue } from "../../ui/KeyValue";
-import { TreadReadings } from "../../ui/TreadReadings";
-import { RefusalAlert } from "../RefusalAlert";
+import { TreadText } from "../../ui/TreadText";
+import { useRefused } from "../useRefused";
 import type { PositionState } from "./condition.view";
 import { FitForm } from "./FitForm";
-import { readingCells } from "./inspection.view";
+import { treadText } from "./inspection.view";
 import { LatestReading } from "./LatestReading";
 import { orientationLabel } from "./vocabulary";
 import { RemoveForm } from "./RemoveForm";
@@ -36,7 +36,7 @@ export function PositionPanel({
   const lastReadingHeading = useId();
 
   const [acted, setActed] = useState<ActedSummary | null>(null);
-  const [refused, setRefused] = useState("");
+  const { refused, setRefused, line } = useRefused();
 
   function handleRefused(message: string) {
     setRefused(message);
@@ -87,10 +87,9 @@ export function PositionPanel({
           <h3 className="unit-latest-heading" id={lastReadingHeading}>
             Last tread readings
           </h3>
-          <TreadReadings
-            {...readingCells({ ...lastReading, side: position.side })}
-            governingText="Lowest"
-          />
+          <p className="unit-latest-line">
+            <TreadText {...treadText({ ...lastReading, side: position.side })} underTreadTitle />
+          </p>
         </div>
       )}
 
@@ -127,7 +126,11 @@ export function PositionPanel({
         </ul>
       )}
 
-      <RefusalAlert message={refused} />
+      {refused !== "" && (
+        <p role="alert" ref={line}>
+          {refused}
+        </p>
+      )}
     </Card>
   );
 }

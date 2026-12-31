@@ -1,4 +1,6 @@
 .tr-btn {
+  --tr-btn-icon: 20px;
+  --tr-btn-spinner: 14px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -30,6 +32,8 @@
 }
 
 .tr-btn--glove {
+  --tr-btn-icon: 22px;
+  --tr-btn-spinner: 18px;
   min-height: var(--target-glove);
   padding: 0 var(--space-6);
   font-size: var(--type-body-lg-size);
@@ -42,16 +46,16 @@
 }
 
 .tr-btn--primary {
-  background: var(--brand);
-  color: var(--on-brand);
+  background: var(--interactive);
+  color: var(--on-interactive);
 }
 
 .tr-btn--primary:hover:not(:disabled) {
-  background: var(--brand-hover);
+  background: var(--interactive-hover);
 }
 
 .tr-btn--primary:active:not(:disabled) {
-  background: var(--brand-pressed);
+  background: color-mix(in srgb, var(--interactive-hover) 80%, var(--ink));
 }
 
 .tr-btn--secondary {
@@ -99,12 +103,23 @@
 }
 
 .tr-btn__spinner {
-  width: 18px;
-  height: 18px;
+  flex: none;
+  width: var(--tr-btn-icon);
+  height: var(--tr-btn-icon);
   border-radius: 50%;
   border: 2px solid currentColor;
   border-right-color: transparent;
   animation: tr-spin 700ms linear infinite;
+}
+
+.tr-btn__spinner--added {
+  width: var(--tr-btn-spinner);
+  height: var(--tr-btn-spinner);
+  margin-inline-start: calc((var(--tr-btn-spinner) + var(--space-2)) / -2);
+}
+
+.tr-btn__spinner--added ~ :last-child {
+  margin-inline-end: calc((var(--tr-btn-spinner) + var(--space-2)) / -2);
 }
 
 @keyframes tr-spin {

@@ -76,7 +76,7 @@ describe("touch-action", () => {
     [
       "a tread cell",
       () => {
-        render(<TreadReadings readings={["13", ""]} governingIndex={null} onSelect={noop} />);
+        render(<TreadReadings readings={["13", ""]} onSelect={noop} />);
         return screen.getByRole("button", { name: "Tread reading 1 of 2" });
       },
     ],

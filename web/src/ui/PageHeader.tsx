@@ -37,15 +37,10 @@ export function PageHeader({
           </Link>
         ) : null}
         {eyebrow ? <span className="tr-pagehead__eyebrow">{eyebrow}</span> : null}
-        <h1
-          id={headingId}
-          ref={headingRef}
-          tabIndex={headingRef === undefined ? undefined : -1}
-          className="tr-pagehead__title"
-        >
+        <h1 id={headingId} ref={headingRef} tabIndex={-1} className="tr-pagehead__title">
           {title}
         </h1>
-        {description ? <p className="tr-pagehead__desc">{description}</p> : null}
+        {description ? <div className="tr-pagehead__desc">{description}</div> : null}
       </div>
       {actions ? <div className="tr-pagehead__actions">{actions}</div> : null}
     </div>

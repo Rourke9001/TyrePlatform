@@ -1,19 +1,57 @@
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
+import { ACCOUNT, account } from "./account";
 import { ActorContext, failureOf, type ActorState, type AuthFailure } from "./actorContext";
-import { fetchMe } from "./me";
-import { retryQuery } from "../api/apiError";
-import { getDevTenantId } from "../api/devTenant";
+import type { Me } from "./me";
+import { lastKnownSubject, SUBJECT_KEY } from "../api/token";
+import { allCaptureContexts } from "../capture/captureContext";
+
+interface Seen {
+  person: string;
+  rights: string;
+}
+
+const seenIn = (me: Me): Seen => ({
+  person: `${me.tenantId} ${me.userId}`,
+  rights: JSON.stringify([me.role, me.scope, [...me.depots].sort()]),
+});
+
+function throwRowsAway(client: QueryClient, samePerson: boolean): void {
+  const kept = samePerson ? [ACCOUNT, allCaptureContexts()[0]] : [ACCOUNT];
+  void client.resetQueries({ predicate: ({ queryKey }) => !kept.includes(String(queryKey[0])) });
+  if (samePerson) void client.invalidateQueries({ queryKey: allCaptureContexts() });
+}
+
+function useOnePersonsRows(me: Me | undefined): void {
+  const client = useQueryClient();
+  const seen = useRef<Seen | null>(null);
+  useEffect(() => {
+    let subject = lastKnownSubject();
+    const onStorage = ({ key, newValue }: StorageEvent) => {
+      if (key !== SUBJECT_KEY || newValue === null || newValue === subject) return;
+      subject = newValue;
+      seen.current = null;
+      void client.resetQueries();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [client]);
+  useEffect(() => {
+    if (me === undefined) return;
+    const before = seen.current;
+    const now = seenIn(me);
+    seen.current = now;
+    if (before === null) return;
+    const samePerson = before.person === now.person;
+    if (!samePerson || before.rights !== now.rights) throwRowsAway(client, samePerson);
+  }, [client, me]);
+}
 
 export function ActorProvider({ children }: { children: ReactNode }) {
-  const query = useQuery({
-    queryKey: ["me", getDevTenantId() ?? "default"],
-    queryFn: fetchMe,
-    staleTime: 5 * 60 * 1000,
-    retry: retryQuery,
-  });
+  const query = useQuery(account());
+  useOnePersonsRows(query.data);
 
   const named = failureOf(query.error);
   const [held, setHeld] = useState<AuthFailure>(null);

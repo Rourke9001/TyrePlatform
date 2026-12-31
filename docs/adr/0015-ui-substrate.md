@@ -14,7 +14,7 @@ ADR-0020 holds what the design looks like. This record holds what it is built fr
   None is in use today.
 - Charts are our own components, in HTML or SVG, coloured by tokens, with a table behind
   each.
-- Office pages load behind `React.lazy`. Capture and the driver's pages do not. A build
+- Office pages load behind `pageCode`. Capture and the driver's pages do not. A build
   check holds the size of the first download.
 
 ## Why

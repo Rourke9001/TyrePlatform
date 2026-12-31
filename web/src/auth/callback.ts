@@ -1,6 +1,7 @@
 import {
   bearerMode,
-  forgetTenant,
+  forgetAccount,
+  lastKnownSubject,
   markOtherDriver,
   recordObtained,
   rememberSubject,
@@ -68,8 +69,9 @@ export async function completeRedirect(): Promise<RedirectOutcome> {
     return "undone";
   }
 
+  const before = lastKnownSubject();
   try {
-    forgetTenant();
+    forgetAccount();
     rememberSubject(signedIn.subject);
   } catch {
     await discardUserIfHolding(signedIn.accessToken);
@@ -77,7 +79,9 @@ export async function completeRedirect(): Promise<RedirectOutcome> {
     return "failed";
   }
   recordObtained(signedIn.accessToken);
-  window.history.replaceState(null, "", safeReturnPath(signedIn.returnTo));
+  const returnTo = safeReturnPath(signedIn.returnTo);
+  const openedForAnother = before !== null && before !== signedIn.subject && returnTo === "/my";
+  window.history.replaceState(null, "", openedForAnother ? "/" : returnTo);
   void flushOutbox({ ignoreBackoff: true });
   return "signed-in";
 }

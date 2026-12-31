@@ -87,6 +87,11 @@
   border: 2px solid var(--line-strong);
 }
 
+.tr-tile--stale {
+  border: 2px dashed var(--unmeasured);
+  background-clip: padding-box;
+}
+
 .tr-tile[aria-pressed="true"] {
   box-shadow:
     0 0 0 2px var(--surface),

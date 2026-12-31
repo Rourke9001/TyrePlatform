@@ -1,18 +1,20 @@
 import { useSearchParams } from "react-router";
 
+import type { DashboardParams } from "../api/dashboard";
 import { useActor } from "../auth/actorContext";
 import { absenceLabel } from "../domain/vocabulary";
+import { Load } from "../office/Load";
+import { firstPageReads, theDashboard, theDepots } from "../office/reads";
 import { useTenantInstant } from "../time/tenantTime";
-import { Banner } from "../ui/Banner";
-import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
+import { TyreIcon } from "../ui/icons/Tyre";
 import { PageHeader } from "../ui/PageHeader";
-import { useDashboard, useRefreshDashboard } from "./dashboard.data";
 import { dashboardLede } from "./dashboard.view";
 import { DashboardFilters } from "./DashboardFilters";
 import { DashboardPanels } from "./DashboardPanels";
 import { DashboardTiles } from "./DashboardTiles";
-import { readDashboardParams, writeDashboardParams } from "./dashboardParams";
+import { nameOfDepot, readDashboardParams, writeDashboardParams } from "./dashboardParams";
+import { Refresh } from "./Refresh";
 import { ValueAtRiskHero } from "./ValueAtRiskHero";
 import "./analytics.css";
 
@@ -21,61 +23,64 @@ export default function Dashboard() {
   const params = readDashboardParams(search);
   const actor = useActor();
   const formatInstant = useTenantInstant();
-  const dashboard = useDashboard(params);
-  const refresh = useRefreshDashboard();
+  const dashboard = theDashboard(params);
+  const show = (next: DashboardParams) => setSearch(writeDashboardParams(next));
 
   return (
-    <div className="dashboard">
-      <PageHeader
-        title="Dashboard"
-        description={
-          dashboard.data ? dashboardLede(dashboard.data, actor?.timezone, formatInstant) : undefined
-        }
-      />
-      <DashboardFilters
-        params={params}
-        onChange={(next) => setSearch(writeDashboardParams(next))}
-        onRefresh={refresh}
-        refreshing={dashboard.isFetching}
-      />
-
-      {dashboard.isPending && (
-        <p className="dashboard-loading" role="status">
-          Loading the dashboard.
-        </p>
-      )}
-
-      {dashboard.isError && (
-        <Banner
-          tone="warning"
-          title={<h2 className="load-failure__title">The dashboard didn't load</h2>}
-          action={<Button onClick={() => void dashboard.refetch()}>Retry</Button>}
-        >
-          The server could not be reached. Check your connection, then retry.
-        </Banner>
-      )}
-
-      {dashboard.isSuccess && (
-        <div className="overview-grid">
-          <ValueAtRiskHero
-            valueAtRisk={dashboard.data.valueAtRisk}
-            belowThreshold={dashboard.data.belowThreshold}
-            moneyVisible={dashboard.data.moneyVisible}
-            depot={params.depot}
+    <Load of={theDepots()} beside quietWhileLoading>
+      {(depots, { asking }) => (
+        <div className="dashboard">
+          <PageHeader
+            title="Dashboard"
+            description={
+              <Load of={dashboard} beside quietWhileLoading>
+                {(body) => body && dashboardLede(body, actor?.timezone, formatInstant)}
+              </Load>
+            }
           />
-          <DashboardTiles body={dashboard.data} depot={params.depot} />
-          <DashboardPanels
-            body={dashboard.data}
-            depot={params.depot}
-            canClearDepotFilter={params.depot !== undefined && actor?.scope === "TENANT"}
+          <DashboardFilters
+            params={params}
+            depots={depots}
+            askingDepots={asking}
+            onChange={show}
+            refresh={<Refresh of={dashboard} keys={firstPageReads()} />}
           />
-          {dashboard.data.estate.tyreCount === 0 && (
-            <EmptyState title={absenceLabel("noTyres")} headingLevel={2} className="overview-wide">
-              {absenceLabel("noTyresBody")}
-            </EmptyState>
-          )}
+          <Load of={theDepots()} beside>
+            {() => null}
+          </Load>
+          <Load of={dashboard}>
+            {(body) => (
+              <div className="overview-grid">
+                <ValueAtRiskHero
+                  valueAtRisk={body.valueAtRisk}
+                  belowThreshold={body.belowThreshold}
+                  moneyVisible={body.moneyVisible}
+                  depot={params.depot}
+                />
+                <DashboardTiles body={body} depot={params.depot} />
+                <DashboardPanels
+                  body={body}
+                  params={params}
+                  depotName={nameOfDepot(depots, params.depot)}
+                  onChange={show}
+                  canClearDepotFilter={params.depot !== undefined && actor?.scope === "TENANT"}
+                />
+                {body.estate.tyreCount === 0 && (
+                  <EmptyState
+                    kind="nothing yet"
+                    icon={TyreIcon}
+                    title={absenceLabel("noTyres")}
+                    headingLevel={2}
+                    className="overview-wide"
+                  >
+                    {absenceLabel("noTyresBody")}
+                  </EmptyState>
+                )}
+              </div>
+            )}
+          </Load>
         </div>
       )}
-    </div>
+    </Load>
   );
 }

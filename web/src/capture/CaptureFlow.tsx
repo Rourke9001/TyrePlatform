@@ -1,10 +1,14 @@
 import type { ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate } from "react-router";
 
+import { answerOf } from "../api/answerOf";
 import { ApiError, type ErrorCode } from "../api/apiError";
-import { bearerMode, stampSubject } from "../api/token";
-import { ACCESS_COPY, failureOf, useActor } from "../auth/actorContext";
+import { askNow } from "../api/fetchNow";
+import { allowFreshTokenAgain, bearerMode, stampSubject } from "../api/token";
+import { useFailure } from "../api/useFailure";
+import { ACCESS_COPY, failureOf, SIGN_IN_UNAVAILABLE, useActor } from "../auth/actorContext";
 import { SignInButton } from "../auth/SignInButton";
 import { Button } from "../ui/Button";
 import { inertOutside } from "../ui/inertOutside";
@@ -16,7 +20,7 @@ import { CaptureStart } from "./CaptureStart";
 import { ConfirmDiscard } from "./ConfirmDiscard";
 import type { CellKey, RecordedWarning } from "./draft";
 import { resumeCapturePath, InspectionEnded, saveHeader } from "./draft";
-import { TreadStepUnknown, useCaptureContext } from "./captureContext";
+import { captureContextKey, TreadStepUnknown, useCaptureContext } from "./captureContext";
 import { attemptSend, heldBy, listOutbox, submitDraft } from "./outbox";
 import { flushPhotos } from "./photoQueue";
 import { mayCarry } from "./sendRules";
@@ -76,7 +80,7 @@ async function outcomeAfterFault(clientUuid: string): Promise<Outcome> {
 }
 
 function refusalWords(error: unknown, what: string): string | null {
-  if (!(error instanceof ApiError) || error.status !== 403) return null;
+  if (!(error instanceof ApiError) || answerOf(error) !== "refused") return null;
   if (error.code === "tenant_inactive") return ACCESS_COPY["tenant-inactive"].body;
   if (error.code === "not_provisioned") return ACCESS_COPY["not-set-up"].body;
   return `You do not have permission to inspect ${what}. Ask your fleet office to check you are assigned to it.`;
@@ -95,21 +99,20 @@ function settingWords(error: unknown): string | null {
 type Answer =
   { kind: "refused" | "setting" | "unavailable"; said: string } | { kind: "signed-out" | "signal" };
 
-function answerOf(error: unknown, refused: string): Answer {
+function captureAnswer(error: unknown, refused: string): Answer {
   const refusal = refusalWords(error, refused);
   if (refusal !== null) return { kind: "refused", said: refusal };
   const setting = settingWords(error);
   if (setting !== null) return { kind: "setting", said: setting };
-  const failure = failureOf(error);
-  if (failure === "unavailable") {
-    return { kind: "unavailable", said: ACCESS_COPY.unavailable.body };
+  if (error instanceof ApiError && error.code === "auth_unavailable") {
+    return { kind: "unavailable", said: SIGN_IN_UNAVAILABLE };
   }
-  return { kind: failure === "signed-out" ? "signed-out" : "signal" };
+  return { kind: failureOf(error) === "signed-out" ? "signed-out" : "signal" };
 }
 
 function memberErrorReloadWontClear(stale: readonly { error: unknown }[]): unknown {
   const first = (kind: Answer["kind"]) =>
-    stale.find((m) => answerOf(m.error, "a unit on this rig").kind === kind);
+    stale.find((m) => captureAnswer(m.error, "a unit on this rig").kind === kind);
   return (first("refused") ?? first("setting") ?? first("unavailable") ?? stale[0])?.error;
 }
 
@@ -126,18 +129,6 @@ function AnswerControls({
 }) {
   const block = emphasis === "primary";
   if (answer.kind === "refused") return <BackToWork block={block} />;
-  if (answer.kind === "unavailable") {
-    return (
-      <Button
-        variant={emphasis}
-        size="glove"
-        block={block}
-        onClick={() => window.location.reload()}
-      >
-        Try again
-      </Button>
-    );
-  }
   const signedOut = answer.kind === "signed-out";
   return (
     <>
@@ -146,9 +137,12 @@ function AnswerControls({
         variant={signedOut ? "secondary" : emphasis}
         size="glove"
         block={block}
-        onClick={onReload}
+        onClick={() => {
+          allowFreshTokenAgain();
+          onReload();
+        }}
       >
-        {reloadLabel}
+        {answer.kind === "unavailable" ? "Try again" : reloadLabel}
       </Button>
     </>
   );
@@ -170,7 +164,7 @@ function RefreshNotice({
   onReload: () => void;
 }) {
   const tenantDate = useTenantDate();
-  const answer = answerOf(error, refused);
+  const answer = captureAnswer(error, refused);
   const shows = `Showing the copy from ${tenantDate(new Date(copyAt))}.`;
   let sentence: string;
   if ("said" in answer) {
@@ -212,7 +206,7 @@ function LoadFailure({
   onReload: () => void;
   wayBack?: boolean;
 }) {
-  const answer = answerOf(error, refused);
+  const answer = captureAnswer(error, refused);
   const reason =
     "said" in answer
       ? answer.said
@@ -254,6 +248,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     needsTask,
     resumedDraft,
   });
+  const client = useQueryClient();
   const faults = useStorageFaults();
   const resumedStartedAt = lifecycle.resumedStartedAt ?? undefined;
   const motive = useCaptureContext(vehicleId, resumedStartedAt, draftLoaded);
@@ -287,8 +282,11 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
     !lifecycle.otherDriverHeld &&
     (resumedDraft === null || gate.kind === "resume");
   useUnitSummary(working ? (contexts ?? null) : null, draft, setDraft);
+  const motiveFailure = useFailure(motive);
+  const reloadMotive = () => void askNow(client, captureContextKey(vehicleId, resumedStartedAt));
   const vehicleStale = motive.isError && motive.data !== undefined;
-  const vehicleRefused = vehicleStale && answerOf(motive.error, "this vehicle").kind === "refused";
+  const vehicleRefused =
+    vehicleStale && captureAnswer(motive.error, "this vehicle").kind === "refused";
 
   const labels = useUnitLabels();
   const progress = deriveProgress(contexts, draft, openedAt, labels);
@@ -389,7 +387,10 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
         afterFault={outcome.afterFault}
       />
     );
-  } else if (!draftLoaded || (heldMotive === undefined && motive.isPending)) {
+  } else if (
+    !draftLoaded ||
+    (heldMotive === undefined && motive.isPending && motiveFailure === null)
+  ) {
     body = <p className="cap-wait">Loading…</p>;
   } else if (lifecycle.otherDriverHeld) {
     body = (
@@ -470,12 +471,13 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
   } else if (!shownMotive || (screen === "start" && vehicleRefused)) {
     body = (
       <LoadFailure
-        error={motive.error}
+        error={motiveFailure}
         refused="this vehicle"
         loading="this vehicle"
-        saved={false}
+        saved={resumedDraft !== null}
         reloadLabel="Reload vehicle"
-        onReload={() => void motive.refetch()}
+        onReload={reloadMotive}
+        wayBack
       />
     );
   } else if (screen === "start") {
@@ -493,7 +495,7 @@ export function CaptureFlow({ vehicleId, taskId }: { vehicleId: string; taskId: 
             copyAt={Math.min(...failedAt)}
             reloadLabel={vehicleStale ? "Reload vehicle" : "Reload rig"}
             onReload={() => {
-              if (vehicleStale) void motive.refetch();
+              if (vehicleStale) reloadMotive();
               refetchStaleMembers();
             }}
           />

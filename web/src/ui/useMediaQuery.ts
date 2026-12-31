@@ -3,6 +3,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { breakpoint } from "../theme/tokens";
 
 export const PHONE_QUERY = `(max-width: ${breakpoint.phone}px)`;
+export const LOW_QUERY = "(max-height: 350px)";
 
 export function useMediaQuery(query: string): boolean {
   const list = useMemo(() => window.matchMedia(query), [query]);
@@ -22,4 +23,8 @@ export function useMediaQuery(query: string): boolean {
 
 export function usePhone(): boolean {
   return useMediaQuery(PHONE_QUERY);
+}
+
+export function useLowWindow(): boolean {
+  return useMediaQuery(LOW_QUERY);
 }

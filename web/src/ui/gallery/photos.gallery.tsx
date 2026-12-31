@@ -18,7 +18,7 @@ const ignore = () => undefined;
 const SUBJECT = "LINK-A position 3";
 const REASON = "Show the cut on the sidewall.";
 
-const STATES: PhotoState[] = ["saved", "waiting", "sending", "sent", "failed"];
+const STATES: PhotoState[] = ["saved", "oldTyre", "waiting", "sending", "sent", "failed"];
 const PHOTOS: Photo[] = STATES.map((state) => ({ id: state, src: SAMPLE, state }));
 
 const GALLERY: GalleryPhoto[] = [

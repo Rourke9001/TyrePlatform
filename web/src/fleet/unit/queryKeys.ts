@@ -46,8 +46,12 @@ export function tyresKey(tenantKey: string): QueryKey {
   return ["tyres", tenantKey];
 }
 
+export function tyreHistoryPrefix(tenantKey: string): QueryKey {
+  return [...tyresKey(tenantKey), "history"];
+}
+
 export function tyreHistoryKey(tenantKey: string, tyreId: string): QueryKey {
-  return [...tyresKey(tenantKey), "history", tyreId];
+  return [...tyreHistoryPrefix(tenantKey), tyreId];
 }
 
 export function tyreCatalogueKey(tenantKey: string): QueryKey {
@@ -116,8 +120,12 @@ export function exceptionsKey(tenantKey: string, params: ExceptionsParams = {}):
   return ["exceptions", tenantKey, params];
 }
 
+export function exceptionRecordPrefix(tenantKey: string): QueryKey {
+  return ["exception", tenantKey];
+}
+
 export function exceptionRecordKey(tenantKey: string, id: string): QueryKey {
-  return ["exception", tenantKey, id];
+  return [...exceptionRecordPrefix(tenantKey), id];
 }
 
 export function atRiskKey(tenantKey: string, depot?: string): QueryKey {
@@ -162,5 +170,14 @@ export function dashboardRefreshKeys(tenantKey: string): QueryKey[] {
     ["spares", tenantKey],
     ["exceptions", tenantKey],
     ["at-risk", tenantKey],
+  ];
+}
+
+export function fitmentRefreshKeys(tenantKey: string, unitIds: string[]): QueryKey[] {
+  return [
+    ...unitIds.flatMap((id) => [unitKey(id), unitFitmentsKey(id), unitConditionKey(id)]),
+    tyresKey(tenantKey),
+    openFitmentsKey(tenantKey),
+    vehiclesKey(tenantKey),
   ];
 }

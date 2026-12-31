@@ -19,7 +19,7 @@ which does the same with one subagent at a time.
    `git fetch origin` and
    `git checkout --no-track -b TYRE-123-short-description origin/develop`.
 
-3. **Spec**, if it is large.
+3. **Spec** with its **trial**, if it is large.
 
 4. **Plan**, unless it is small: `superpowers:writing-plans`.
 
@@ -28,7 +28,8 @@ which does the same with one subagent at a time.
    step 9 every bug the plan does not fix, and every finding you think is wrong.
 
 6. **Build**, with `superpowers:subagent-driven-development` when the plan has three or
-   more tasks. Then run `/comment-audit`.
+   more tasks. If the plan starts with a shared part, stop after it and do steps 8 and 9 on those
+   commits, with `<run>/part` for `<run>`. Then build the rest, and run `/comment-audit`.
 
 7. **Pull request.** On the branch, delete this job's row from
    `docs/implementation-order.md` and correct any other line there that names its keys.
@@ -48,8 +49,11 @@ which does the same with one subagent at a time.
 9. **Review.** You wrote the code, so you do not judge it. Do steps 2 to 4 of
    `.claude/commands/review-pr.md` in this checkout, without the worktree, and change
    nothing while they run. `<run>` is the report folder. Add the bugs from step 5 and the visual
-   report to the raw findings. Then follow the review loop. Each round's review starts from the
-   commit before the round. Record the last pass under Decisions as `Minor batch: <before>..<after>`.
+   report to the raw findings. Tell the verifier when this is the first review of the ticket or of
+   its shared part. Save its report as `<run>/review-<id>.md`. After review 0 run
+   `make brake-check RUN=<run>`, and send back a report that it cannot read. Then follow the review
+   loop. Each round's review starts from the commit before the round. Record the last pass under
+   Decisions as `Minor batch: <before>..<after>`.
 
 10. **Hand over** when the spec is deleted, `make visual-gate RUN=<run>` passes and CI is
     green on the last commit pushed.

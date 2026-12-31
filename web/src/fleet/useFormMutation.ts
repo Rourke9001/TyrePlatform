@@ -1,9 +1,12 @@
 import { useMutation, useQueryClient, type QueryKey } from "@tanstack/react-query";
 
+import { firstPageReads } from "../office/reads";
+
 export interface UseFormMutationOptions<TVars, TResult> {
   mutate: (vars: TVars) => Promise<TResult>;
   invalidate: QueryKey[];
   onSuccess?: (result: TResult) => void;
+  onError?: (error: Error, vars: TVars) => void;
 }
 
 export interface UseFormMutationResult<TVars, TResult> {
@@ -22,12 +25,14 @@ export function useFormMutation<TVars, TResult>(
 
   const mutation = useMutation({
     mutationFn: options.mutate,
+    networkMode: "always",
     onSuccess: (result) => {
-      for (const key of options.invalidate) {
+      for (const key of [...options.invalidate, ...firstPageReads()]) {
         void queryClient.invalidateQueries({ queryKey: key });
       }
       options.onSuccess?.(result);
     },
+    onError: options.onError,
   });
 
   return {

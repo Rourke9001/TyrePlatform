@@ -11,7 +11,7 @@ async function refused(code: string, filePath: string): Promise<number> {
   const fatal = messages.find((m) => m.fatal);
   if (fatal) throw new Error(`${filePath}: the planted file did not parse: ${fatal.message}`);
   return messages.filter(
-    (m) => m.ruleId === "no-restricted-syntax" && m.message.startsWith("Only src/shell/RouteTitle"),
+    (m) => m.ruleId === "no-restricted-syntax" && m.message.startsWith("Only src/shell/Page.tsx"),
   ).length;
 }
 
@@ -39,7 +39,7 @@ describe("a write to the page's title", { timeout: 60_000 }, () => {
     },
   );
 
-  it.each(["src/shell/RouteTitle.tsx", "src/routes.test.tsx"])("is allowed in %s", async (path) => {
+  it.each(["src/shell/Page.tsx", "src/routes.test.tsx"])("is allowed in %s", async (path) => {
     expect(await refused(write, path)).toBe(0);
   });
 

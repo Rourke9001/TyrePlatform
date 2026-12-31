@@ -10,10 +10,6 @@
   animation: tr-dialog-fade var(--motion-medium) var(--motion-ease);
 }
 
-.tr-dialog__scrim--contained {
-  position: absolute;
-}
-
 @keyframes tr-dialog-fade {
   from {
     opacity: 0;
@@ -34,6 +30,8 @@
   width: min(440px, 100%);
   max-height: 100%;
   overflow-y: auto;
+  scroll-padding-block: var(--space-2);
+  overflow-wrap: anywhere;
   padding: var(--space-6);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -44,18 +42,6 @@
 
 .tr-dialog:focus {
   outline: none;
-}
-
-.tr-dialog__icon {
-  flex: none;
-  align-self: flex-start;
-  display: grid;
-  place-items: center;
-  width: var(--target-min);
-  height: var(--target-min);
-  border-radius: 50%;
-  background: var(--critical-soft);
-  color: var(--critical-text);
 }
 
 .tr-dialog__title {
@@ -72,18 +58,25 @@
 }
 
 .tr-dialog__body {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  margin: 0;
   color: var(--ink-secondary);
 }
 
 .tr-dialog__actions {
   flex: none;
   display: flex;
-  flex-wrap: wrap-reverse;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
   margin-top: var(--space-3);
+}
+
+@media (max-height: 350px) {
+  .tr-dialog__scrim {
+    padding: var(--space-2);
+  }
+
+  .tr-dialog {
+    gap: var(--space-2);
+    padding: var(--space-4);
+  }
 }

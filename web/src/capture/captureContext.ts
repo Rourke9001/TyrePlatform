@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 
 import { apiGet } from "../api/client";
-import { retryQuery } from "../api/apiError";
+import { askAgain } from "../api/answerOf";
 import { getDevTenantId } from "../api/devTenant";
 import { fetchNow } from "../api/fetchNow";
 import type { UnitKind } from "../api/vehicles";
@@ -114,11 +114,9 @@ export async function fetchCaptureContext(
 
 const tenantPart = () => getDevTenantId() ?? "default";
 
-export const captureContextsOf = (vehicleId: string) => [
-  "capture-context",
-  tenantPart(),
-  vehicleId,
-];
+export const allCaptureContexts = () => ["capture-context", tenantPart()];
+
+export const captureContextsOf = (vehicleId: string) => [...allCaptureContexts(), vehicleId];
 
 export const captureContextKey = (vehicleId: string, draftStartedAt?: string) => [
   ...captureContextsOf(vehicleId),
@@ -132,7 +130,7 @@ function contextRead(client: QueryClient, vehicleId: string, draftStartedAt?: st
     queryFn: () => fetchCaptureContext(vehicleId, draftStartedAt),
     gcTime: Infinity,
     retry: (failures: number, error: unknown) =>
-      client.getQueryData(queryKey) === undefined && retryQuery(failures, error),
+      client.getQueryData(queryKey) === undefined && askAgain(failures, error),
   };
 }
 
@@ -170,9 +168,7 @@ export async function refetchLoadedCaptureContexts(
   timeZone: string,
 ): Promise<void> {
   const fetches: Promise<void>[] = [];
-  for (const entry of client
-    .getQueryCache()
-    .findAll({ queryKey: ["capture-context", tenantPart()] })) {
+  for (const entry of client.getQueryCache().findAll({ queryKey: allCaptureContexts() })) {
     const [, , vehicleId, startedAt] = entry.queryKey;
     if (entry.state.data === undefined || typeof vehicleId !== "string") continue;
     const draftStartedAt = typeof startedAt === "string" ? startedAt : undefined;

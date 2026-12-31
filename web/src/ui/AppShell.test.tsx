@@ -1,9 +1,10 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router";
+import { lazy, Suspense, type ReactNode } from "react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
+import { deferred } from "../test/deferred";
 import { forceNarrow, TestMediaQueryList } from "../test/media";
 import { stubResize } from "../test/resize";
 import { AppShell, type NavGroup } from "./AppShell";
@@ -29,12 +30,12 @@ const nav: NavGroup[] = [
 ];
 
 function renderShell(
-  path = "/fleet/tyres/retreads",
+  path: string | string[] = "/fleet/tyres/retreads",
   groups: NavGroup[] = nav,
   page: ReactNode = null,
 ) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
+    <MemoryRouter initialEntries={typeof path === "string" ? [path] : path}>
       <AppShell
         nav={groups}
         brand={<span>Sandbox Fleet</span>}
@@ -54,6 +55,15 @@ function renderShell(
         {page}
       </AppShell>
     </MemoryRouter>,
+  );
+}
+
+function Back() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => void navigate(-1)}>
+      Back
+    </button>
   );
 }
 
@@ -130,6 +140,56 @@ describe("AppShell", () => {
     }
   });
 
+  it.each([
+    ["another page", "/fleet"],
+    ["the same page without its filter", "/"],
+  ])("closes the drawer when Back leads to %s", async (_, before) => {
+    const restore = forceNarrow();
+    try {
+      const user = userEvent.setup();
+      renderShell([before, "/?band=low"], nav, <Back />);
+      const menu = screen.getByRole("button", { name: "Menu" });
+      await user.click(menu);
+      expect(menu).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+      expect(menu).toHaveFocus();
+    } finally {
+      restore();
+    }
+  });
+
+  it("closes the drawer at once when the chosen page is slow, and leaves it alone when the page comes", async () => {
+    const restore = forceNarrow();
+    const code = deferred<{ default: () => ReactNode }>();
+    const Units = lazy(() => code.promise);
+    try {
+      const user = userEvent.setup();
+      renderShell(
+        "/",
+        nav,
+        <Suspense fallback={<p>Loading.</p>}>
+          <Routes>
+            <Route path="/" element={<p>The dashboard</p>} />
+            <Route path="/fleet" element={<Units />} />
+          </Routes>
+        </Suspense>,
+      );
+      const menu = screen.getByRole("button", { name: "Menu" });
+      await user.click(menu);
+      await user.click(screen.getByRole("link", { name: "Units" }));
+      expect(screen.getByText("The dashboard")).toBeVisible();
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+
+      await user.click(menu);
+      code.resolve({ default: () => <p>The units</p> });
+      expect(await screen.findByText("The units")).toBeVisible();
+      expect(menu).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      restore();
+    }
+  });
+
   it("holds focus in the open drawer and hands it back to Menu on Escape", async () => {
     const restore = forceNarrow();
     try {
@@ -196,12 +256,45 @@ describe("AppShell", () => {
     }
   });
 
+  it("keeps the page behind the open drawer from scrolling, and as wide as with its scrollbar", async () => {
+    const restore = forceNarrow();
+    const html = document.documentElement;
+    const width = vi
+      .spyOn(html, "clientWidth", "get")
+      .mockImplementation(() => (html.style.overflow === "hidden" ? 640 : 625));
+    try {
+      const user = userEvent.setup();
+      renderShell("/");
+      await user.click(screen.getByRole("button", { name: "Menu" }));
+      expect(html).toHaveStyle({ overflow: "hidden", paddingRight: "15px" });
+      await user.keyboard("{Escape}");
+      expect(html.style.overflow).toBe("");
+      expect(html.style.paddingRight).toBe("");
+    } finally {
+      width.mockRestore();
+      restore();
+    }
+  });
+
   it("hides the closed drawer with visibility below 1024px", () => {
     const narrow = /@media \(max-width: 1023px\) \{([\s\S]*?)\n\}/.exec(shellCss)?.[1] ?? "";
     expect(narrow).toMatch(/\.tr-shell__side \{[^}]*visibility: hidden;/);
     expect(narrow).toMatch(
       /\.tr-shell\[data-open="true"\] \.tr-shell__side \{[^}]*visibility: visible;/,
     );
+  });
+
+  it("prints the sidebar once, and not on every page of the paper", () => {
+    const print = /@media print \{([\s\S]*?)\n\}/.exec(shellCss)?.[1] ?? "";
+    expect(print).toMatch(/\.tr-shell__side \{[^}]*position: absolute;/);
+  });
+
+  it("puts the outbox and sign-in lines beside the sidebar, never under it", () => {
+    renderShell();
+    const column = screen.getByRole("main").parentElement;
+    expect(column).toContainElement(screen.getByText("Nothing waiting to send"));
+    expect(column).toContainElement(screen.getByText("Signed in"));
+    expect(column).not.toContainElement(screen.getByRole("navigation", { name: "Main" }));
   });
 
   it("renders no nav and no menu button when the actor may open no page", () => {
@@ -224,11 +317,9 @@ describe("AppShell", () => {
     try {
       const { unmount } = renderShell();
       act(() => layout.resize());
-      expect(html.style.getPropertyValue("scroll-padding-top")).toBe(
-        "calc(117px + var(--space-2))",
-      );
+      expect(html.style.getPropertyValue("--covered-top")).toBe("117px");
       unmount();
-      expect(html.style.getPropertyValue("scroll-padding-top")).toBe("");
+      expect(html.style.getPropertyValue("--covered-top")).toBe("");
     } finally {
       layout.restore();
     }

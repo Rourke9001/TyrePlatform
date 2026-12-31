@@ -5,8 +5,17 @@ import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 
 import { ActorContext, type ActorState, type AuthFailure } from "../auth/actorContext";
+import type { OnboardingProgress } from "../api/vehicles";
 import type { Me } from "../auth/me";
-import type { FitmentHistoryRow, OpenFitment, Unit, UnitPosition } from "../api/units";
+import { PageReads } from "../office/PageReads";
+import type {
+  FitmentHistoryRow,
+  LastReading,
+  OpenFitment,
+  ReadingFinding,
+  Unit,
+  UnitPosition,
+} from "../api/units";
 import type {
   DashboardBody,
   ExceptionRow,
@@ -27,7 +36,9 @@ import type { CaptureContext } from "../capture/captureContext";
 import type { HistoryEntryOf, Tyre, TyreHistoryEntry, TyreHistoryRecord } from "../api/tyres";
 
 export function testQueryClient(): QueryClient {
-  return new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+  return new QueryClient({
+    defaultOptions: { queries: { networkMode: "offlineFirst", retry: false, retryDelay: 0 } },
+  });
 }
 
 export function me(overrides: Partial<Me> = {}): Me {
@@ -80,7 +91,8 @@ export function renderWithActor(
     actor = {},
     client = testQueryClient(),
   } = options;
-  const content = withRouter ? createElement(MemoryRouter, { initialEntries }, ui) : ui;
+  const page = createElement(PageReads, null, ui);
+  const content = withRouter ? createElement(MemoryRouter, { initialEntries }, page) : page;
   return render(
     createElement(
       ActorContext.Provider,
@@ -129,6 +141,33 @@ export function openFitment(overrides: Partial<OpenFitment> = {}): OpenFitment {
   };
 }
 
+export function lastReading(overrides: Partial<LastReading> = {}): LastReading {
+  return {
+    inspectionId: "i0",
+    readingId: "r0",
+    submittedAt: "2026-11-16T08:00:00Z",
+    severity: null,
+    findings: [],
+    treadsMm: [6, 5.5, 5],
+    treadAnatomy: ["OUTER", "CENTRE", "INNER"],
+    orientationKnown: true,
+    governingIndex: 2,
+    ...overrides,
+  };
+}
+
+export function readingFinding(overrides: Partial<ReadingFinding> = {}): ReadingFinding {
+  return {
+    ruleCode: "FR-EXC-020",
+    ruleName: "Tread below removal threshold",
+    severity: "CRITICAL",
+    measureMm: 5,
+    measurePct: null,
+    closedByHand: false,
+    ...overrides,
+  };
+}
+
 export function unitPosition(overrides: Partial<UnitPosition> & { id: string }): UnitPosition {
   return {
     code: "POS1",
@@ -156,6 +195,7 @@ export function unit(overrides: Partial<Unit> = {}): Unit {
     configurationId: "c1",
     configurationName: "6x4 horse",
     homeDepotId: null,
+    homeDepotName: null,
     operatingGroupId: null,
     operatingGroupName: null,
     tyresFitted: null,
@@ -515,6 +555,12 @@ export function dashboardBody(overrides: Partial<DashboardBody> = {}): Dashboard
   };
 }
 
+export function onboardingProgress(
+  overrides: Partial<OnboardingProgress> = {},
+): OnboardingProgress {
+  return { unitCount: 2, positionsExpected: 20, tyresFitted: 17, pctFitted: 85, ...overrides };
+}
+
 export function exceptionRow(
   overrides: Partial<ExceptionRow> & { subjectId: string },
 ): ExceptionRow {
@@ -536,6 +582,7 @@ export function exceptionRow(
     positionCode2: null,
     isSpare: false,
     tyreId: "t1",
+    tyreId2: null,
     displayCode: "2102BAC7",
     inspectionId: "i1",
     observedAt: "2026-07-23T05:46:30Z",

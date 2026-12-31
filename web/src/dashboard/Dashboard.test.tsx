@@ -1,19 +1,24 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
-import { lazy, Suspense, type ReactElement } from "react";
-import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import type { ReactElement } from "react";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { SpareRow } from "../api/dashboard";
 import { getDevTenantId } from "../api/devTenant";
 import { ActorContext } from "../auth/actorContext";
+import { PageReads } from "../office/PageReads";
 import {
   dashboardBody,
+  onboardingProgress,
   renderWithActor,
   requestedUrl,
   respond,
   signedInAs,
+  spareRow,
 } from "../test/fixtures";
+import { fakeServer, held, ok, refuse } from "../test/fakeServer";
 import { expectNoLegalClaim } from "../test/spoken";
 import Dashboard from "./Dashboard";
 import { PERIOD_SETTLE_MS } from "./dashboardParams";
@@ -23,7 +28,9 @@ function renderWithDefaultRetries(ui: ReactElement) {
   return render(
     <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet"] })}>
       <QueryClientProvider client={client}>
-        <MemoryRouter>{ui}</MemoryRouter>
+        <MemoryRouter>
+          <PageReads>{ui}</PageReads>
+        </MemoryRouter>
       </QueryClientProvider>
     </ActorContext.Provider>,
   );
@@ -40,6 +47,9 @@ function stubApi(body = dashboardBody()) {
     }
     if (url.startsWith("/api/depots")) {
       return Promise.resolve(respond(200, [{ id: "d1", name: "Johannesburg", type: "DEPOT" }]));
+    }
+    if (url === "/api/onboarding-progress") {
+      return Promise.resolve(respond(200, onboardingProgress()));
     }
     return Promise.resolve(respond(404, { code: "not_found", message: "no" }));
   });
@@ -152,31 +162,6 @@ async function expectPickerOffers(names: string[]) {
   );
 }
 
-function slowPage() {
-  let open!: () => void;
-  const loaded = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  const Page = lazy(() => loaded.then(() => ({ default: () => <p>Slow page</p> })));
-  return {
-    Page,
-    open: () =>
-      act(async () => {
-        open();
-        await loaded;
-      }),
-  };
-}
-
-function Back() {
-  const navigate = useNavigate();
-  return (
-    <button type="button" onClick={() => void navigate(-1)}>
-      Back
-    </button>
-  );
-}
-
 beforeEach(() => {
   stubApi();
 });
@@ -201,7 +186,7 @@ describe("Dashboard", () => {
     expectNoLegalClaim(document.body);
   });
 
-  it("refetches only when Refresh is pressed, the spares with it", async () => {
+  it("reads the figures and the spares again when Refresh is pressed", async () => {
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet", "ViewValuation"],
       withRouter: true,
@@ -213,23 +198,26 @@ describe("Dashboard", () => {
     await waitFor(() => expect(calls("/api/spares")).toHaveLength(2));
   });
 
-  it("does not refetch when the window regains focus", async () => {
+  it.each([
+    ["not at all while the figures are under a minute old", 59_000, 1],
+    ["once when they are older than that", 61_000, 2],
+  ])("reads again when the window comes back: %s", async (_, age, times) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     renderWithActor(<Dashboard />, {
       capabilities: ["ViewFleet", "ViewValuation"],
       withRouter: true,
     });
     await screen.findByText("R16,537.50");
-    expect(calls("/api/dashboard")).toHaveLength(1);
+    await waitFor(() => expect(calls("/api/spares")).toHaveLength(1));
+    vi.setSystemTime(Date.now() + age);
     try {
-      // TanStack Query handles a focus change asynchronously, so a refetch would
-      // show only after these microtasks.
-      await act(async () => {
+      act(() => {
         focusManager.setFocused(false);
         focusManager.setFocused(true);
-        await Promise.resolve();
-        await Promise.resolve();
       });
-      expect(calls("/api/dashboard")).toHaveLength(1);
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+      expect(calls("/api/dashboard")).toHaveLength(times);
+      expect(calls("/api/spares")).toHaveLength(times);
     } finally {
       focusManager.setFocused(undefined);
     }
@@ -241,7 +229,7 @@ describe("Dashboard", () => {
       vi.fn(() => Promise.reject(new TypeError("Failed to fetch"))),
     );
     renderWithDefaultRetries(<Dashboard />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("The dashboard didn't load");
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the dashboard.");
     expect(calls("/api/dashboard")).toHaveLength(1);
   });
 
@@ -290,7 +278,7 @@ describe("Dashboard", () => {
         initialEntries: [entry],
       });
       await screen.findByText("R16,537.50");
-      expect(await screen.findByText("Depots did not load")).toBeInTheDocument();
+      expect(await screen.findByText("We could not load the depots.")).toBeInTheDocument();
     },
   );
 
@@ -302,7 +290,7 @@ describe("Dashboard", () => {
       withRouter: true,
       initialEntries: ["/?depot=d1"],
     });
-    await screen.findByText("Depots did not load");
+    await screen.findByText("We could not load the depots.");
     expect(depotPicker()).toHaveDisplayValue("Depot not listed");
     await expectPickerOffers(["All depots", "Depot not listed"]);
     await user.selectOptions(depotPicker(), "All depots");
@@ -553,77 +541,20 @@ describe("Dashboard", () => {
     ]);
   });
 
-  it.each([
-    {
-      how: "follows a link",
-      initialEntries: ["/?from=2026-07-01&to=2026-09-01"],
-      leave: { role: "link", name: "Slow" },
-    },
-    {
-      how: "goes back",
-      initialEntries: ["/slow", "/?from=2026-07-01&to=2026-09-01"],
-      leave: { role: "button", name: "Back" },
-    },
-  ] as const)(
-    "drops a pending period once the manager $how to a page still loading",
-    async ({ initialEntries, leave }) => {
-      const { Page, open } = slowPage();
-      renderWithActor(
-        <Suspense fallback={<p>Loading.</p>}>
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <>
-                  <Link to="/slow">Slow</Link>
-                  <Back />
-                  <Dashboard />
-                </>
-              }
-            />
-            <Route path="/slow" element={<Page />} />
-          </Routes>
-        </Suspense>,
-        { capabilities: ["ViewFleet"], withRouter: true, initialEntries: [...initialEntries] },
-      );
-      await screen.findByText(/^As at /);
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      try {
-        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-        fireEvent.change(screen.getByLabelText("Inflation period from"), {
-          target: { value: "2026-08-01" },
-        });
-        await user.click(screen.getByRole(leave.role, { name: leave.name }));
-        expect(screen.getByLabelText("Inflation period from")).toBeInTheDocument();
-        expect(screen.queryByText("Loading.")).toBeNull();
-        await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
-      } finally {
-        vi.useRealTimers();
-      }
-      await open();
-      expect(calls("/api/dashboard")).toEqual(["/api/dashboard?from=2026-07-01&to=2026-09-01"]);
-      expect(await screen.findByText("Slow page")).toBeInTheDocument();
-    },
-  );
-
-  it("sends a dropped period once the manager comes back before the page loads", async () => {
-    const { Page, open } = slowPage();
+  it("drops a period whose timer fired after a link to another page, before that page was drawn", async () => {
     renderWithActor(
-      <Suspense fallback={<p>Loading.</p>}>
-        <Routes>
-          <Route
-            path="/"
-            element={
-              <>
-                <Link to="/slow">Slow</Link>
-                <Back />
-                <Dashboard />
-              </>
-            }
-          />
-          <Route path="/slow" element={<Page />} />
-        </Routes>
-      </Suspense>,
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <>
+              <Link to="/fleet">Units</Link>
+              <Dashboard />
+            </>
+          }
+        />
+        <Route path="/fleet" element={<p>The units</p>} />
+      </Routes>,
       {
         capabilities: ["ViewFleet"],
         withRouter: true,
@@ -633,25 +564,20 @@ describe("Dashboard", () => {
     await screen.findByText(/^As at /);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       fireEvent.change(screen.getByLabelText("Inflation period from"), {
         target: { value: "2026-08-01" },
       });
-      await user.click(screen.getByRole("link", { name: "Slow" }));
-      await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
-      await user.click(screen.getByRole("button", { name: "Back" }));
+      const link = screen.getByRole("link", { name: "Units" });
+      act(() => {
+        link.click();
+        vi.advanceTimersByTime(PERIOD_SETTLE_MS + 200);
+      });
       await act(() => vi.advanceTimersByTimeAsync(PERIOD_SETTLE_MS + 200));
     } finally {
       vi.useRealTimers();
     }
-    await open();
-    await waitFor(() =>
-      expect(calls("/api/dashboard")).toEqual([
-        "/api/dashboard?from=2026-07-01&to=2026-09-01",
-        "/api/dashboard?from=2026-08-01&to=2026-09-01",
-      ]),
-    );
-    expect(screen.queryByText("Slow page")).toBeNull();
+    expect(screen.getByText("The units")).toBeInTheDocument();
+    expect(calls("/api/dashboard")).toEqual(["/api/dashboard?from=2026-07-01&to=2026-09-01"]);
   });
 
   it("sends a period whose timer fired while a same-page link was still rendering", async () => {
@@ -738,9 +664,120 @@ describe("Dashboard", () => {
       return answer ? answer(input) : Promise.reject(new Error("no stub"));
     });
     renderWithActor(<Dashboard />, { capabilities: ["ViewFleet"], withRouter: true });
-    expect(await screen.findByRole("alert")).toHaveTextContent("The dashboard didn't load");
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the dashboard.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("R16,537.50")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("Dashboard while a filter hides rows or a read fails", () => {
+  const FIGURES = "GET /api/dashboard";
+  const SPARES = "GET /api/spares";
+  const DEPOTS = "GET /api/depots";
+  const failed = refuse(500, "internal", "no");
+  const spares = (rows: SpareRow[]) =>
+    ok({ scope: dashboardBody().scope, judgedAt: "TENANT_TODAY", spares: rows });
+  const open = (address: string) =>
+    renderWithActor(<Dashboard />, {
+      capabilities: ["ViewFleet", "ViewValuation"],
+      withRouter: true,
+      initialEntries: [address],
+    });
+  const spare = spareRow({ tyreId: "s1" });
+
+  it("keeps the figures, the spares and a half typed date through a refresh that fails, with one notice", async () => {
+    const server = fakeServer({
+      [FIGURES]: ok(dashboardBody()),
+      [SPARES]: spares([spare]),
+      [DEPOTS]: ok([]),
+    });
+    open("/");
+    await screen.findByRole("cell", { name: "2102BACS" });
+    const from = screen.getByLabelText("Inflation period from");
+    fireEvent.change(from, { target: { value: "2026-07-01" } });
+    server.now(FIGURES, failed);
+    server.now(SPARES, failed);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(
+      await screen.findByText("We could not check the dashboard and the spares."),
+    ).toBeVisible();
+    expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(1);
+    expect(screen.getByText("R16,537.50")).toBeVisible();
+    expect(screen.getByRole("cell", { name: "2102BACS" })).toBeVisible();
+    expect(from).toHaveValue("2026-07-01");
+    expect(screen.getByText(/^Read at \d\d:\d\d$/)).toBeVisible();
+  });
+
+  it("says in their own card that the spares are loading", async () => {
+    fakeServer({ [FIGURES]: ok(dashboardBody()), [SPARES]: held().answer, [DEPOTS]: ok([]) });
+    open("/");
+    const card = await screen.findByRole("region", { name: "Spares" });
+    expect(await within(card).findByText("Loading the spares…")).toBeVisible();
+  });
+
+  it("says in their own card that the spares did not load, and one press asks for them alone", async () => {
+    const server = fakeServer({
+      [FIGURES]: ok(dashboardBody()),
+      [SPARES]: failed,
+      [DEPOTS]: ok([]),
+    });
+    open("/");
+    const card = await screen.findByRole("region", { name: "Spares" });
+    expect(await within(card).findByText("We could not load the spares.")).toBeVisible();
+    server.now(SPARES, spares([spare]));
+    await userEvent.click(within(card).getByRole("button", { name: "Try again" }));
+    expect(await within(card).findByRole("cell", { name: "2102BACS" })).toBeVisible();
+    expect(server.sent(FIGURES)).toHaveLength(1);
+  });
+
+  it("names the depot that hides the spares, and Clear it keeps the dates", async () => {
+    const dates = "from=2026-07-01&to=2026-09-01";
+    const server = fakeServer({
+      [`${FIGURES}?depot=d1&${dates}`]: ok(dashboardBody()),
+      [`${SPARES}?depot=d1`]: spares([]),
+      [`${FIGURES}?${dates}`]: ok(dashboardBody()),
+      [SPARES]: spares([spare]),
+      [DEPOTS]: ok([{ id: "d1", name: "Johannesburg", type: "DEPOT" }]),
+    });
+    open(`/?depot=d1&${dates}`);
+    expect(await screen.findByText("Johannesburg may be hiding the rest.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Clear it" }));
+    expect(await screen.findByRole("cell", { name: "2102BACS" })).toBeVisible();
+    expect(server.sent(`${FIGURES}?${dates}`)).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toHaveFocus();
+  });
+
+  it("says that the chosen period hides the readings, and Clear it goes back to the tenant's window", async () => {
+    const dates = "from=2026-07-01&to=2026-09-01";
+    const base = dashboardBody();
+    fakeServer({
+      [`${FIGURES}?${dates}`]: ok({
+        ...base,
+        inflationCompliance: { ...base.inflationCompliance, bands: [] },
+      }),
+      [FIGURES]: ok(base),
+      [SPARES]: spares([spare]),
+      [DEPOTS]: ok([]),
+    });
+    open(`/?${dates}`);
+    expect(await screen.findByText("The inflation period may be hiding the rest.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Clear it" }));
+    expect(await screen.findByRole("cell", { name: "Critically under target" })).toBeVisible();
+    expect(screen.getByLabelText("Inflation period from")).toHaveValue("");
+  });
+
+  it("says once, at the filter, that the depots did not load, and Try again brings them", async () => {
+    const server = fakeServer({
+      [FIGURES]: ok(dashboardBody()),
+      [SPARES]: spares([spare]),
+      [DEPOTS]: failed,
+    });
+    open("/");
+    expect(await screen.findAllByText("We could not load the depots.")).toHaveLength(1);
+    server.now(DEPOTS, ok([{ id: "d1", name: "Johannesburg", type: "DEPOT" }]));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expectPickerOffers(["All depots", "Johannesburg"]);
+    expect(server.sent(DEPOTS)).toHaveLength(2);
   });
 });

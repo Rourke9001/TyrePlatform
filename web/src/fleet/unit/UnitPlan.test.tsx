@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import unitCss from "./unit.css?raw";
 import { UnitPlan } from "./UnitPlan";
+import { ruleBody } from "../../test/cssRules";
 import { openFitment, unit, unitPosition } from "../../test/fixtures";
 
 describe("the unit plan's sheet", () => {
@@ -15,11 +16,23 @@ describe("the unit plan's sheet", () => {
     );
   });
 
-  it("shows a tile's code at caption size, and wraps it inside the tile on a phone", () => {
-    expect(code).toMatch(/\.unit-plan \.tr-tile__val \{\s*font-size: var\(--type-caption-size\);/);
+  it("shows a tile's code at caption size, and wraps it inside the tile at every width", () => {
+    const anyWidth = /^\.unit-plan \.tr-tile__val \{([^}]*)\}/m.exec(code)?.[1] ?? "";
+    expect(anyWidth).toMatch(/font-size: var\(--type-caption-size\);/);
+    expect(anyWidth).toMatch(/white-space: normal;\s*overflow-wrap: anywhere;/);
+  });
+
+  it("keeps a tile's words clear of its edge on a phone", () => {
     expect(code).toMatch(
-      /@media \(max-width: 640px\) \{\s*\.unit-plan \.tr-tile__val \{\s*white-space: normal;\s*overflow-wrap: anywhere;/,
+      /@media \(max-width: 640px\) \{\s*\.unit-plan \.tr-tile \{\s*padding-inline: 2px;/,
     );
+  });
+
+  it("gives the tiles of an axle, and the spares, one height with their codes on one line", () => {
+    expect(ruleBody(unitCss, ".unit-plan .tr-axle")).toMatch(/align-items: stretch;/);
+    expect(ruleBody(unitCss, ".unit-plan .tr-spares")).toMatch(/align-items: stretch;/);
+    expect(ruleBody(unitCss, ".unit-plan .tr-tile")).toMatch(/grid-template-rows: auto auto 1fr;/);
+    expect(ruleBody(unitCss, ".unit-plan .tr-tile__val")).toMatch(/align-self: start;/);
   });
 });
 

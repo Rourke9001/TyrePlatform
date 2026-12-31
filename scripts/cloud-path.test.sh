@@ -177,7 +177,7 @@ for v in 'check CLOUD=1' 'CLOUD=1 check' 'CLAUDE_CODE_REMOTE=true check'; do
   ok $? "C2 $v runs no docker command"
 done
 out=$(dry -- web-production CLOUD=1)
-[[ "$out" == *'playwright install --with-deps chromium'*'npm run e2e:production' ]] && [ "${out/--with-deps /}" = "$(dry -- web-production)" ]
+[[ "$out" == *'playwright install --with-deps chromium'*'npm run e2e:production -- --project=chromium' ]] && [ "${out/--with-deps /}" = "$(dry -- web-production)" ]
 ok $? "C3 make web-production runs in cloud mode as it does here, and gets the browser's system libraries too"
 out=$(dry -- api-run CLOUD=1)
 [ "$(nth "$out" 1)" = 'bash scripts/cloud-preflight.sh env' ] && ! grep -qiw docker <<<"$out" &&

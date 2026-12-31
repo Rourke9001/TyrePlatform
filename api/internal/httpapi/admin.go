@@ -138,15 +138,23 @@ func createVehicle(s *store.Store) http.HandlerFunc {
 					return refusalError{refusal{
 						status:  http.StatusUnprocessableEntity,
 						code:    codeInvalidSubmission,
-						message: "homeDepotId is required when you manage a depot rather than the whole fleet",
+						message: "Choose the unit's home depot.",
 					}}
 				}
 				if !slices.Contains(a.DepotIDs, *ins.homeDepotID) {
 					return refusalError{refusal{
 						status:  http.StatusUnprocessableEntity,
 						code:    codeInvalidSubmission,
-						message: "homeDepotId must be one of your own depots",
+						message: "The home depot must be one of your own.",
 					}}
+				}
+			}
+			if err := refuseClosedLayout(ctx, tx, ins.configurationID.String()); err != nil {
+				return err
+			}
+			if ins.homeDepotID != nil {
+				if err := refuseUnlessDepotOrStore(ctx, tx, ins.homeDepotID.String()); err != nil {
+					return err
 				}
 			}
 			var id uuid.UUID
@@ -258,6 +266,8 @@ func createUser(s *store.Store) http.HandlerFunc {
 			switch {
 			case lookup == nil && existingActive:
 				return refusalError{refusal{http.StatusConflict, codeEmailTaken, msgEmailTaken}}
+			case lookup == nil && !a.Can(auth.ManageUsers):
+				return refusalError{refusal{http.StatusForbidden, codeReactivateForbidden, msgReactivateForbidden}}
 			case lookup == nil && !ins.reactivate:
 				return refusalError{refusal{http.StatusConflict, codeEmailInactive, msgEmailInactive}}
 			case lookup == nil:

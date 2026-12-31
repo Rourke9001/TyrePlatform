@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 
 import { useActor, useActorSettled } from "../auth/actorContext";
 
@@ -71,19 +71,9 @@ export function tenantHour(at: number | Date, timeZone: string): number {
   return Number(parts.find((p) => p.type === "hour")?.value ?? "0");
 }
 
-export function useTenantToday(): string {
-  const actor = useActor();
-  const [mountedAt] = useState(() => Date.now());
-  return tenantDayIso(mountedAt, actor?.timezone ?? "UTC");
-}
-
 const instantFormatters = new Map<string, Intl.DateTimeFormat>();
 
-export function formatTenantInstant(instant: string | Date, timeZone: string): string {
-  const at = instant instanceof Date ? instant : new Date(instant);
-  if (Number.isNaN(at.getTime())) {
-    return INVALID_INSTANT;
-  }
+function dayAndTime(at: number | Date, timeZone: string): { day: string; time: string } {
   const parts = cached(instantFormatters, timeZone, {
     year: "numeric",
     month: "short",
@@ -93,16 +83,43 @@ export function formatTenantInstant(instant: string | Date, timeZone: string): s
     hourCycle: "h23",
   }).formatToParts(at);
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  return `${part("day")} ${part("month")} ${part("year")} ${part("hour")}:${part("minute")}`;
+  return {
+    day: `${part("day")} ${part("month")} ${part("year")}`,
+    time: `${part("hour")}:${part("minute")}`,
+  };
+}
+
+export function formatTenantInstant(instant: string | Date, timeZone: string): string {
+  const at = instant instanceof Date ? instant : new Date(instant);
+  if (Number.isNaN(at.getTime())) {
+    return INVALID_INSTANT;
+  }
+  const { day, time } = dayAndTime(at, timeZone);
+  return `${day} ${time}`;
+}
+
+export function formatReadAt(at: number, now: number, timeZone: string): string {
+  const { day, time } = dayAndTime(at, timeZone);
+  return tenantDayIso(at, timeZone) === tenantDayIso(now, timeZone)
+    ? `at ${time}`
+    : `at ${time} on ${day}`;
+}
+
+function useTenantZone(): { timeZone: string; provisional: boolean } {
+  const actor = useActor();
+  const settled = useActorSettled();
+  return { timeZone: actor?.timezone ?? "UTC", provisional: settled && actor === null };
+}
+
+export function useReadAt(): (at: number, now: number) => string {
+  const { timeZone, provisional } = useTenantZone();
+  return (at, now) => `${formatReadAt(at, now, timeZone)}${provisional ? " (UTC)" : ""}`;
 }
 
 function useTenantFormat(
   format: (instant: string | Date, timeZone: string) => string,
 ): (instant: string | Date) => string {
-  const actor = useActor();
-  const settled = useActorSettled();
-  const timeZone = actor?.timezone ?? "UTC";
-  const provisional = settled && actor === null;
+  const { timeZone, provisional } = useTenantZone();
   return useCallback(
     (instant: string | Date) => {
       const text = format(instant, timeZone);

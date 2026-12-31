@@ -35,14 +35,17 @@ describe("atRiskClassView", () => {
 });
 
 describe("atRiskLede", () => {
-  it("names the clock, and the depot of a depot view", () => {
-    expect(atRiskLede("TODAY", undefined, undefined)).toBe(
-      "Tyres at or below the removal threshold, judged today",
+  it("says the order of the list, the clock, and the depot of a depot view", () => {
+    expect(atRiskLede(2, "TODAY", undefined, undefined)).toBe(
+      "Tyres at or below the removal threshold, furthest below first, judged today",
     );
-    expect(atRiskLede("TODAY", "d1", "Johannesburg")).toBe(
-      "Tyres at or below the removal threshold, judged today, at Johannesburg",
+    expect(atRiskLede(2, "TODAY", "d1", "Johannesburg")).toBe(
+      "Tyres at or below the removal threshold, furthest below first, judged today, at Johannesburg",
     );
-    expect(atRiskLede("TODAY", "d1", undefined)).toBe(
+  });
+
+  it.each([0, 1])("says no order for a list of %i", (count) => {
+    expect(atRiskLede(count, "TODAY", "d1", undefined)).toBe(
       "Tyres at or below the removal threshold, judged today, at one depot",
     );
   });

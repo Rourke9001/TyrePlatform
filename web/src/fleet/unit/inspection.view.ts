@@ -5,10 +5,10 @@ import type {
   InspectionWarning,
   UnitInspection,
 } from "../../api/inspections";
-import { diagramSide, TREAD_POSITIONS, type DiagramSide } from "../../domain/side";
-import { pressureBasisLabel } from "../../domain/vocabulary";
+import { diagramSide, TREAD_POSITIONS } from "../../domain/side";
+import { differenceLabel, pressureBasisLabel } from "../../domain/vocabulary";
 import { formatCount, formatMm } from "../../format/numbers";
-import { byNaturalCode } from "../../format/naturalOrder";
+import type { TreadTextProps } from "../../ui/TreadText";
 
 export function odometerCell(row: UnitInspection, distanceUnit: string): string {
   const refused = row.odometerOnRecord === false ? " (not on the odometer record)" : "";
@@ -35,31 +35,23 @@ export function voidedText(row: UnitInspection, voidedAtText: string | null): st
   return `Voided${who}${at}.${why}`;
 }
 
-export interface ReadingCells {
-  readings: string[];
-  unitText: "mm";
-  governingIndex: number | null;
-  naming: "named" | "numbered";
-  side?: DiagramSide;
-}
-
-export type ReadingSet = Pick<
+type ReadingSet = Pick<
   InspectionReading,
   "treadsMm" | "treadAnatomy" | "orientationKnown" | "governingIndex" | "side"
 >;
 
-export function readingCells(r: ReadingSet): ReadingCells {
-  const readings = r.treadsMm.map((mm) => mm.toFixed(1));
-  const governingIndex = readings.length === 0 ? null : r.governingIndex;
+export function treadText(r: ReadingSet): TreadTextProps {
   const side = diagramSide(r.side);
   const named =
     side !== undefined &&
     r.orientationKnown === true &&
     r.treadAnatomy.length === TREAD_POSITIONS[side].length &&
     TREAD_POSITIONS[side].every((a, i) => r.treadAnatomy[i] === a);
-  return named
-    ? { readings, unitText: "mm", governingIndex, naming: "named", side }
-    : { readings, unitText: "mm", governingIndex, naming: "numbered" };
+  return {
+    treadsMm: r.treadsMm,
+    governingIndex: r.governingIndex,
+    side: named ? side : undefined,
+  };
 }
 
 export function pressureText(r: InspectionReading, pressureUnit: string): string {
@@ -75,16 +67,11 @@ export function pressureText(r: InspectionReading, pressureUnit: string): string
 export type InspectionRow =
   { kind: "reading"; reading: InspectionReading } | { kind: "absent"; spare: AbsentSpare };
 
-function codeOf(row: InspectionRow): string {
-  return row.kind === "reading" ? row.reading.positionCode : row.spare.positionCode;
-}
-
 export function inspectionRows(detail: InspectionDetail): InspectionRow[] {
-  const rows: InspectionRow[] = [
+  return [
     ...detail.readings.map((reading) => ({ kind: "reading" as const, reading })),
     ...detail.absentSpares.map((spare) => ({ kind: "absent" as const, spare })),
   ];
-  return rows.sort((a, b) => byNaturalCode(codeOf(a), codeOf(b)));
 }
 
 const VALUE_KIND: Record<string, "mm" | "pressure" | "distance"> = {
@@ -106,6 +93,6 @@ export function warningValueText(
   if (kind === undefined || w.enteredValue === null || w.enteredValue.trim() === "") return null;
   const n = Number(w.enteredValue);
   if (!Number.isFinite(n)) return null;
-  if (kind === "mm") return formatMm(n);
+  if (kind === "mm") return [formatMm(n), differenceLabel(w.code)].filter(Boolean).join(" ");
   return `${formatCount(n)} ${kind === "pressure" ? units.pressure : units.distance}`;
 }

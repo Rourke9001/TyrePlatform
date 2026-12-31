@@ -21,6 +21,7 @@ export function FitmentHistory({
   if (rows.length === 0) {
     return (
       <EmptyState
+        kind="nothing yet"
         className="unit-empty"
         icon={TyreIcon}
         title="This unit has no fitment history yet."

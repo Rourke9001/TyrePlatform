@@ -1,9 +1,16 @@
 export const REQUEST_TIMEOUT_SECONDS = 10;
 
+export class TimedOut extends Error {
+  constructor(what: string) {
+    super(`${what} timed out`);
+    this.name = "TimedOut";
+  }
+}
+
 export function deadline(what = "request", ms = REQUEST_TIMEOUT_SECONDS * 1000) {
   const controller = new AbortController();
   const expired = new Promise<never>((_resolve, reject) => {
-    controller.signal.addEventListener("abort", () => reject(new Error(`${what} timed out`)));
+    controller.signal.addEventListener("abort", () => reject(new TimedOut(what)));
   });
   // A rejection nobody awaits raises unhandledrejection, so it is handled here.
   expired.catch(() => undefined);

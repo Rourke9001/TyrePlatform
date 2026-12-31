@@ -1,5 +1,5 @@
 import { ApiError, apiGet } from "../api/client";
-import { lastKnownSubject, rememberTenant } from "../api/token";
+import { lastKnownSubject, rememberAccount } from "../api/token";
 
 export interface Me {
   userId: string;
@@ -16,6 +16,8 @@ export interface Me {
   distanceUnit: string;
 }
 
+export const startsOnMy = (me: Me): boolean => !me.capabilities.includes("ViewFleet");
+
 function refusedByApi(error: unknown): boolean {
   return error instanceof ApiError && error.code === "token_refused";
 }
@@ -29,6 +31,6 @@ export async function fetchMe(): Promise<Me> {
     if (!refusedByApi(error)) throw error;
     me = await apiGet<Me>("/api/me");
   }
-  rememberTenant(me.tenantId, subject);
+  rememberAccount({ tenantId: me.tenantId, startsOnMy: startsOnMy(me) }, subject);
   return me;
 }

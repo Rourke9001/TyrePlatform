@@ -150,7 +150,6 @@ describe("Tread's colours", () => {
     for (const theme of THEME_NAMES) {
       expect(themes[theme].brand).toBe(t.brand);
       expect(themes[theme]["brand-hover"]).toBe(t.brandHover);
-      expect(themes[theme]["brand-pressed"]).toBe(t.brandPressed);
       expect(themes[theme]["on-brand"]).toBe(t.onBrand);
     }
   });
@@ -257,12 +256,11 @@ describe("a custom property that the app reads", () => {
 });
 
 describe("brandVars", () => {
-  it("brandVars returns exactly four properties", () => {
+  it("brandVars returns exactly three properties", () => {
     const t = deriveBrandTheme("#c4271b");
     expect(brandVars(t)).toEqual({
       "--brand": t.brand,
       "--brand-hover": t.brandHover,
-      "--brand-pressed": t.brandPressed,
       "--on-brand": t.onBrand,
     });
   });

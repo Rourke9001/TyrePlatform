@@ -24,8 +24,8 @@ function fitment(overrides: Partial<FleetFitment> & { fitmentId: string }): Flee
   };
 }
 
-function renderScreen() {
-  return renderWithActor(<FitmentList />, { capabilities: ["ViewFleet"], withRouter: true });
+function renderScreen(capabilities = ["ViewFleet"]) {
+  return renderWithActor(<FitmentList />, { capabilities, withRouter: true });
 }
 
 describe("the fitments list", () => {
@@ -80,36 +80,45 @@ describe("the fitments list", () => {
     expect(within(row).getByText(tenantDay)).toBeInTheDocument();
   });
 
-  it("shows a note card when no positions are fitted", async () => {
+  it("sends somebody who may fit a tyre to the units when none is fitted", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(respond(200, []));
+    renderScreen(["ViewFleet", "ManageAssets"]);
+
+    expect(await screen.findByRole("heading", { name: "No tyres fitted yet" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Units" })).toHaveAttribute("href", "/fleet");
+  });
+
+  it("offers no step to somebody who may not fit one", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(200, []));
     renderScreen();
 
-    expect(await screen.findByText(/no positions are currently fitted/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText("Ask someone who manages assets to fit the first one."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
-  it("shows an alert with a retry action when the list fails to load, and recovers on retry", async () => {
+  it("says that the fitments did not load, and shows them on Try again", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(respond(500, { code: "boom", message: "down" }));
     renderScreen();
 
-    await screen.findByRole("alert");
-    const retry = screen.getByRole("button", { name: /retry/i });
-
+    expect(await screen.findByRole("alert")).toHaveTextContent("We could not load the fitments.");
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, [fitment({ fitmentId: "f1", fleetNumber: "HORSE-2" })]),
     );
-    await userEvent.click(retry);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 
     expect(await screen.findByRole("link", { name: "HORSE-2" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("orders units naturally and each unit's rows by position sequence", async () => {
+  it("shows the rows in the order the server sends", async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, [
-        fitment({ fitmentId: "a", fleetNumber: "LINK12", positionCode: "1", sequence: 1 }),
-        fitment({ fitmentId: "b", fleetNumber: "LINK6", positionCode: "2", sequence: 3 }),
         fitment({ fitmentId: "c", fleetNumber: "LINK6", positionCode: "10", sequence: 1 }),
         fitment({ fitmentId: "d", fleetNumber: "LINK6", positionCode: "3", sequence: 2 }),
+        fitment({ fitmentId: "b", fleetNumber: "LINK6", positionCode: "2", sequence: 3 }),
+        fitment({ fitmentId: "a", fleetNumber: "LINK12", positionCode: "1", sequence: 1 }),
       ]),
     );
     renderScreen();

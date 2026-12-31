@@ -29,15 +29,13 @@ come early. The owner can change the order, but not what the last column says.
 
 | # | Launch | Carries | Lane | Before it starts |
 |---|---|---|---|---|
-| 58 | `make pipeline T=TYRE-518` | slice 2, the first job | web | none |
-| 59 | `make pipeline T="TYRE-519 TYRE-520 TYRE-522 TYRE-523 TYRE-524 TYRE-526 TYRE-527 TYRE-528"` | slice 2, eight small fixes | web, API | none |
 | 75 | `make pipeline T="TYRE-545 TYRE-548"` | a form left open past midnight; the build on each inspection | web, capture | none |
 | 79 | `make pipeline T=TYRE-553` | none | database, API, web | none |
 | 86 | `make pipeline T=TYRE-551` | 552: both change the deploy workflow | process | none |
 | 85 | `make pipeline T=TYRE-549` | none | API, process | none |
-| 60 | `make pipeline T=TYRE-531` | slice 3, one way to read | web | none. A large run |
-| 57 | `make pipeline T=TYRE-514` | slice 4, one way to save; folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 | web | row 60. A large run: its spec takes the owner's look at one form in `/dev/design` |
-| 30 | `make pipeline T=TYRE-462` | none. Rows 62, 64, 21 and 65 build their new routes with its key | database, API, web | row 57 |
+| 57 | `make pipeline T=TYRE-514` | slice 4, one way to save, and first of all: a save that replaces something says what it replaces (five serious faults, comment 14913). Folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 | database, API, web | none. A large run: its hard cases are tried in the running app before the plan, and its spec takes the owner's look at one form in `/dev/design` |
+| 30 | `make pipeline T=TYRE-462` | none. Three saves that are stored twice when the answer is lost come first (comment 14914). Rows 62, 64, 21 and 65 build their new routes with its key | database, API, web | row 57, in one pull request with it |
+| 87 | `make pipeline T=TYRE-566` | the driver's first page stands still while it loads, and every small fault left from slices 2 and 3, in one go. Rows 63 and 66 build on it | database, API, web, capture | rows 57 and 30, in one pull request with them. Row 57 rebuilds the forms that some of the faults are in. A large run |
 | 78 | `make pipeline T=TYRE-544` | none | database, API | row 30 |
 | 61 | `make pipeline T=TYRE-521` | slice 5, plain names and a shorter menu | web | two or three people have tried the prototypes. A large run |
 | 23 | `make pipeline T=TYRE-284` | slice 6, which trucks are late | database, API, web | none. Its spec names the read that hands out the on-time figures |
@@ -45,7 +43,7 @@ come early. The owner can change the order, but not what the last column says.
 | 62 | `make pipeline T=TYRE-525` | slice 7, Today; 363 | database, API, web | **BAC's answer: will it use depot managers and technicians?** If it will, row 67 comes before the launch too. A large run |
 | 29 | `make pipeline T=TYRE-464` | slice 11a | web, capture | a note on the Confluence prototype page is in its definition of done |
 | 63 | `make pipeline T=TYRE-533` | slice 11b | web, capture | none |
-| 64 | `make pipeline T=TYRE-358` | slice 8, tyre problems; the write functions of `app.exception` (ADR-0024); TYRE-501's #287 M2 | database, API, web | none. A large run |
+| 64 | `make pipeline T=TYRE-358` | slice 8, tyre problems; the write functions of `app.exception` (ADR-0024); TYRE-501's #287 M2; TYRE-565 rides with it | database, API, web | none. A large run |
 | 26 | `make pipeline T=TYRE-459` | its sites of the lock-mode change (comment 14643) | database, API | none. It and TYRE-105 in row 33 both restate `app.set_vehicle_status`; the second one rebases |
 | 21 | `make pipeline T=TYRE-133` | slice 9, inspections and asking for them | database, API, web | row 26, which it builds on. A large run |
 | 43 | `make pipeline T=TYRE-496` | the write functions of `app.fitment` (ADR-0024); its sites of the lock-mode change and the lock order comment (comment 14644); TYRE-515 | database, API | none. If it adds a constraint, the owner checks staging's and production's rows against it before the migration reaches them |
@@ -113,19 +111,19 @@ For the owner to place: TYRE-499 (High), 559 (Medium), and 540, 541, 542, 558, 5
 
 ## The pilot plan
 
-**The launch date is the owner's to choose, and is open.** Rows 58 down to 63 are the same for
+**The launch date is the owner's to choose, and is open.** Rows 75 down to 63 are the same for
 all three choices, so work can start before it is chosen.
 
 | Choice | Runs | BAC is set up and starts | The four measured weeks open |
 |---|---|---|---|
-| Every row under Before BAC starts | about 46 | week of 8 Mar 2027 | about 15 Mar |
-| **The same, without the three parts that can wait. Recommended** | about 43 | week of 1 Mar | **about 8 Mar** |
-| Rows 58 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 23 to 26 | week of 8 Feb | about 15 Feb |
+| Every row under Before BAC starts | about 42 | week of 8 Mar 2027 | about 15 Mar |
+| **The same, without the three parts that can wait. Recommended** | about 39 | week of 1 Mar | **about 8 Mar** |
+| Rows 75 down to 63, then rows 43, 48, 49, 81, 33 and 84 | 19 to 22 | week of 8 Feb | about 15 Feb |
 
 The dates assume full-time work from Mon 4 Jan 2027 at the pace of 5 to 11 December, when 15
 smaller rows merged. There is no slack in them, and each week later moves them a week.
 
-- **How to know in time.** If rows 58, 59, 75, 79, 86 and 85 have merged by the evening of
+- **How to know in time.** If rows 75, 79, 86 and 85 have merged by the evening of
   12 Jan, 8 March holds. If not, rows 34 and 44 go out first, because they change only the
   database's own tests, and the date is set again.
 - **What waits until BAC has started,** each with a Must: TYRE-441 with 455 (FR-FIT-025), 76
@@ -167,8 +165,8 @@ its comment of 24 Dec 2026 is the wider scope and wins over the description.
 | Slice | What it gives | Ticket | Row |
 |---|---|---|---|
 | 1 | The rules settled on paper | TYRE-517 | none |
-| 2 | No single slip does harm, and a dangerous tyre keeps its mark | TYRE-518; then 519, 520, 522, 523, 524, 526, 527 and 528 as one bundle | 58, 59 |
-| 3 | One way to read | TYRE-531 | 60 |
+| 2 | No single slip does harm, and a dangerous tyre keeps its mark | TYRE-518; then 519, 520, 522, 523, 524, 526, 527 and 528 as one bundle | none |
+| 3 | One way to read | TYRE-531 | none |
 | 4 | One way to save | TYRE-514 | 57 |
 | 5 | Plain names and a shorter menu | TYRE-521 | 61 |
 | 6 | Which trucks are late, by name | TYRE-284 | 23 |
@@ -210,12 +208,11 @@ its comment of 24 Dec 2026 is the wider scope and wins over the description.
 ### Where to cut a large slice
 
 A job is as large as one review can hold. Each cut leaves an app that works, so the planner can
-take it or leave it, and each later part launches the same key again. The cuts of slices 3, 4,
-8, 9 and 10 are counted in the runs above, and those of 5 and 7 are not.
+take it or leave it, and each later part launches the same key again. The cuts of slices 4, 8,
+9 and 10 are counted in the runs above, and those of 5 and 7 are not.
 
 | Slice | First | Then | Can wait until BAC has started |
 |---|---|---|---|
-| 3 | The module, the retry rule, the truck page and the problem list | The other reads, lint, and the pages that say no | |
 | 4 | Step 1 of the ticket: the four rules, in today's form hook | `Save`, and the forms folder by folder | Forms out of the table rows |
 | 5 | The words, and no code on any screen | The menu, and adding a truck or trailer | |
 | 7 | The read, the controller's page and the late list | The organisation admin's version, what drivers reported, and the pages for reports and spares | |

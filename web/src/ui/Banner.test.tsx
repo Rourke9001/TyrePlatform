@@ -1,7 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { cssRules } from "../test/cssRules";
 import { Banner } from "./Banner";
+import bannerCss from "./Banner.css?raw";
 
 describe("Banner", () => {
   it("Banner critical and warning are alerts, info and success status", () => {
@@ -45,6 +47,23 @@ describe("Banner", () => {
       expect(alert).not.toContainElement(screen.getByRole("button", { name: "Retry" }));
     },
   );
+
+  it("keeps its live region while it says nothing, for the words to come", () => {
+    const { rerender } = render(<Banner tone="success" title={null} />);
+    const line = screen.getByRole("status");
+    expect(line).toBeEmptyDOMElement();
+    rerender(<Banner tone="success" title="Inspection sent" />);
+    expect(screen.getByRole("status")).toBe(line);
+    expect(line).toHaveTextContent("Inspection sent");
+  });
+
+  it("breaks a long word that it quotes, which would widen the page", () => {
+    render(<Banner title="Changed to W">Now W</Banner>);
+    const breaks = cssRules(bannerCss).filter((r) => r.body.includes("overflow-wrap: anywhere"));
+    for (const words of [screen.getByText("Changed to W"), screen.getByText("Now W")]) {
+      expect(breaks.some((r) => r.selectors.some((s) => words.matches(s)))).toBe(true);
+    }
+  });
 
   it("refuses a place for an action it does not have", () => {
     // @ts-expect-error -- there is no action to place

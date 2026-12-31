@@ -10,7 +10,7 @@ while IFS= read -r path; do
   mode=$(git -C "$root" ls-files -s -- "$path" | cut -d" " -f1)
   if [ "$mode" = 100755 ]; then echo "PASS: $path is executable in git"; else
     echo "FAIL: $path is mode ${mode:-untracked} in git, not 100755"; fails=$((fails + 1)); fi
-done < <(jq -r ".hooks[][].hooks[].command" "$root/.claude/settings.json" | tr -d "\r" | sed -E "s#^\"[$]CLAUDE_PROJECT_DIR\"/##"; echo .githooks/pre-push)
+done < <(jq -r ".hooks[][].hooks[].command" "$root/.claude/settings.json" | tr -d "\r" | sed -E "s#^\"[$]CLAUDE_PROJECT_DIR\"/##"; printf '%s\n' .githooks/pre-commit .githooks/pre-push)
 
 for hook in gh-token-required visual-gate; do
   reg=$(jq -r --arg end "hooks/$hook.sh" '.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[]

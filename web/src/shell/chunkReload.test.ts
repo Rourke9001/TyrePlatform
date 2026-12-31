@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { installChunkReload, type ChunkReloadDeps } from "./chunkReload";
+import { mayReloadNow } from "./chunkReload";
 
-function fakeStorage(): ChunkReloadDeps["storage"] {
+function fakeStorage(): Pick<Storage, "getItem" | "setItem"> {
   const data = new Map<string, string>();
   return {
     getItem: (key: string) => data.get(key) ?? null,
@@ -12,87 +12,41 @@ function fakeStorage(): ChunkReloadDeps["storage"] {
   };
 }
 
-function dispatchPreloadError() {
-  window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
-}
-
-describe("installChunkReload", () => {
-  let uninstall: (() => void) | undefined;
-
-  afterEach(() => {
-    uninstall?.();
-    uninstall = undefined;
-  });
-
-  it("reloads and stamps the storage on the first event", () => {
-    const reload = vi.fn();
+describe("mayReloadNow", () => {
+  it("says yes the first time, and stamps the storage", () => {
     const storage = fakeStorage();
-    const now = 1_000;
-    uninstall = installChunkReload({ reload, storage, now: () => now });
-
-    dispatchPreloadError();
-
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(mayReloadNow(storage, 1_000)).toBe(true);
     expect(storage.getItem("chunkReloadAt")).toBe("1000");
   });
 
-  it("does not reload a second event inside the guard window", () => {
-    const reload = vi.fn();
+  it("says no a second time inside the guard window", () => {
     const storage = fakeStorage();
-    let now = 1_000;
-    uninstall = installChunkReload({ reload, storage, now: () => now });
-
-    dispatchPreloadError();
-    now = 1_000 + 9_999;
-    dispatchPreloadError();
-
-    expect(reload).toHaveBeenCalledTimes(1);
+    mayReloadNow(storage, 1_000);
+    expect(mayReloadNow(storage, 1_000 + 9_999)).toBe(false);
+    expect(storage.getItem("chunkReloadAt")).toBe("1000");
   });
 
-  it("reloads again once the guard window has passed", () => {
-    const reload = vi.fn();
+  it("says yes again once the guard window has passed", () => {
     const storage = fakeStorage();
-    let now = 1_000;
-    uninstall = installChunkReload({ reload, storage, now: () => now });
-
-    dispatchPreloadError();
-    now = 1_000 + 10_000;
-    dispatchPreloadError();
-
-    expect(reload).toHaveBeenCalledTimes(2);
-    expect(storage.getItem("chunkReloadAt")).toBe(String(now));
+    mayReloadNow(storage, 1_000);
+    expect(mayReloadNow(storage, 1_000 + 10_000)).toBe(true);
+    expect(storage.getItem("chunkReloadAt")).toBe("11000");
   });
 
-  it("reloads when the last stamp is in the future", () => {
-    const reload = vi.fn();
+  it("says yes when the last stamp is in the future", () => {
     const storage = fakeStorage();
-    const now = 1_000_000;
-    storage.setItem("chunkReloadAt", String(now + 3_600_000));
-    uninstall = installChunkReload({ reload, storage, now: () => now });
-
-    dispatchPreloadError();
-
-    expect(reload).toHaveBeenCalledTimes(1);
+    storage.setItem("chunkReloadAt", String(1_000_000 + 3_600_000));
+    expect(mayReloadNow(storage, 1_000_000)).toBe(true);
   });
 
-  it("never reloads when storage throws", () => {
-    const reload = vi.fn();
-    const storage: ChunkReloadDeps["storage"] = {
-      getItem: () => {
-        throw new Error("blocked");
-      },
-      setItem: () => {
-        throw new Error("blocked");
-      },
+  it("says no when the storage throws", () => {
+    const blocked = () => {
+      throw new Error("blocked");
     };
-    uninstall = installChunkReload({ reload, storage, now: () => 1_000 });
-
-    dispatchPreloadError();
-
-    expect(reload).not.toHaveBeenCalled();
+    expect(mayReloadNow({ getItem: blocked, setItem: blocked }, 1_000)).toBe(false);
   });
 
-  it("never throws on install, and never reloads, when window.sessionStorage itself throws", () => {
+  it("says no when window.sessionStorage itself throws", () => {
     const original = Object.getOwnPropertyDescriptor(window, "sessionStorage");
     Object.defineProperty(window, "sessionStorage", {
       configurable: true,
@@ -100,29 +54,10 @@ describe("installChunkReload", () => {
         throw new DOMException("blocked", "SecurityError");
       },
     });
-
     try {
-      const reload = vi.fn();
-      expect(() => {
-        uninstall = installChunkReload({ reload });
-      }).not.toThrow();
-
-      dispatchPreloadError();
-
-      expect(reload).not.toHaveBeenCalled();
+      expect(mayReloadNow()).toBe(false);
     } finally {
       if (original) Object.defineProperty(window, "sessionStorage", original);
     }
-  });
-
-  it("stops listening once uninstalled", () => {
-    const reload = vi.fn();
-    const storage = fakeStorage();
-    uninstall = installChunkReload({ reload, storage, now: () => 1_000 });
-
-    uninstall();
-    dispatchPreloadError();
-
-    expect(reload).not.toHaveBeenCalled();
   });
 });

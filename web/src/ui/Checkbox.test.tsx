@@ -15,6 +15,17 @@ describe("Checkbox", () => {
     expect(ruleBody(checkboxCss, ".tr-check")).toMatch(/min-height:\s*var\(--target-min\)/);
   });
 
+  it("offers the hand only while it can be ticked", () => {
+    const { container, rerender } = render(<Checkbox label="Trailer" />);
+    const locked = ".tr-check:has(input:disabled)";
+    expect(ruleBody(checkboxCss, ".tr-check")).toMatch(/cursor:\s*pointer/);
+    expect(container.querySelector(locked)).toBeNull();
+
+    rerender(<Checkbox label="Trailer" disabled />);
+    expect(container.querySelector(locked)).not.toBeNull();
+    expect(ruleBody(checkboxCss, locked)).toMatch(/cursor:\s*not-allowed/);
+  });
+
   it("is named by its label alone, described by its line, and toggles", async () => {
     render(<Checkbox label="Valve caps fitted" description="All positions" />);
     const box = screen.getByRole("checkbox", { name: "Valve caps fitted" });

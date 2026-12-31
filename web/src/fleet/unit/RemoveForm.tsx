@@ -3,7 +3,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { getDevTenantId } from "../../api/devTenant";
 import { removeFitment, type Removal, type Unit, type UnitPosition } from "../../api/units";
 import type { RefusalWording } from "../../api/refusal";
-import { useTenantToday } from "../../time/tenantTime";
+import { useTenantToday } from "../../time/useTenantToday";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
 import { Select } from "../../ui/Select";
@@ -17,12 +17,12 @@ import { useFormMutation } from "../useFormMutation";
 import type { ActedSummary } from "./PositionPanel";
 import { readRequiredOdometer } from "./odometer";
 import { useUnitLabels } from "../../units/units";
-import { openFitmentsKey, tyresKey, unitFitmentsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { fitmentRefreshKeys } from "./queryKeys";
 import { formatCount } from "../../format/numbers";
 import { removalReasonLabel } from "../../domain/vocabulary";
 
 const REMOVE_WORDING: RefusalWording = {
-  speakable: ["TY009", "TY012", "TY014", "TY040", "TY041"],
+  speakable: ["TY009", "TY012", "TY014", "TY040", "TY041", "not_found"],
   forbidden: "You do not have permission to remove a tyre.",
   fallback: "The tyre could not be removed. Try again, or call support if it keeps happening.",
 };
@@ -55,18 +55,10 @@ export function RemoveForm({
   const today = useTenantToday();
   const submitted = useRef<{ code: string; fitmentId: string } | null>(null);
 
-  const invalidate = [
-    unitKey(unit.id),
-    unitFitmentsKey(unit.id),
-    tyresKey(tenantKey),
-    openFitmentsKey(tenantKey),
-    vehiclesKey(tenantKey),
-  ];
-
   const remove = useFormMutation({
     mutate: (vars: { fitmentId: string; body: Removal }) =>
       removeFitment(vars.fitmentId, vars.body),
-    invalidate,
+    invalidate: fitmentRefreshKeys(tenantKey, [unit.id]),
     onSuccess: () => {
       if (submitted.current !== null) {
         onActed({ kind: "remove", ...submitted.current });

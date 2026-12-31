@@ -1,12 +1,14 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useRef, useState } from "react";
 
 import { ApiError } from "../../api/apiError";
+import { getDevTenantId } from "../../api/devTenant";
 import { transferTyre, type Tyre } from "../../api/tyres";
-import { fetchDepots } from "../../api/units";
+import { type Depot, isDepotOrStore } from "../../api/units";
 import type { RefusalWording } from "../../api/refusal";
-import { useTenantToday } from "../../time/tenantTime";
-import { Banner } from "../../ui/Banner";
+import { Load } from "../../office/Load";
+import { theDepots } from "../../office/reads";
+import { useTenantToday } from "../../time/useTenantToday";
 import { Button } from "../../ui/Button";
 import { Select } from "../../ui/Select";
 import { OccurredOnFields } from "../OccurredOnFields";
@@ -35,13 +37,12 @@ interface TransferBody {
 
 export function TransferForm({
   tyre,
-  tenantKey,
   onSuccess,
 }: {
   tyre: Tyre;
-  tenantKey: string;
   onSuccess?: (depotName: string) => void;
 }) {
+  const tenantKey = getDevTenantId() ?? "default";
   const [open, setOpen] = useState(false);
   const [depotId, setDepotId] = useState("");
   const [day, setDay] = useState("");
@@ -53,16 +54,6 @@ export function TransferForm({
   const here = useRef<HTMLDivElement>(null);
   const today = useTenantToday();
   const queryClient = useQueryClient();
-
-  const depots = useQuery({
-    queryKey: depotsKey(tenantKey),
-    queryFn: () => fetchDepots(),
-    enabled: open,
-  });
-  const choices = (depots.data ?? []).filter(
-    (d) => (d.type === "DEPOT" || d.type === "STORE") && d.id !== tyre.depotId,
-  );
-  const chosen = choices.find((d) => d.id === depotId);
 
   const transfer = useFormMutation({
     mutate: async (vars: { body: TransferBody; depotName: string }) => {
@@ -109,7 +100,7 @@ export function TransferForm({
   }
   const answer = sentIn === opening ? transfer.error : null;
 
-  function submit(e: FormEvent) {
+  function submit(e: FormEvent, chosen: Depot | undefined) {
     e.preventDefault();
     if (chosen === undefined || transfer.isPending) return;
     const occurred = occurredOnBody(day, why, today);
@@ -129,50 +120,46 @@ export function TransferForm({
         Transfer
       </Button>
 
-      {open && depots.isError && (
-        <Banner
-          tone="critical"
-          title={<h2 className="fleet-banner-heading">Depots didn&apos;t load</h2>}
-          action={<Button onClick={() => void depots.refetch()}>Retry</Button>}
-        >
-          The server could not be reached. Check your connection, then retry.
-        </Banner>
-      )}
-
-      {open && depots.isSuccess && choices.length === 0 && (
-        <p role="status" className="fleet-note">
-          No other depot or store to transfer to.
-        </p>
-      )}
-
-      {open && (depots.isPending || choices.length > 0) && !depots.isError && (
-        <form onSubmit={submit} className="fleet-row-form">
-          <Select
-            aria-label={`Destination for ${tyre.displayCode}`}
-            value={chosen?.id ?? ""}
-            onChange={(e) => setDepotId(e.target.value)}
-            options={[
-              {
-                value: "",
-                label: depots.isPending ? "Loading…" : "Choose…",
-                disabled: depots.isPending,
-              },
-              ...choices.map((d) => ({ value: d.id, label: d.name })),
-            ]}
-          />
-          <OccurredOnFields
-            idPrefix={`transfer-${tyre.id}`}
-            day={day}
-            onDay={setDay}
-            why={why}
-            onWhy={setWhy}
-            today={today}
-            ask={askWhy(day, today, answer)}
-          />
-          <Button type="submit" disabled={chosen === undefined || transfer.isPending}>
-            {transfer.isPending ? "Transferring…" : "Transfer tyre"}
-          </Button>
-        </form>
+      {open && (
+        <Load of={theDepots()} beside>
+          {(depots) => {
+            if (depots === null) return null;
+            const choices = depots.filter((d) => isDepotOrStore(d) && d.id !== tyre.depotId);
+            if (choices.length === 0) {
+              return (
+                <p role="status" className="fleet-note">
+                  No other depot or store to transfer to.
+                </p>
+              );
+            }
+            const chosen = choices.find((d) => d.id === depotId);
+            return (
+              <form onSubmit={(e) => submit(e, chosen)} className="fleet-row-form">
+                <Select
+                  aria-label={`Destination for ${tyre.displayCode}`}
+                  value={chosen?.id ?? ""}
+                  onChange={(e) => setDepotId(e.target.value)}
+                  options={[
+                    { value: "", label: "Choose…" },
+                    ...choices.map((d) => ({ value: d.id, label: d.name })),
+                  ]}
+                />
+                <OccurredOnFields
+                  idPrefix={`transfer-${tyre.id}`}
+                  day={day}
+                  onDay={setDay}
+                  why={why}
+                  onWhy={setWhy}
+                  today={today}
+                  ask={askWhy(day, today, answer)}
+                />
+                <Button type="submit" disabled={chosen === undefined || transfer.isPending}>
+                  {transfer.isPending ? "Transferring…" : "Transfer tyre"}
+                </Button>
+              </form>
+            );
+          }}
+        </Load>
       )}
 
       {open && (

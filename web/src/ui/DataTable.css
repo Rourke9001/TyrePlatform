@@ -106,13 +106,6 @@
   color: var(--ink-muted);
 }
 
-.tr-table__skeleton {
-  display: block;
-  height: 1em;
-  border-radius: var(--radius-sm);
-  background: var(--surface-muted);
-}
-
 .tr-tcards__caption {
   margin: 0;
   padding: 0 0 var(--space-3);

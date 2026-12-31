@@ -9,6 +9,7 @@ import {
   submit,
   GLOVE_PX,
 } from "./captureSteps";
+import { scrollTo, scrollTop } from "./menu";
 import { FIRST_DRIVER, lapseSession, storedUser, stubIdentityProvider, type IdpStub } from "./idp";
 import {
   apiGet,
@@ -259,6 +260,18 @@ test("the sign-out refusal shows Go to it and Sign out on screen, apart, at phon
     go.y >= out.y + out.height ||
     out.y >= go.y + go.height;
   expect(apart, "Go to it and Sign out overlap").toBe(true);
+});
+
+test("focus on Sign out in the driver's bar leaves the page where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 300 });
+  await page.goto("/");
+  await signIn(page);
+  const button = page.getByRole("banner").getByRole("button", { name: "Sign out" });
+  await expect(button).toBeVisible();
+  await scrollTo(page, 50);
+  await button.focus();
+  await expect(button).toBeFocused();
+  expect(await scrollTop(page)).toBe(50);
 });
 
 test("the sign-in controls are at least 56px tall at a 390px viewport", async ({ page }) => {

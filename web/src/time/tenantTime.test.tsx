@@ -7,10 +7,12 @@ import { LOADING_ACTOR, me, signedInAs, signInFailed } from "../test/fixtures";
 import {
   formatTenantDayLong,
   tenantHour,
+  formatReadAt,
   formatTenantDate,
   formatTenantInstant,
   INVALID_INSTANT,
   tenantDayIso,
+  useReadAt,
   useTenantDate,
   useTenantInstant,
 } from "./tenantTime";
@@ -131,6 +133,29 @@ describe("formatTenantInstant", () => {
 
   it("marks an unparseable instant the same way the date formatter does", () => {
     expect(formatTenantInstant("not a date", "Africa/Johannesburg")).toBe("invalid date");
+  });
+});
+
+describe("formatReadAt", () => {
+  const JHB = "Africa/Johannesburg";
+  const at = Date.UTC(2026, 11, 28, 21, 52);
+
+  it("gives the time alone on the tenant's own day", () => {
+    expect(formatReadAt(at, Date.UTC(2026, 11, 28, 21, 59), JHB)).toBe("at 23:52");
+  });
+
+  it("adds the day once the tenant's midnight has passed, while UTC still has the day before", () => {
+    expect(formatReadAt(at, Date.UTC(2026, 11, 28, 22, 1), JHB)).toBe("at 23:52 on 28 Dec 2026");
+    expect(formatReadAt(at, Date.UTC(2026, 11, 28, 22, 1), "UTC")).toBe("at 21:52");
+  });
+
+  it("says UTC when nobody's timezone could be read", () => {
+    const { result } = renderHook(() => useReadAt(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <ActorContext.Provider value={signInFailed()}>{children}</ActorContext.Provider>
+      ),
+    });
+    expect(result.current(at, at)).toBe("at 21:52 (UTC)");
   });
 });
 

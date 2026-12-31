@@ -1,75 +1,78 @@
-import { Suspense, lazy, type ReactNode } from "react";
-import { Navigate, Route, Routes, useParams, useSearchParams } from "react-router";
+import type { ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation, useParams, useSearchParams } from "react-router";
 
-import { useActorSettled, useCan, useCanAny } from "./auth/actorContext";
-import { RequireCapability } from "./auth/RequireCapability";
+import { lastKnownToStartOnMy, stampSubject } from "./api/token";
+import { useActor } from "./auth/actorContext";
+import { startsOnMy } from "./auth/me";
 import { CaptureFlow } from "./capture/CaptureFlow";
+import { CaptureWithoutAccount } from "./capture/CaptureWithoutAccount";
 import { DriverHome } from "./driver/DriverHome";
 import { NotFound } from "./shell/NotFound";
-import { RouteTitle } from "./shell/RouteTitle";
+import { AccountFirst, Page } from "./shell/Page";
+import { pageCode } from "./shell/pageCode";
+import { useTopOfNewPage } from "./shell/useTopOfNewPage";
+import { Button } from "./ui/Button";
 
-const AddDriver = lazy(() => import("./admin/AddDriver").then((m) => ({ default: m.AddDriver })));
-const AddUnit = lazy(() => import("./admin/AddUnit").then((m) => ({ default: m.AddUnit })));
-const VehicleList = lazy(() =>
-  import("./dashboard/VehicleList").then((m) => ({ default: m.VehicleList })),
+const AddDriver = pageCode(() => import("./admin/AddDriver").then((m) => m.AddDriver));
+const AddUnit = pageCode(() => import("./admin/AddUnit").then((m) => m.AddUnit));
+const VehicleList = pageCode(() => import("./dashboard/VehicleList").then((m) => m.VehicleList));
+const FitmentList = pageCode(() => import("./fleet/FitmentList").then((m) => m.FitmentList));
+const RetreadQueue = pageCode(() => import("./fleet/RetreadQueue").then((m) => m.RetreadQueue));
+const ReceiveTyre = pageCode(() => import("./fleet/ReceiveTyre").then((m) => m.ReceiveTyre));
+const RigsScreen = pageCode(() => import("./fleet/rigs/RigsScreen").then((m) => m.RigsScreen));
+const ReceiptList = pageCode(() =>
+  import("./fleet/receipts/ReceiptList").then((m) => m.ReceiptList),
 );
-const FitmentList = lazy(() =>
-  import("./fleet/FitmentList").then((m) => ({ default: m.FitmentList })),
+const TyreList = pageCode(() => import("./fleet/tyres/TyreList").then((m) => m.TyreList));
+const TyreHistoryPage = pageCode(() =>
+  import("./fleet/tyres/TyreHistoryPage").then((m) => m.TyreHistoryPage),
 );
-const RetreadQueue = lazy(() =>
-  import("./fleet/RetreadQueue").then((m) => ({ default: m.RetreadQueue })),
+const UnitDetail = pageCode(() => import("./fleet/unit/UnitDetail").then((m) => m.UnitDetail));
+const InspectionPage = pageCode(() =>
+  import("./fleet/unit/InspectionPage").then((m) => m.InspectionPage),
 );
-const ReceiveTyre = lazy(() =>
-  import("./fleet/ReceiveTyre").then((m) => ({ default: m.ReceiveTyre })),
+const FleetSettings = pageCode(() =>
+  import("./settings/FleetSettings").then((m) => m.FleetSettings),
 );
-const RigsScreen = lazy(() =>
-  import("./fleet/rigs/RigsScreen").then((m) => ({ default: m.RigsScreen })),
+const Dashboard = pageCode(() => import("./dashboard/Dashboard").then((m) => m.default));
+const Exceptions = pageCode(() => import("./dashboard/Exceptions").then((m) => m.default));
+const ExceptionRecord = pageCode(() =>
+  import("./dashboard/ExceptionRecord").then((m) => m.default),
 );
-const ReceiptList = lazy(() =>
-  import("./fleet/receipts/ReceiptList").then((m) => ({ default: m.ReceiptList })),
-);
-const TyreList = lazy(() =>
-  import("./fleet/tyres/TyreList").then((m) => ({ default: m.TyreList })),
-);
-const TyreHistoryPage = lazy(() =>
-  import("./fleet/tyres/TyreHistoryPage").then((m) => ({ default: m.TyreHistoryPage })),
-);
-const UnitDetail = lazy(() =>
-  import("./fleet/unit/UnitDetail").then((m) => ({ default: m.UnitDetail })),
-);
-const InspectionPage = lazy(() =>
-  import("./fleet/unit/InspectionPage").then((m) => ({ default: m.InspectionPage })),
-);
-const FleetSettings = lazy(() =>
-  import("./settings/FleetSettings").then((m) => ({ default: m.FleetSettings })),
-);
-const Dashboard = lazy(() => import("./dashboard/Dashboard"));
-const Exceptions = lazy(() => import("./dashboard/Exceptions"));
-const ExceptionRecord = lazy(() => import("./dashboard/ExceptionRecord"));
-const AtRisk = lazy(() => import("./dashboard/AtRisk"));
+const AtRisk = pageCode(() => import("./dashboard/AtRisk").then((m) => m.default));
+
+const FIRST_PAGE = "First page";
 
 function Landing() {
-  const settled = useActorSettled();
-  const canViewFleet = useCan("ViewFleet");
-  if (!settled) return null;
-  return canViewFleet ? (
-    <RouteTitle page="Dashboard">
+  const me = useActor();
+  if (me === null ? lastKnownToStartOnMy() : startsOnMy(me)) return <Navigate to="/my" replace />;
+  if (me === null) {
+    return (
+      <Page name={FIRST_PAGE} linesAtTop>
+        <AccountFirst name={FIRST_PAGE}>
+          {stampSubject() !== null && (
+            <div>
+              <Button to="/my" size="glove">
+                My inspections
+              </Button>
+            </div>
+          )}
+        </AccountFirst>
+      </Page>
+    );
+  }
+  return (
+    <Page name="Dashboard">
       <Dashboard />
-    </RouteTitle>
-  ) : (
-    <Navigate to="/my" replace />
+    </Page>
   );
 }
 
 export function CaptureRoute() {
   const { vehicleId } = useParams();
   const [params] = useSearchParams();
-  const can = useCan("CaptureInspection");
-  const settled = useActorSettled();
-  if (!settled) return null;
-  if (!can) return <p role="alert">You do not have permission to capture inspections.</p>;
   if (!vehicleId) return <NotFound />;
-  return <CaptureFlow key={vehicleId} vehicleId={vehicleId} taskId={params.get("taskId")} />;
+  return <CaptureFlow vehicleId={vehicleId} taskId={params.get("taskId")} />;
 }
 
 function UnitRoute() {
@@ -81,243 +84,204 @@ function UnitRoute() {
 function InspectionRoute() {
   const { unitId, inspectionId } = useParams();
   if (!unitId || !inspectionId) return <NotFound />;
-  return (
-    <InspectionPage key={`${unitId}/${inspectionId}`} unitId={unitId} inspectionId={inspectionId} />
-  );
+  return <InspectionPage unitId={unitId} inspectionId={inspectionId} />;
 }
 
 function ExceptionRoute() {
   const { exceptionId } = useParams();
   if (!exceptionId) return <NotFound />;
-  return <ExceptionRecord key={exceptionId} exceptionId={exceptionId} />;
+  return <ExceptionRecord exceptionId={exceptionId} />;
 }
 
 function TyreHistoryRoute() {
   const { tyreId } = useParams();
   if (!tyreId) return <NotFound />;
-  return <TyreHistoryPage key={tyreId} tyreId={tyreId} />;
-}
-
-function AdminRoute({
-  capability,
-  children,
-}: {
-  capability: string | readonly string[];
-  children: ReactNode;
-}) {
-  const can = useCanAny(typeof capability === "string" ? [capability] : capability);
-  const settled = useActorSettled();
-  if (!settled) return null;
-  if (!can) return <p role="alert">You do not have permission to use this screen.</p>;
-  return <>{children}</>;
+  return <TyreHistoryPage tyreId={tyreId} />;
 }
 
 const galleries = import.meta.env.DEV
   ? {
-      Design: lazy(() => import("./ui/gallery/Gallery")),
+      Design: pageCode(() => import("./ui/gallery/Gallery").then((m) => m.default)),
     }
   : null;
 
+export function FreshPageRoutes({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation();
+  return <Routes key={pathname}>{children}</Routes>;
+}
+
 export function AppRoutes() {
+  useTopOfNewPage();
   return (
-    <Suspense fallback={<p role="status">Loading.</p>}>
-      <Routes>
-        <Route path="/" element={<Landing />} />
+    <FreshPageRoutes>
+      <Route path="/" element={<Landing />} />
+      <Route
+        path="/fleet"
+        element={
+          <Page name="Units" may="ViewFleet">
+            <VehicleList />
+          </Page>
+        }
+      />
+      <Route
+        path="/fleet/rigs"
+        element={
+          <Page name="Rigs" may="ViewFleet">
+            <RigsScreen />
+          </Page>
+        }
+      />
+      <Route
+        path="/fleet/tyres"
+        element={
+          <Page name="Tyres" may="ManageAssets">
+            <TyreList />
+          </Page>
+        }
+      />
+      <Route
+        path="/fleet/tyres/new"
+        element={
+          <Page name="Receive tyres" may="ManageAssets">
+            <ReceiveTyre />
+          </Page>
+        }
+      />
+      <Route
+        path="/fleet/tyres/receipts"
+        element={
+          <Page name="Receipts" may="ManageAssets">
+            <ReceiptList />
+          </Page>
+        }
+      />
+      <Route
+        path="/fleet/tyres/:tyreId/history"
+        element={
+          <Page name="Tyre" may="ManageAssets">
+            <TyreHistoryRoute />
+          </Page>
+        }
+      />
+      <Route
+        path="/fleet/tyres/retreads"
+        element={
+          <Page name="Retreads" may="LogRetread">
+            <RetreadQueue />
+          </Page>
+        }
+      />
+      <Route
+        path="/fleet/units/:unitId"
+        element={
+          <Page name="Unit" may="ViewFleet">
+            <UnitRoute />
+          </Page>
+        }
+      />
+      <Route
+        path="/fleet/units/:unitId/inspections/:inspectionId"
+        element={
+          <Page name="Inspection" may="ViewFleet">
+            <InspectionRoute />
+          </Page>
+        }
+      />
+      <Route
+        path="/fleet/fitments"
+        element={
+          <Page name="Fitments" may="ViewFleet">
+            <FitmentList />
+          </Page>
+        }
+      />
+      <Route
+        path="/exceptions"
+        element={
+          <Page name="Exceptions" may="ViewFleet">
+            <Exceptions />
+          </Page>
+        }
+      />
+      <Route
+        path="/exceptions/:exceptionId"
+        element={
+          <Page name="Exception" may="ViewFleet">
+            <ExceptionRoute />
+          </Page>
+        }
+      />
+      <Route
+        path="/at-risk"
+        element={
+          <Page name="Value at risk" may="ViewValuation">
+            <AtRisk />
+          </Page>
+        }
+      />
+      <Route
+        path="/settings"
+        element={
+          <Page name="Fleet settings" may="ManageConfig">
+            <FleetSettings />
+          </Page>
+        }
+      />
+      <Route
+        path="/my"
+        element={
+          <Page name="My inspections" linesAtTop>
+            <DriverHome />
+          </Page>
+        }
+      />
+      <Route
+        path="/capture/:vehicleId"
+        element={
+          <Page
+            name="Inspection"
+            may="CaptureInspection"
+            linesAtTop
+            withoutAccount={<CaptureWithoutAccount />}
+          >
+            <CaptureRoute />
+          </Page>
+        }
+      />
+      <Route
+        path="/admin/units/new"
+        element={
+          <Page name="Add a unit" may="ManageAssets">
+            <AddUnit />
+          </Page>
+        }
+      />
+      <Route
+        path="/admin/users/new"
+        element={
+          <Page name="Add a user" may={["ManageUsers", "InviteDriver"]}>
+            <AddDriver />
+          </Page>
+        }
+      />
+      {galleries && (
         <Route
-          path="/fleet"
+          path="/dev/design"
           element={
-            <RouteTitle page="Units">
-              <RequireCapability capability="ViewFleet">
-                <VehicleList />
-              </RequireCapability>
-            </RouteTitle>
+            <Page name="Design gallery">
+              <galleries.Design />
+            </Page>
           }
         />
-        <Route
-          path="/fleet/rigs"
-          element={
-            <RouteTitle page="Rigs">
-              <RequireCapability capability="ViewFleet">
-                <RigsScreen />
-              </RequireCapability>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/fleet/tyres"
-          element={
-            <RouteTitle page="Tyres">
-              <AdminRoute capability="ManageAssets">
-                <TyreList />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/fleet/tyres/new"
-          element={
-            <RouteTitle page="Receive tyres">
-              <AdminRoute capability="ManageAssets">
-                <ReceiveTyre />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/fleet/tyres/receipts"
-          element={
-            <RouteTitle page="Receipts">
-              <AdminRoute capability="ManageAssets">
-                <ReceiptList />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/fleet/tyres/:tyreId/history"
-          element={
-            <RouteTitle page="Tyre">
-              <AdminRoute capability="ManageAssets">
-                <TyreHistoryRoute />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/fleet/tyres/retreads"
-          element={
-            <RouteTitle page="Retreads">
-              <AdminRoute capability="LogRetread">
-                <RetreadQueue />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/fleet/units/:unitId"
-          element={
-            <RouteTitle page="Unit">
-              <AdminRoute capability="ViewFleet">
-                <UnitRoute />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/fleet/units/:unitId/inspections/:inspectionId"
-          element={
-            <RouteTitle page="Inspection">
-              <AdminRoute capability="ViewFleet">
-                <InspectionRoute />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/fleet/fitments"
-          element={
-            <RouteTitle page="Fitments">
-              <RequireCapability capability="ViewFleet">
-                <FitmentList />
-              </RequireCapability>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/exceptions"
-          element={
-            <RouteTitle page="Exceptions">
-              <AdminRoute capability="ViewFleet">
-                <Exceptions />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/exceptions/:exceptionId"
-          element={
-            <RouteTitle page="Exception">
-              <AdminRoute capability="ViewFleet">
-                <ExceptionRoute />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/at-risk"
-          element={
-            <RouteTitle page="Value at risk">
-              <AdminRoute capability="ViewValuation">
-                <AtRisk />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/settings"
-          element={
-            <RouteTitle page="Fleet settings">
-              <AdminRoute capability="ManageConfig">
-                <FleetSettings />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/my"
-          element={
-            <RouteTitle page="My inspections">
-              <DriverHome />
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/capture/:vehicleId"
-          element={
-            <RouteTitle page="Inspection">
-              <CaptureRoute />
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/admin/units/new"
-          element={
-            <RouteTitle page="Add a unit">
-              <AdminRoute capability="ManageAssets">
-                <AddUnit />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        <Route
-          path="/admin/users/new"
-          element={
-            <RouteTitle page="Add a user">
-              <AdminRoute capability={["ManageUsers", "InviteDriver"]}>
-                <AddDriver />
-              </AdminRoute>
-            </RouteTitle>
-          }
-        />
-        {galleries && (
-          <Route
-            path="/dev/design"
-            element={
-              <RouteTitle page="Design gallery">
-                <galleries.Design />
-              </RouteTitle>
-            }
-          />
-        )}
-        <Route
-          path="*"
-          element={
-            <RouteTitle page="Not found">
-              <NotFound />
-            </RouteTitle>
-          }
-        />
-      </Routes>
-    </Suspense>
+      )}
+      <Route
+        path="*"
+        element={
+          <Page name="Page not found">
+            <NotFound />
+          </Page>
+        }
+      />
+    </FreshPageRoutes>
   );
 }

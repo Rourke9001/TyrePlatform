@@ -5,17 +5,15 @@ import { TreadGlyph } from "../capture/TreadGlyph";
 import { TreadReadings } from "../ui/TreadReadings";
 import { expectNothingForbiddenSpoken } from "./spoken";
 
-function sheet(header: string, naming: "numbered" | "named" = "numbered") {
+function sheet(header: string, pressureName = "Pressure") {
   return render(
     <section>
       <p>{header}</p>
       <TreadGlyph side="RIGHT" count={3} />
       <TreadReadings
         readings={["9", "9", "9"]}
-        governingIndex={null}
         onSelect={vi.fn()}
-        naming={naming}
-        side="right"
+        pressure={{ value: "", caption: pressureName, onSelect: vi.fn() }}
       />
     </section>,
   );
@@ -28,7 +26,7 @@ describe("expectNothingForbiddenSpoken", () => {
   });
 
   it("refuses a position word in a tread field label", () => {
-    const { container } = sheet("Position 3 · axle 1, right", "named");
+    const { container } = sheet("Position 3 · axle 1, right", "Outer");
     expect(() => expectNothingForbiddenSpoken(container, /tread reading 1 of 3/)).toThrow(
       /not to contain '(inner|outer|centre)'/,
     );

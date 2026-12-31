@@ -305,7 +305,7 @@ func loadInspectionUnits(ctx context.Context, tx pgx.Tx, a auth.Actor, inspectio
 		 CROSS JOIN LATERAL (
 		       SELECT EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = ui.vehicle_id) AS in_scope) sc
 		 WHERE ui.inspection_id = $1
-		 ORDER BY ui.addressed_here DESC, length(ui.fleet_number), ui.fleet_number`, inspectionID)
+		 ORDER BY ui.addressed_here DESC, `+byFleetNumber("ui.fleet_number"), inspectionID)
 	if err != nil {
 		return nil, fmt.Errorf("listing the units of inspection %s: %w", inspectionID, err)
 	}
@@ -332,7 +332,7 @@ func loadInspectionReadings(ctx context.Context, tx pgx.Tx, vehicleID, inspectio
 		       app.photo_asked(ir.inspection_id, ir.reading_id)
 		  FROM app.v_inspection_reading ir
 		 WHERE ir.inspection_id = $2 AND ir.vehicle_id = $1
-		 ORDER BY length(ir.position_code), ir.position_code`, vehicleID, inspectionID)
+		 ORDER BY ir.sequence`, vehicleID, inspectionID)
 	if err != nil {
 		return nil, fmt.Errorf("listing the readings of inspection %s: %w", inspectionID, err)
 	}

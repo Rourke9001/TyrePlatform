@@ -9,8 +9,6 @@ import {
 
 import { cx } from "./cx";
 import { useFocusTrap } from "./focusTrap";
-import { Icon } from "./Icon";
-import { AlertIcon } from "./icons/Alert";
 import "./Dialog.css";
 
 export interface DialogProps extends Omit<HTMLAttributes<HTMLDivElement>, "title"> {
@@ -20,9 +18,6 @@ export interface DialogProps extends Omit<HTMLAttributes<HTMLDivElement>, "title
   description?: ReactNode;
   children?: ReactNode;
   actions: ReactNode;
-  tone?: "default" | "danger";
-  contained?: boolean;
-  dismissOnBackdrop?: boolean;
   returnTo?: RefObject<HTMLElement | SVGElement | null>;
 }
 
@@ -33,16 +28,11 @@ export function Dialog({
   description,
   children,
   actions,
-  tone = "default",
-  contained,
-  dismissOnBackdrop = false,
   returnTo,
   className,
   ...rest
 }: DialogProps) {
   const panel = useRef<HTMLDivElement>(null);
-  const pressedScrim = useRef(false);
-  const releasedScrim = useRef(false);
   const titleId = useId();
   const describedId = useId();
   useFocusTrap(panel, open, onClose, returnTo);
@@ -52,26 +42,7 @@ export function Dialog({
   const hasBody = drawn(children);
   const described = hasDescription || hasBody;
   return (
-    <div
-      className={cx("tr-dialog__scrim", contained && "tr-dialog__scrim--contained")}
-      onMouseDown={(e) => {
-        pressedScrim.current = e.target === e.currentTarget;
-        releasedScrim.current = false;
-      }}
-      onMouseUp={(e) => {
-        releasedScrim.current = e.target === e.currentTarget;
-      }}
-      onClick={(e) => {
-        const closes =
-          dismissOnBackdrop &&
-          pressedScrim.current &&
-          releasedScrim.current &&
-          e.target === e.currentTarget;
-        pressedScrim.current = false;
-        releasedScrim.current = false;
-        if (closes) onClose();
-      }}
-    >
+    <div className="tr-dialog__scrim">
       <div
         ref={panel}
         role="dialog"
@@ -82,11 +53,6 @@ export function Dialog({
         className={cx("tr-dialog", className)}
         {...rest}
       >
-        {tone === "danger" ? (
-          <span className="tr-dialog__icon" aria-hidden="true">
-            <Icon icon={AlertIcon} size={24} />
-          </span>
-        ) : null}
         <h2 className="tr-dialog__title" id={titleId}>
           {title}
         </h2>

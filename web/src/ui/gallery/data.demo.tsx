@@ -81,14 +81,6 @@ function TableSample() {
         rowTone={(r) => (r.id === "1" ? "critical" : undefined)}
       />
       <DataTable
-        caption="Sample tyres, loading"
-        captionVisible
-        columns={columns}
-        rows={[]}
-        rowKey={(r) => r.id}
-        loading
-      />
-      <DataTable
         caption="Sample tyres, none"
         columns={columns}
         rows={[]}

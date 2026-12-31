@@ -9,7 +9,9 @@ job, the review loop in `docs/how-work-runs.md` says what comes next.
 Judge a **mechanism**: one approach to one problem, in every file that uses it. One that
 draws fix after fix is usually fighting its platform, and needs another design.
 
-1. **Find candidates.** Group these signals by mechanism:
+1. **Find candidates.** For a ticket, take every mechanism that it built or changed, put each
+   serious finding of its review under the one it comes from, and skip step 2. Otherwise group
+   these signals by mechanism:
    - Review reports, `review-*.md` and `report-*.md` under `.superpowers/sdd/` in the main
      checkout. Two rounds on one mechanism is the strongest signal.
    - Tickets with many `fix(` commits, and the files those keep touching.
@@ -40,7 +42,10 @@ draws fix after fix is usually fighting its platform, and needs another design.
 5. **Report** to `.superpowers/sdd/<date>-design-audit-<name>/report.md` in the main
    checkout: for each, the evidence, the verdict and the next step. For a Replace, that is
    the design, what it deletes, what it costs, and the open ticket it belongs on. List bugs
-   you met apart.
+   you met apart. For a ticket, once every mechanism has its verdict, end the report with this line,
+   in exactly this form, because `make brake-check` reads it:
+   `DESIGN: TYRE-123 TYRE-124 checked at <sha>`, with every key of the job and the full SHA of HEAD.
+   An audit of less than the whole job never has it.
 
 Reply in plain words: the verdicts, the top Replace and its cost, each bug, and the report
 path. Give one proven option for each, not a survey.

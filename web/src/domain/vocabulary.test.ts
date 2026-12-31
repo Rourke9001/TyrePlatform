@@ -28,7 +28,6 @@ import {
   tyreStateLabel,
   tyreHistoryKindLabel,
   tyreStatusLabel,
-  treadPositionLabel,
   unavailableLabel,
   warningResponseLabel,
 } from "./vocabulary";
@@ -353,15 +352,6 @@ describe("tyreHistoryKindLabel", () => {
   it("shows a kind it has no word for, INSPECTED included, as another event with its code", () => {
     expect(tyreHistoryKindLabel("XYZ")).toBe("Other event (XYZ)");
     expect(tyreHistoryKindLabel("INSPECTED")).toBe("Other event (INSPECTED)");
-  });
-});
-
-describe("treadPositionLabel", () => {
-  it("names the three positions across the tread and passes an unknown code through", () => {
-    expect(treadPositionLabel("OUTER")).toBe("outer");
-    expect(treadPositionLabel("CENTRE")).toBe("centre");
-    expect(treadPositionLabel("INNER")).toBe("inner");
-    expect(treadPositionLabel("MIDDLE")).toBe("MIDDLE");
   });
 });
 

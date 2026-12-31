@@ -1,176 +1,204 @@
-import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
+import { ApiError } from "../../api/client";
 import { getDevTenantId } from "../../api/devTenant";
-import type { RefusalWording } from "../../api/refusal";
+import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import {
-  fetchDepots,
-  fetchOperatingGroups,
+  type Depot,
+  isDepotOrStore,
   type OperatingGroup,
   patchUnit,
   type Unit,
-  type UnitPatch,
+  unitChanged,
 } from "../../api/units";
+import { Load } from "../../office/Load";
+import { theDepots, theOperatingGroups } from "../../office/reads";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
-import { Dialog } from "../../ui/Dialog";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { Field } from "../../ui/Field";
-import { IconButton } from "../../ui/IconButton";
-import { CloseIcon } from "../../ui/icons/Close";
 import { KeyValue } from "../../ui/KeyValue";
 import { Select } from "../../ui/Select";
 import { TextInput } from "../../ui/TextInput";
 import { useFocusInvalid } from "../../ui/useFocusInvalid";
+import { Whole } from "../../ui/Whole";
 import { RefusalAlert } from "../RefusalAlert";
 import { useFormMutation } from "../useFormMutation";
-import { depotsKey, operatingGroupsKey, unitKey, vehiclesKey } from "./queryKeys";
-import { operatingGroupChoices } from "./unit.view";
+import { depotsKey, operatingGroupsKey, rigsKey, unitKey, vehiclesKey } from "./queryKeys";
+import { placeChoices } from "./unit.view";
+import {
+  afterSaving,
+  boxesOf,
+  type Box,
+  type Changes,
+  changesIn,
+  LABELS,
+  overtakenIn,
+  overtakenWords,
+  shownIn,
+  type Typed,
+  typedIn,
+} from "./unitEdits";
 
 const EDIT_WORDING: RefusalWording = {
-  speakable: ["fleet_number_taken"],
+  speakable: ["fleet_number_taken", "unit_changed"],
   forbidden: "You do not have permission to edit this unit.",
   fallback: "The unit could not be saved. Try again, or call support if it keeps happening.",
 };
 
 const NOTHING_CHANGED = "Nothing has changed, so nothing was saved.";
+const NO_FLEET_NUMBER = "Enter the fleet number.";
+const OVERTAKEN = "Nothing was saved, because this was changed after you began:";
 
-type ClearableText = "registration" | "description" | "bodyType" | "unitDescriptor";
-
-interface RemovedText {
-  label: string;
-  value: string;
+interface Refusal {
+  why: "nothing changed" | "overtaken";
+  leadTo?: boolean;
 }
 
-function sameTags(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((tag, i) => tag === b[i]);
+interface Press extends Changes {
+  typed: Typed;
+  at: Element | null;
 }
 
-function withSaved(loaded: Unit, sent: UnitPatch, groups: OperatingGroup[]): Unit {
-  const next = { ...loaded };
-  if (sent.fleetNumber !== undefined) next.fleetNumber = sent.fleetNumber;
-  if (sent.registration !== undefined) next.registration = sent.registration || null;
-  if (sent.description !== undefined) next.description = sent.description || null;
-  if (sent.bodyType !== undefined) next.bodyType = sent.bodyType || null;
-  if (sent.unitDescriptor !== undefined) next.unitDescriptor = sent.unitDescriptor || null;
-  if (sent.homeDepotId !== undefined) {
-    next.homeDepotId = sent.homeDepotId === "" ? null : sent.homeDepotId;
-  }
-  if (sent.operatingGroupId !== undefined) {
-    const id = sent.operatingGroupId === "" ? null : sent.operatingGroupId;
-    next.operatingGroupId = id;
-    next.operatingGroupName = groups.find((g) => g.id === id)?.name ?? null;
-  }
-  if (sent.tags !== undefined) next.tags = sent.tags;
-  return next;
+interface UnitEditFormProps {
+  unit: Unit;
+  readAt: number;
 }
 
-export function UnitEditForm({ unit }: { unit: Unit }) {
-  const tenantKey = getDevTenantId() ?? "default";
-  const depots = useQuery({ queryKey: depotsKey(tenantKey), queryFn: () => fetchDepots() });
-  const groups = useQuery({
-    queryKey: operatingGroupsKey(tenantKey),
-    queryFn: () => fetchOperatingGroups(),
-  });
-
-  const seed = useRef(unit);
-  const sentPatch = useRef<UnitPatch | null>(null);
-
-  const [fleetNumber, setFleetNumber] = useState(unit.fleetNumber);
-  const [fleetNumberMissing, setFleetNumberMissing] = useState(false);
-  const focusInvalid = useFocusInvalid();
-  const [registration, setRegistration] = useState(unit.registration ?? "");
-  const [description, setDescription] = useState(unit.description ?? "");
-  const [bodyType, setBodyType] = useState(unit.bodyType ?? "");
-  const [unitDescriptor, setUnitDescriptor] = useState(unit.unitDescriptor ?? "");
-  const [homeDepotId, setHomeDepotId] = useState(unit.homeDepotId ?? "");
-  const [operatingGroupId, setOperatingGroupId] = useState(unit.operatingGroupId ?? "");
-  const [held, setHeld] = useState({ id: unit.operatingGroupId, name: unit.operatingGroupName });
-  const [tags, setTags] = useState(unit.tags.join(", "));
-  const [refusal, setRefusal] = useState("");
-  const [question, setQuestion] = useState<{ body: UnitPatch; removed: RemovedText[] } | null>(
-    null,
+export function UnitEditForm(props: UnitEditFormProps) {
+  return (
+    <Load of={theDepots()} beside quietWhileLoading>
+      {(depots) => (
+        <Load of={theOperatingGroups()} beside quietWhileLoading>
+          {(groups) => <Details {...props} depots={depots ?? []} groups={groups ?? []} />}
+        </Load>
+      )}
+    </Load>
   );
+}
 
+function Details({
+  unit,
+  readAt,
+  depots,
+  groups,
+}: UnitEditFormProps & { depots: Depot[]; groups: OperatingGroup[] }) {
+  const tenantKey = getDevTenantId() ?? "default";
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const focusInvalid = useFocusInvalid();
+  const [typed, setTyped] = useState<Typed>({});
+  const [fleetNumberMissing, setFleetNumberMissing] = useState(false);
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  const [asking, setAsking] = useState<Changes | null>(null);
+  const [saved, setSaved] = useState<Unit | null>(null);
+  const [lastReadAt, setLastReadAt] = useState(readAt);
+  if (readAt !== lastReadAt) {
+    setLastReadAt(readAt);
+    setSaved(null);
+  }
+  const newest = saved ?? unit;
+  const boxes = boxesOf(newest);
+  const depotChoices = placeChoices(
+    depots,
+    newest.homeDepotId,
+    newest.homeDepotName,
+    depots.filter(isDepotOrStore),
+  );
+  const groupChoices = placeChoices(groups, newest.operatingGroupId, newest.operatingGroupName);
+  const shown = (box: Box) => shownIn(typed, boxes, box);
+  const type = (box: Box) => (e: { target: HTMLInputElement | HTMLSelectElement }) => {
+    const { value } = e.target;
+    const words = "selectedOptions" in e.target ? e.target.selectedOptions[0].label : value;
+    setTyped((now) => typedIn(now, boxes, box, value, words));
+    setRefusal((now) => (now?.why === "nothing changed" ? null : now));
+  };
+  const field = (box: Box, error = overtakenWords(typed, newest, box)) => ({
+    label: LABELS[box],
+    error,
+  });
+
+  const stillWaits = (press: Press) => document.activeElement === press.at && typed === press.typed;
+  const leadToTheLine = () => {
+    saveButton.current?.focus();
+    saveButton.current?.scrollIntoView({ block: "nearest" });
+  };
+  useEffect(() => {
+    if (!refusal?.leadTo) return;
+    saveButton.current?.form?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [refusal]);
+
+  const queryClient = useQueryClient();
+  const readElsewhere = [unitKey(unit.id), vehiclesKey(tenantKey), rigsKey(tenantKey)];
   const save = useFormMutation({
-    mutate: (body: UnitPatch) => {
-      sentPatch.current = body;
-      return patchUnit(unit.id, body);
+    mutate: (press: Press) => patchUnit(unit.id, press.edits).then((answer) => ({ answer, press })),
+    invalidate: readElsewhere,
+    onSuccess: ({ answer, press }) => {
+      const waits = stillWaits(press);
+      setSaved(answer);
+      setTyped((now) => afterSaving(waits ? press.sent : now, press.sent));
+      setAsking(null);
+      if (asking === null && waits) leadToTheLine();
     },
-    invalidate: [unitKey(unit.id), vehiclesKey(tenantKey)],
-    onSuccess: () => {
-      if (sentPatch.current !== null) {
-        seed.current = withSaved(seed.current, sentPatch.current, groups.data ?? []);
-        setHeld({ id: seed.current.operatingGroupId, name: seed.current.operatingGroupName });
+    onError: (error, press) => {
+      if (error instanceof ApiError && [409, 422].includes(error.status)) {
+        const lists = [depotsKey(tenantKey), operatingGroupsKey(tenantKey)];
+        for (const queryKey of [...readElsewhere, ...lists]) {
+          void queryClient.invalidateQueries({ queryKey });
+        }
       }
-      sentPatch.current = null;
+      const now = unitChanged(error);
+      if (now === null) {
+        if (asking === null && stillWaits(press)) leadToTheLine();
+        return;
+      }
+      setSaved(now.unit);
+      setRefusal({ why: "overtaken", leadTo: stillWaits(press) });
+      setAsking(null);
     },
   });
-  const asking = question !== null && !save.isSuccess;
-
-  function closeQuestion() {
-    if (!save.isPending) setQuestion(null);
-  }
+  const press = (changes: Changes) =>
+    save.submit({ ...changes, typed, at: document.activeElement });
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const trimmedFleet = fleetNumber.trim();
-    if (trimmedFleet === "") {
+    if (shown("fleetNumber").trim() === "") {
       setFleetNumberMissing(true);
-      setRefusal("");
+      setRefusal(null);
       save.reset();
       focusInvalid(e.currentTarget);
       return;
     }
-    const body: UnitPatch = {};
-
-    const loaded = seed.current;
-
-    const removed: RemovedText[] = [];
-    const texts: [ClearableText, string, string][] = [
-      ["registration", "Registration", registration],
-      ["description", "Description", description],
-      ["bodyType", "Body type", bodyType],
-      ["unitDescriptor", "Unit descriptor", unitDescriptor],
-    ];
-    for (const [key, label, typed] of texts) {
-      const next = typed.trim();
-      const was = loaded[key] ?? "";
-      if (next === was) continue;
-      body[key] = next;
-      if (next === "") removed.push({ label, value: was });
-    }
-
-    if (trimmedFleet !== loaded.fleetNumber) body.fleetNumber = trimmedFleet;
-
-    if (homeDepotId !== (loaded.homeDepotId ?? "")) body.homeDepotId = homeDepotId;
-    if (operatingGroupId !== (loaded.operatingGroupId ?? "")) {
-      body.operatingGroupId = operatingGroupId;
-    }
-
-    const nextTags = tags
-      .split(",")
-      .map((t) => t.trim())
-      .filter((t) => t !== "");
-    if (!sameTags(nextTags, loaded.tags)) body.tags = nextTags;
-
-    if (Object.keys(body).length === 0) {
-      setRefusal(NOTHING_CHANGED);
-      return;
-    }
-    setRefusal("");
-    if (removed.length > 0) {
+    const changes = changesIn(typed, newest);
+    if (Object.keys(changes.edits).length === 0) {
+      setTyped(changes.sent);
+      setRefusal({ why: "nothing changed" });
       save.reset();
-      setQuestion({ body, removed });
+      leadToTheLine();
       return;
     }
-    setQuestion(null);
-    save.submit(body);
+    setRefusal(null);
+    if (changes.replaced.length + changes.emptied.length > 0) {
+      save.reset();
+      setAsking(changes);
+      return;
+    }
+    press(changes);
   }
 
-  const groupChoices = groups.isSuccess
-    ? operatingGroupChoices(groups.data, held.id, held.name)
-    : null;
+  const replaces = asking !== null && asking.replaced.length > 0;
+  function goBack() {
+    setAsking(null);
+    if (replaces && save.error === null) setRefusal({ why: "overtaken" });
+  }
+
+  const overtaken = refusal?.why === "overtaken" ? overtakenIn(typed, newest) : [];
+  const answered = save.error === null ? null : refusalMessage(save.error, EDIT_WORDING);
+  const said = fleetNumberMissing ? NO_FLEET_NUMBER : answered;
+  const notSaved =
+    refusal?.why === "nothing changed" ? NOTHING_CHANGED : overtaken.length > 0 ? OVERTAKEN : said;
+  const verb = replaces ? "Replace" : "Remove";
 
   return (
     <Card title="Details" padding="md">
@@ -185,156 +213,127 @@ export function UnitEditForm({ unit }: { unit: Unit }) {
       </p>
 
       <form className="unit-form" onSubmit={submit} noValidate>
-        <Field
-          label="Fleet number"
-          error={fleetNumberMissing ? "Enter the fleet number." : undefined}
-        >
+        <Field {...field("fleetNumber", fleetNumberMissing ? NO_FLEET_NUMBER : undefined)}>
           <TextInput
             id="unit-fleet-number"
             mono
-            value={fleetNumber}
+            value={shown("fleetNumber")}
             onChange={(e) => {
-              setFleetNumber(e.target.value);
+              type("fleetNumber")(e);
               setFleetNumberMissing(false);
             }}
             required
           />
         </Field>
 
-        <Field label="Registration">
+        <Field {...field("registration")}>
           <TextInput
             id="unit-registration"
             mono
-            value={registration}
-            onChange={(e) => setRegistration(e.target.value)}
+            value={shown("registration")}
+            onChange={type("registration")}
           />
         </Field>
 
-        <Field label="Description">
+        <Field {...field("description")}>
           <TextInput
             id="unit-description"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            value={shown("description")}
+            onChange={type("description")}
           />
         </Field>
 
-        <Field label="Body type">
-          <TextInput
-            id="unit-body-type"
-            value={bodyType}
-            onChange={(e) => setBodyType(e.target.value)}
-          />
+        <Field {...field("bodyType")}>
+          <TextInput id="unit-body-type" value={shown("bodyType")} onChange={type("bodyType")} />
         </Field>
 
-        <Field label="Unit descriptor">
+        <Field {...field("unitDescriptor")}>
           <TextInput
             id="unit-descriptor"
-            value={unitDescriptor}
-            onChange={(e) => setUnitDescriptor(e.target.value)}
+            value={shown("unitDescriptor")}
+            onChange={type("unitDescriptor")}
           />
         </Field>
 
-        {depots.isError ? (
-          <Banner
-            tone="critical"
-            title={<h3 className="unit-banner-heading">Depots didn&apos;t load</h3>}
-            action={
-              <Button variant="primary" onClick={() => void depots.refetch()}>
-                Retry
-              </Button>
-            }
-          >
-            <p className="unit-banner-body">
-              The server could not be reached. Check your connection, then retry.
-            </p>
-          </Banner>
-        ) : (
-          <Field label="Home depot">
-            <Select
-              id="unit-home-depot"
-              value={homeDepotId}
-              onChange={(e) => setHomeDepotId(e.target.value)}
-              options={[
-                { value: "", label: "None" },
-                ...(depots.isPending
-                  ? [{ value: "Loading…", label: "Loading…", disabled: true }]
-                  : []),
-                ...(depots.data ?? []).map((d) => ({ value: d.id, label: d.name })),
-              ]}
-            />
-          </Field>
-        )}
-
-        {groups.isError ? (
-          <Banner
-            tone="critical"
-            title={<h3 className="unit-banner-heading">Operating groups didn&apos;t load</h3>}
-            action={
-              <Button
-                variant="primary"
-                aria-label="Retry the operating groups"
-                onClick={() => void groups.refetch()}
-              >
-                Retry
-              </Button>
-            }
-          >
-            <p className="unit-banner-body">
-              The server could not be reached. Check your connection, then retry.
-            </p>
-          </Banner>
-        ) : (
-          groupChoices !== null && (
-            <Field label="Operating group">
+        <Load of={theDepots()}>
+          {() => (
+            <Field {...field("homeDepotId")}>
               <Select
-                id="unit-operating-group"
-                value={operatingGroupId}
-                onChange={(e) => setOperatingGroupId(e.target.value)}
-                options={groupChoices}
+                id="unit-home-depot"
+                value={shown("homeDepotId")}
+                onChange={type("homeDepotId")}
+                options={depotChoices}
               />
             </Field>
-          )
-        )}
+          )}
+        </Load>
 
-        <Field label="Tags">
-          <TextInput id="unit-tags" value={tags} onChange={(e) => setTags(e.target.value)} />
+        <Load of={theOperatingGroups()}>
+          {() =>
+            (groupChoices.length > 1 || typed.operatingGroupId !== undefined) && (
+              <Field {...field("operatingGroupId")}>
+                <Select
+                  id="unit-operating-group"
+                  value={shown("operatingGroupId")}
+                  onChange={type("operatingGroupId")}
+                  options={groupChoices}
+                />
+              </Field>
+            )
+          }
+        </Load>
+
+        <Field {...field("tags")}>
+          <TextInput id="unit-tags" value={shown("tags")} onChange={type("tags")} />
         </Field>
 
-        <Button variant="primary" type="submit" disabled={save.isPending}>
-          {save.isPending ? "Saving…" : "Save changes"}
+        <Button ref={saveButton} variant="primary" type="submit" loading={save.isPending}>
+          Save changes
         </Button>
+        <Banner tone="success" title={save.isSuccess ? "The unit was saved." : null} />
+        <Banner tone="critical" title={asking === null ? notSaved : null}>
+          {overtaken.length > 0 && (
+            <>
+              <ul className="unit-form-now">
+                {overtaken.map((one) => (
+                  <li key={one}>{one}</li>
+                ))}
+              </ul>
+              Save again, and you are asked before yours replaces it.
+            </>
+          )}
+        </Banner>
       </form>
 
-      {save.isSuccess && refusal === "" && <p role="status">The unit was saved.</p>}
-      {refusal !== "" && <p role="alert">{refusal}</p>}
-      {!asking && <RefusalAlert error={save.error} wording={EDIT_WORDING} />}
-
-      {question !== null && (
-        <Dialog
-          open={asking}
-          onClose={closeQuestion}
-          title={`Remove details from ${unit.fleetNumber}?`}
-          description="These boxes are empty now. Saving removes what they held:"
-          actions={
-            <>
-              <Button
-                variant="primary"
-                loading={save.isPending}
-                onClick={() => save.submit(question.body)}
-              >
-                Remove and save
-              </Button>
-              <Button variant="ghost" disabled={save.isPending} onClick={closeQuestion}>
-                Cancel
-              </Button>
-              <IconButton label="Close" icon={CloseIcon} onClick={closeQuestion} />
-            </>
-          }
-        >
-          <KeyValue items={question.removed} />
-          <RefusalAlert error={save.error} wording={EDIT_WORDING} />
-        </Dialog>
-      )}
+      <ConfirmDialog
+        open={asking !== null}
+        title={
+          <>
+            {verb} details {replaces ? "of" : "from"} <Whole>{unit.fleetNumber}</Whole>?
+          </>
+        }
+        action={`${verb} and save`}
+        keep="Go back"
+        cannotBeUndone={false}
+        busy={save.isPending}
+        refusal={<RefusalAlert error={save.error} wording={EDIT_WORDING} />}
+        onConfirm={() => asking !== null && press(asking)}
+        onClose={goBack}
+        returnTo={saveButton}
+      >
+        {replaces && (
+          <>
+            <p>This was changed after you began. Saving puts yours in its place:</p>
+            <KeyValue items={asking.replaced} maxColumns={1} />
+          </>
+        )}
+        {asking !== null && asking.emptied.length > 0 && (
+          <>
+            <p>These boxes are empty now. Saving removes what they held:</p>
+            <KeyValue items={asking.emptied} />
+          </>
+        )}
+      </ConfirmDialog>
     </Card>
   );
 }

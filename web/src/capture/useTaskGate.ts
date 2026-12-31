@@ -1,6 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { useMyTasks, type MyTask } from "../driver/driver.data";
+import { askNow } from "../api/fetchNow";
+import { useFailure } from "../api/useFailure";
+import { myTasksQuery, useMyTasks, type MyTask } from "../driver/driver.data";
 import type { Draft } from "./draft";
 import { gateFor, openForUnit, type Gate, type TasksRead } from "./taskGate";
 
@@ -20,14 +23,14 @@ export function useTaskGate(args: {
   settle: () => void;
 } {
   const { vehicleId, linkTaskId, needsTask, resumedDraft } = args;
+  const client = useQueryClient();
   const query = useMyTasks(needsTask);
+  const failure = useFailure(query);
 
   let read: TasksRead;
   if (query.data !== undefined) read = query.data;
-  else if (query.isError) read = "failed";
-  else if (resumedDraft !== null && (query.fetchStatus === "paused" || query.failureCount > 0)) {
-    read = "failed";
-  } else read = "pending";
+  else if (failure !== null || (resumedDraft !== null && query.failureCount > 0)) read = "failed";
+  else read = "pending";
   const tasks = typeof read === "string" ? NO_TASKS : read;
 
   const computed: Gate = needsTask
@@ -49,8 +52,8 @@ export function useTaskGate(args: {
     gate,
     tasks,
     preferredTask: gate.kind === "start" ? gate.task : openForUnit(tasks, linkTaskId, vehicleId),
-    tasksError: query.error,
-    reload: () => void query.refetch(),
+    tasksError: failure,
+    reload: () => void askNow(client, myTasksQuery().queryKey),
     settle: () => setLatch({ key, gate: { kind: "resume" } }),
   };
 }

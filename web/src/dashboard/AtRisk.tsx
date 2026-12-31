@@ -2,28 +2,29 @@ import { Link, useSearchParams } from "react-router";
 
 import { useActor } from "../auth/actorContext";
 import { absenceLabel } from "../domain/vocabulary";
+import { Load } from "../office/Load";
+import { theDepotsFor, theTyresAtRisk } from "../office/reads";
 import { useTenantInstant } from "../time/tenantTime";
-import { Banner } from "../ui/Banner";
 import { Card } from "../ui/Card";
 import { DataTable, type Column } from "../ui/DataTable";
-import { EmptyState } from "../ui/EmptyState";
 import { Metric } from "../ui/Metric";
 import { PageHeader } from "../ui/PageHeader";
 import { atRiskClassView, atRiskLede, atRiskRows, type AtRiskRowView } from "./atRisk.view";
-import { useAtRisk, useDepotName } from "./dashboard.data";
-import { readDashboardParams } from "./dashboardParams";
+import { hidingDepot, nameOfDepot, readDashboardParams } from "./dashboardParams";
 import { FilterBar } from "./FilterBar";
+import { NothingToShow } from "./NothingToShow";
+import { Refresh } from "./Refresh";
 import { useMoneyText } from "./useMoneyText";
 import "./analytics.css";
 
 export default function AtRisk() {
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
   const depot = readDashboardParams(search).depot;
   const actor = useActor();
   const money = useMoneyText();
   const formatInstant = useTenantInstant();
-  const list = useAtRisk(depot);
-  const depotName = useDepotName(depot);
+  const list = theTyresAtRisk(depot);
+  const depots = theDepotsFor(depot);
 
   const columns: Column<AtRiskRowView>[] = [
     { key: "code", header: "Tyre", mono: true, nowrap: true, render: (t) => t.code },
@@ -53,53 +54,72 @@ export default function AtRisk() {
     { key: "basis", header: "Basis", footnote: true, render: (t) => t.basis },
   ];
 
-  const running = list.data ? atRiskClassView(list.data.running) : undefined;
-  const spare = list.data ? atRiskClassView(list.data.spare) : undefined;
-
   return (
-    <div className="analytics-page">
-      <PageHeader
-        title="Value at risk"
-        description={list.data ? atRiskLede(list.data.judgedAt, depot, depotName) : undefined}
-      />
-      <FilterBar onRefresh={() => void list.refetch()} refreshing={list.isFetching} />
-      {running && spare && (
-        <div className="tile-grid">
-          <Metric
-            label="Running"
-            value={money.figure(running.value)}
-            detail={running.detail}
-            headingLevel={2}
-            data-requirement="FR-RPT-040"
-          />
-          <Metric
-            label="Spares"
-            value={money.figure(spare.value)}
-            detail={spare.detail}
-            headingLevel={2}
-          />
-        </div>
-      )}
-      {list.isError ? (
-        <Banner tone="warning" title="The at-risk list did not load." />
-      ) : (
-        <Card padding="none">
-          <DataTable
-            caption="Tyres at or below the removal threshold"
-            columns={columns}
-            rows={list.data ? atRiskRows(list.data.tyres, formatInstant) : []}
-            rowKey={(t) => t.key}
-            loading={list.isPending}
-            cardHeadingLevel={2}
-            empty={
-              <EmptyState title={absenceLabel("noTyresAtRisk")} headingLevel={2}>
-                {absenceLabel("noTyresAtRiskBody")}
-              </EmptyState>
-            }
-          />
-        </Card>
-      )}
-      <p className="clock-note">Times are {actor?.timezone ?? "UTC"}.</p>
-    </div>
+    <Load of={depots} beside quietWhileLoading>
+      {(read) => {
+        const depotName = nameOfDepot(read, depot);
+        return (
+          <div className="analytics-page">
+            <PageHeader
+              title="Value at risk"
+              description={
+                <Load of={list} beside quietWhileLoading>
+                  {(body) => body && atRiskLede(body.tyres.length, body.judgedAt, depot, depotName)}
+                </Load>
+              }
+            />
+            <Load of={depots} beside>
+              {() => null}
+            </Load>
+            <FilterBar refresh={<Refresh of={list} />} />
+            <Load of={list}>
+              {(body) => {
+                const running = atRiskClassView(body.running);
+                const spare = atRiskClassView(body.spare);
+                return (
+                  <>
+                    <div className="tile-grid">
+                      <Metric
+                        label="Running"
+                        value={money.figure(running.value)}
+                        detail={running.detail}
+                        headingLevel={2}
+                        data-requirement="FR-RPT-040"
+                      />
+                      <Metric
+                        label="Spares"
+                        value={money.figure(spare.value)}
+                        detail={spare.detail}
+                        headingLevel={2}
+                      />
+                    </div>
+                    <Card padding="none">
+                      <DataTable
+                        caption="Tyres at or below the removal threshold"
+                        columns={columns}
+                        rows={atRiskRows(body.tyres, formatInstant)}
+                        rowKey={(t) => t.key}
+                        cardHeadingLevel={2}
+                        empty={
+                          <NothingToShow
+                            hiding={hidingDepot(depot, depotName)}
+                            onClear={() => setSearch(new URLSearchParams())}
+                            title={absenceLabel("noTyresAtRisk")}
+                            headingLevel={2}
+                          >
+                            {absenceLabel("noTyresAtRiskBody")}
+                          </NothingToShow>
+                        }
+                      />
+                    </Card>
+                  </>
+                );
+              }}
+            </Load>
+            <p className="clock-note">Times are {actor?.timezone ?? "UTC"}.</p>
+          </div>
+        );
+      }}
+    </Load>
   );
 }

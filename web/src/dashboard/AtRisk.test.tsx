@@ -6,10 +6,12 @@ import type { AtRiskBody, TyreAtRisk } from "../api/dashboard";
 import {
   atRiskTyre,
   dashboardBody,
+  onboardingProgress,
   renderWithActor,
   requestedUrl,
   respond,
 } from "../test/fixtures";
+import { fakeServer, ok, refuse } from "../test/fakeServer";
 import { forceNarrow } from "../test/media";
 import { expectNoLegalClaim } from "../test/spoken";
 import AtRisk from "./AtRisk";
@@ -53,6 +55,9 @@ function stubAtRisk(body: AtRiskBody = atRiskBody(), status = 200) {
       }
       if (url.startsWith("/api/depots")) {
         return Promise.resolve(respond(200, [{ id: "d1", name: "Johannesburg", type: "DEPOT" }]));
+      }
+      if (url === "/api/onboarding-progress") {
+        return Promise.resolve(respond(200, onboardingProgress()));
       }
       return Promise.resolve(respond(404, { code: "not_found", message: "no" }));
     }),
@@ -149,7 +154,7 @@ describe("AtRisk", () => {
     });
     expect(
       await screen.findByText(
-        "Tyres at or below the removal threshold, judged today, at Johannesburg",
+        "Tyres at or below the removal threshold, furthest below first, judged today, at Johannesburg",
       ),
     ).toBeInTheDocument();
     expect(atRiskCalls()).toEqual(["/api/valuation/at-risk?depot=d1"]);
@@ -162,7 +167,9 @@ describe("AtRisk", () => {
       initialEntries: ["/at-risk?depot="],
     });
     expect(
-      await screen.findByText("Tyres at or below the removal threshold, judged today"),
+      await screen.findByText(
+        "Tyres at or below the removal threshold, furthest below first, judged today",
+      ),
     ).toBeInTheDocument();
     expect(atRiskCalls()).toEqual(["/api/valuation/at-risk"]);
     expect(
@@ -173,7 +180,9 @@ describe("AtRisk", () => {
   it("explains a failed load rather than an empty list", async () => {
     stubAtRisk(atRiskBody(), 500);
     renderWithActor(<AtRisk />, { capabilities: ["ViewFleet", "ViewValuation"], withRouter: true });
-    expect(await screen.findByRole("alert")).toHaveTextContent("The at-risk list did not load.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We could not load the tyres at risk.",
+    );
     expect(screen.queryByText("Nothing at or below the removal threshold")).toBeNull();
   });
 
@@ -193,6 +202,9 @@ describe("AtRisk", () => {
     const spares = screen.getByRole("article", { name: "Spares" });
     expect(within(spares).getByText("None at risk")).toBeInTheDocument();
     expect(screen.queryByText("Not valued")).toBeNull();
+    expect(
+      screen.getByText("Tyres at or below the removal threshold, judged today"),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("heading", {
         level: 2,
@@ -296,5 +308,53 @@ describe("AtRisk tread age", () => {
       "Casing value",
       "Basis",
     ]);
+  });
+});
+
+describe("AtRisk while a depot hides the tyres or a read fails", () => {
+  const LIST = "GET /api/valuation/at-risk";
+  const DEPOTS = "GET /api/depots";
+  const open = (address: string) =>
+    renderWithActor(<AtRisk />, {
+      capabilities: ["ViewFleet", "ViewValuation"],
+      withRouter: true,
+      initialEntries: [address],
+    });
+
+  it("keeps the rows and both money tiles through a refresh that fails", async () => {
+    const server = fakeServer({ [LIST]: ok(atRiskBody()) });
+    open("/at-risk");
+    await screen.findByRole("article", { name: "Running" });
+    server.now(LIST, refuse(500, "internal", "no"));
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(await screen.findByText("We could not check the tyres at risk.")).toBeVisible();
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+    expect(screen.getByRole("article", { name: "Running" })).toHaveTextContent("R16,537.50");
+    expect(screen.getByRole("article", { name: "Spares" })).toHaveTextContent("R1,837.50");
+    expect(screen.getByText(/^Read at \d\d:\d\d$/)).toBeVisible();
+  });
+
+  it("names the depot that hides the tyres, and Clear it brings them back", async () => {
+    fakeServer({
+      [`${LIST}?depot=d1`]: ok(atRiskBody({ tyres: [] })),
+      [DEPOTS]: ok([{ id: "d1", name: "Johannesburg", type: "DEPOT" }]),
+      [LIST]: ok(atRiskBody()),
+    });
+    open("/at-risk?depot=d1");
+    expect(await screen.findByText("Johannesburg may be hiding the rest.")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Clear it" }));
+    expect(await screen.findAllByRole("row")).toHaveLength(3);
+    expect(screen.getByRole("heading", { level: 1, name: "Value at risk" })).toHaveFocus();
+  });
+
+  it("says each failure once when the depots and the list both fail", async () => {
+    fakeServer({
+      [`${LIST}?depot=d1`]: refuse(500, "internal", "no"),
+      [DEPOTS]: refuse(500, "internal", "no"),
+    });
+    open("/at-risk?depot=d1");
+    expect(await screen.findAllByText("We could not load the tyres at risk.")).toHaveLength(1);
+    expect(await screen.findAllByText("We could not load the depots.")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(2);
   });
 });

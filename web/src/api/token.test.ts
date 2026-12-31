@@ -8,11 +8,12 @@ import {
   bearerMode,
   brandingTenant,
   clearOtherDriverMark,
-  forgetTenant,
+  forgetAccount,
+  lastKnownToStartOnMy,
   markOtherDriver,
   otherDriverMarked,
+  rememberAccount,
   rememberSubject,
-  rememberTenant,
 } from "./token";
 import { bearerSession } from "../test/bearerSession";
 import { LIBRARY_USER_KEY, plantSession } from "../test/librarySession";
@@ -30,25 +31,25 @@ afterEach(() => {
 });
 
 describe("the branding tenant", () => {
-  it("is what rememberTenant wrote, until forgetTenant removes it", () => {
+  it("is what rememberAccount wrote, until forgetAccount removes it", () => {
     rememberSubject("oid-a");
     expect(brandingTenant()).toBeNull();
-    rememberTenant("t-1", "oid-a");
+    rememberAccount({ tenantId: "t-1", startsOnMy: true }, "oid-a");
     expect(brandingTenant()).toBe("t-1");
     expect(window.localStorage.getItem(TENANT_KEY)).toBe("t-1");
-    forgetTenant();
+    forgetAccount();
     expect(brandingTenant()).toBeNull();
   });
 
   it("writes nothing when no driver is signed in", () => {
-    rememberTenant("t-1", "oid-a");
-    rememberTenant("t-1", null);
+    rememberAccount({ tenantId: "t-1", startsOnMy: true }, "oid-a");
+    rememberAccount({ tenantId: "t-1", startsOnMy: true }, null);
     expect(window.localStorage.getItem(TENANT_KEY)).toBeNull();
   });
 
   it("writes nothing for a call sent under another driver than the last-known one", () => {
     rememberSubject("oid-b");
-    rememberTenant("t-1", "oid-a");
+    rememberAccount({ tenantId: "t-1", startsOnMy: true }, "oid-a");
     expect(window.localStorage.getItem(TENANT_KEY)).toBeNull();
   });
 
@@ -58,7 +59,7 @@ describe("the branding tenant", () => {
       throw new DOMException("full", "QuotaExceededError");
     });
     try {
-      expect(() => rememberTenant("t-2", "oid-a")).not.toThrow();
+      expect(() => rememberAccount({ tenantId: "t-2", startsOnMy: true }, "oid-a")).not.toThrow();
     } finally {
       full.mockRestore();
     }
@@ -69,7 +70,7 @@ describe("the branding tenant", () => {
       throw new DOMException("blocked", "SecurityError");
     });
     const set = vi.spyOn(Storage.prototype, "setItem");
-    expect(() => rememberTenant("t-1", "oid-a")).not.toThrow();
+    expect(() => rememberAccount({ tenantId: "t-1", startsOnMy: true }, "oid-a")).not.toThrow();
     expect(set).not.toHaveBeenCalled();
   });
 
@@ -81,18 +82,61 @@ describe("the branding tenant", () => {
   });
 });
 
+describe("whether the last person starts on my inspections", () => {
+  const driver = { tenantId: "t-1", startsOnMy: true };
+
+  it("is what the account last said, until it is forgotten", () => {
+    rememberSubject("oid-a");
+    expect(lastKnownToStartOnMy()).toBe(false);
+    rememberAccount(driver, "oid-a");
+    expect(lastKnownToStartOnMy()).toBe(true);
+    rememberAccount({ ...driver, startsOnMy: false }, "oid-a");
+    expect(lastKnownToStartOnMy()).toBe(false);
+    rememberAccount(driver, "oid-a");
+    forgetAccount();
+    expect(lastKnownToStartOnMy()).toBe(false);
+  });
+
+  it("is not taken from a call sent under another person, or under nobody", () => {
+    rememberSubject("oid-b");
+    rememberAccount(driver, "oid-a");
+    rememberAccount(driver, null);
+    expect(lastKnownToStartOnMy()).toBe(false);
+  });
+
+  it("no longer holds for a new manager when the store is full", () => {
+    rememberSubject("oid-a");
+    rememberAccount(driver, "oid-a");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    rememberAccount({ ...driver, startsOnMy: false }, "oid-a");
+    expect(lastKnownToStartOnMy()).toBe(false);
+  });
+
+  it("is not known when storage refuses access", () => {
+    rememberSubject("oid-a");
+    rememberAccount(driver, "oid-a");
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    expect(lastKnownToStartOnMy()).toBe(false);
+  });
+});
+
 describe("clearSession", () => {
-  it("clears the subject and the tenant, and no longer counts the old token as fresh", async () => {
+  it("clears the subject, the tenant and the first page, and no longer counts the old token as fresh", async () => {
     bearerSession();
     const { token } = await fresh();
     token.rememberSubject("oid-a");
-    token.rememberTenant("t-1", "oid-a");
+    token.rememberAccount({ tenantId: "t-1", startsOnMy: true }, "oid-a");
     token.recordObtained("at-1");
 
     token.clearSession();
 
     expect(window.localStorage.getItem(SUBJECT_KEY)).toBeNull();
     expect(window.localStorage.getItem(TENANT_KEY)).toBeNull();
+    expect(token.lastKnownToStartOnMy()).toBe(false);
     token.recordRefusal("at-1");
     expect(token.freshTokenWasRefused()).toBe(false);
   });

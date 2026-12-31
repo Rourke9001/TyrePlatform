@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,12 +37,15 @@ type openFitmentJSON struct {
 }
 
 type lastReadingJSON struct {
-	InspectionID     uuid.UUID `json:"inspectionId"`
-	ReadingID        uuid.UUID `json:"readingId"`
-	TreadsMm         []float64 `json:"treadsMm"`
-	TreadAnatomy     []string  `json:"treadAnatomy"`
-	OrientationKnown *bool     `json:"orientationKnown"`
-	GoverningIndex   *int      `json:"governingIndex"`
+	InspectionID     uuid.UUID       `json:"inspectionId"`
+	ReadingID        uuid.UUID       `json:"readingId"`
+	SubmittedAt      string          `json:"submittedAt"`
+	Severity         *string         `json:"severity"`
+	Findings         json.RawMessage `json:"findings"`
+	TreadsMm         []float64       `json:"treadsMm"`
+	TreadAnatomy     []string        `json:"treadAnatomy"`
+	OrientationKnown *bool           `json:"orientationKnown"`
+	GoverningIndex   *int            `json:"governingIndex"`
 }
 
 type unitPositionJSON struct {
@@ -68,6 +72,7 @@ type unitJSON struct {
 	ConfigurationID     string               `json:"configurationId"`
 	ConfigurationName   string               `json:"configurationName"`
 	HomeDepotID         *string              `json:"homeDepotId"`
+	HomeDepotName       *string              `json:"homeDepotName"`
 	OperatingGroupID    *string              `json:"operatingGroupId"`
 	OperatingGroupName  *string              `json:"operatingGroupName"`
 	TyresFitted         *int64               `json:"tyresFitted"`
@@ -122,11 +127,12 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 	err := tx.QueryRow(ctx, `
 		SELECT v.id, v.fleet_number, v.registration, v.description, v.body_type, v.unit_descriptor,
 		       v.unit_kind::text, v.status::text, v.configuration_id, ac.name,
-		       v.home_depot_id, v.operating_group_id, og.name, t.tyres_fitted, t.positions_expected,
+		       v.home_depot_id, d.name, v.operating_group_id, og.name, t.tyres_fitted, t.positions_expected,
 		       app.unit_has_history(v.id), app.unit_has_odometer(v.unit_kind),
 		       o.reading_date::text, o.odometer_km, o.source::text
 		  FROM `+source+` v
 		  JOIN app.axle_configuration ac ON ac.id = v.configuration_id
+		  LEFT JOIN app.depot d ON d.id = v.home_depot_id
 		  LEFT JOIN app.operating_group og ON og.id = v.operating_group_id
 		  LEFT JOIN app.v_unit_tyres_fitted t ON t.vehicle_id = v.id
 		  LEFT JOIN LATERAL (
@@ -137,7 +143,7 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		 WHERE v.id = $1`, id).
 		Scan(&vehID, &u.FleetNumber, &u.Registration, &u.Description, &u.BodyType, &u.UnitDescriptor,
 			&u.UnitKind, &u.Status, &configID, &u.ConfigurationName,
-			&homeDepotID, &operatingGroupID, &u.OperatingGroupName, &u.TyresFitted, &u.PositionsExpected, &u.HasHistory, &u.HasOdometer,
+			&homeDepotID, &u.HomeDepotName, &operatingGroupID, &u.OperatingGroupName, &u.TyresFitted, &u.PositionsExpected, &u.HasHistory, &u.HasOdometer,
 			&odoDay, &odoKm, &odoSource)
 	if err != nil {
 		return unitJSON{}, err
@@ -208,7 +214,7 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		            WHEN f.fitted_tread_mm IS NOT NULL THEN 'AUDIT' END,
 		       CASE WHEN lr.governing_tread_mm IS NOT NULL THEN app.tenant_days_since(lr.submitted_at)
 		            WHEN f.fitted_tread_mm IS NOT NULL THEN app.tenant_days_since(f.fitted_at) END,
-		       lr.inspection_id, lr.reading_id,
+		       lr.inspection_id, lr.reading_id, lr.submitted_at, lr.severity::text, lr.findings,
 		       COALESCE(ir.measurements::float8[], '{}'), COALESCE(ir.anatomy::text[], '{}'),
 		       ir.orientation_known, ir.governing_ordinal - 1
 		  FROM app.vehicle v
@@ -216,15 +222,8 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		  LEFT JOIN app.fitment f ON f.position_id = p.id AND f.vehicle_id = v.id AND f.removed_at IS NULL
 		  LEFT JOIN app.tyre t ON t.id = f.tyre_id
 		  LEFT JOIN app.tyre_size s ON s.id = t.size_id
-		  LEFT JOIN LATERAL (
-		    SELECT d.governing_tread_mm, d.submitted_at, d.inspection_id, d.reading_id
-		      FROM app.v_reading_detail d
-		      JOIN app.inspection i ON i.id = d.inspection_id
-		     WHERE d.tyre_id = f.tyre_id AND d.vehicle_id = v.id
-		       AND d.submitted_at >= f.fitted_at
-		       AND d.governing_tread_mm IS NOT NULL
-		     ORDER BY d.submitted_at DESC, i.received_at DESC, d.inspection_id, d.reading_id
-		     LIMIT 1) lr ON true
+		  -- Without OFFSET 0, Postgres can judge the whole fleet again for each wheel.
+		  LEFT JOIN LATERAL (SELECT * FROM app.v_wheel_now w WHERE w.fitment_id = f.id OFFSET 0) lr ON true
 		  LEFT JOIN app.v_inspection_reading ir ON ir.reading_id = lr.reading_id
 		 WHERE v.id = $1
 		 ORDER BY p.sequence`, id)
@@ -249,6 +248,9 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 			lastTreadAgeDays                          *int
 			retreadCount                              *int
 			inspectionID, readingID                   *uuid.UUID
+			submittedAt                               *time.Time
+			severity                                  *string
+			findings                                  json.RawMessage
 			treadsMm                                  []float64
 			treadAnatomy                              []string
 			orientationKnown                          *bool
@@ -257,8 +259,8 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 		if err := prows.Scan(&posID, &code, &sequence, &axleNumber, &axleClass, &side, &slot, &isSpare,
 			&fitmentID, &tyreID, &displayCode, &fittedAt, &fittedOdometer, &fittedTreadMm,
 			&mountOrientation, &tyreStatus, &retreadCount, &sizeName, &lastTreadMm, &lastTreadSource,
-			&lastTreadAgeDays, &inspectionID, &readingID, &treadsMm, &treadAnatomy,
-			&orientationKnown, &governingIndex); err != nil {
+			&lastTreadAgeDays, &inspectionID, &readingID, &submittedAt, &severity, &findings, &treadsMm,
+			&treadAnatomy, &orientationKnown, &governingIndex); err != nil {
 			return unitJSON{}, fmt.Errorf("scanning unit position: %w", err)
 		}
 		pos := unitPositionJSON{
@@ -285,6 +287,9 @@ func unitByID(ctx context.Context, tx pgx.Tx, source string, id uuid.UUID) (unit
 				pos.Fitment.LastReading = &lastReadingJSON{
 					InspectionID:     *inspectionID,
 					ReadingID:        *readingID,
+					SubmittedAt:      instant(*submittedAt),
+					Severity:         severity,
+					Findings:         findings,
 					TreadsMm:         treadsMm,
 					TreadAnatomy:     treadAnatomy,
 					OrientationKnown: orientationKnown,
@@ -448,7 +453,7 @@ func listOpenFitments(s *store.Store) http.HandlerFunc {
 				  JOIN app.position p ON p.id = f.position_id
 				  JOIN app.tyre t     ON t.id = f.tyre_id
 				 WHERE f.removed_at IS NULL
-				 ORDER BY v.fleet_number, p.sequence`)
+				 ORDER BY `+byFleetNumber("v.fleet_number")+`, p.sequence`)
 			if err != nil {
 				return fmt.Errorf("listing open fitments: %w", err)
 			}
@@ -480,7 +485,7 @@ func listOpenFitments(s *store.Store) http.HandlerFunc {
 	}
 }
 
-type patchUnitRequest struct {
+type unitDetails struct {
 	FleetNumber      *string   `json:"fleetNumber"`
 	Registration     *string   `json:"registration"`
 	Description      *string   `json:"description"`
@@ -491,57 +496,137 @@ type patchUnitRequest struct {
 	Tags             *[]string `json:"tags"`
 }
 
-type patchUnitArgs struct {
-	fleetNumber, registration, description, bodyType, unitDescriptor *string
-	homeDepotID, operatingGroupID                                    optional[uuid.UUID]
-	tags                                                             *[]string
+type unitText struct {
+	field string
+	value *string
 }
 
-func (b patchUnitRequest) validate() (patchUnitArgs, error) {
-	var a patchUnitArgs
+func (d unitDetails) texts() [maxUnitTexts]unitText {
+	return [maxUnitTexts]unitText{
+		{"fleetNumber", d.FleetNumber},
+		{"registration", d.Registration},
+		{"description", d.Description},
+		{"bodyType", d.BodyType},
+		{"unitDescriptor", d.UnitDescriptor},
+		{"homeDepotId", d.HomeDepotID},
+		{"operatingGroupId", d.OperatingGroupID},
+	}
+}
+
+type patchUnitRequest struct {
+	unitDetails
+	Seen unitDetails `json:"seen"`
+}
+
+func (b patchUnitRequest) saysWhatItReplaces() bool {
+	seen := b.Seen.texts()
+	for i, sent := range b.texts() {
+		if sent.value != nil && seen[i].value == nil {
+			return false
+		}
+	}
+	return b.Tags == nil || b.Seen.Tags != nil
+}
+
+func (b patchUnitRequest) validate() (unitDetails, error) {
+	var d unitDetails
 
 	if b.FleetNumber != nil {
 		fleetNumber := strings.TrimSpace(*b.FleetNumber)
 		if fleetNumber == "" {
-			return a, invalid("fleetNumber", "may not be blank")
+			return d, invalid("fleetNumber", "may not be blank")
 		}
 		if tooLong(fleetNumber) {
-			return a, invalid("fleetNumber", "is too long")
+			return d, invalid("fleetNumber", "is too long")
 		}
-		a.fleetNumber = &fleetNumber
+		d.FleetNumber = &fleetNumber
 	}
 
 	var err error
-	if a.registration, err = textOrClear("registration", b.Registration); err != nil {
-		return a, err
+	if d.Registration, err = textOrClear("registration", b.Registration); err != nil {
+		return d, err
 	}
-	if a.description, err = textOrClear("description", b.Description); err != nil {
-		return a, err
+	if d.Description, err = textOrClear("description", b.Description); err != nil {
+		return d, err
 	}
-	if a.bodyType, err = textOrClear("bodyType", b.BodyType); err != nil {
-		return a, err
+	if d.BodyType, err = textOrClear("bodyType", b.BodyType); err != nil {
+		return d, err
 	}
-	if a.unitDescriptor, err = textOrClear("unitDescriptor", b.UnitDescriptor); err != nil {
-		return a, err
+	if d.UnitDescriptor, err = textOrClear("unitDescriptor", b.UnitDescriptor); err != nil {
+		return d, err
 	}
-	if a.homeDepotID, err = optionalIDOrClear("homeDepotId", b.HomeDepotID); err != nil {
-		return a, err
+	if d.HomeDepotID, err = idOrClear("homeDepotId", b.HomeDepotID); err != nil {
+		return d, err
 	}
-	if a.operatingGroupID, err = optionalIDOrClear("operatingGroupId", b.OperatingGroupID); err != nil {
-		return a, err
+	if d.OperatingGroupID, err = idOrClear("operatingGroupId", b.OperatingGroupID); err != nil {
+		return d, err
 	}
 	if b.Tags != nil {
 		tags, err := cleanTags(*b.Tags)
 		if err != nil {
-			return a, err
+			return d, err
 		}
-		a.tags = &tags
+		d.Tags = &tags
 	}
-	return a, nil
+	return d, nil
 }
 
-// The UPDATE runs even when only tags change: it proves the unit exists, and its
-// row lock makes concurrent tag edits take turns.
+func changedSince(seen, now, sent unitDetails) []string {
+	var changed []string
+	was, is := seen.texts(), now.texts()
+	for i, edit := range sent.texts() {
+		if edit.value == nil {
+			continue
+		}
+		held := strings.TrimSpace(*is[i].value)
+		if held != *edit.value && held != strings.TrimSpace(*was[i].value) {
+			changed = append(changed, edit.field)
+		}
+	}
+	return changed
+}
+
+func mergeTags(seen, now, sent []string) []string {
+	merged := slices.DeleteFunc(slices.Clone(now), func(tag string) bool {
+		return slices.Contains(seen, tag) && !slices.Contains(sent, tag)
+	})
+	for _, tag := range sent {
+		if !slices.Contains(seen, tag) && !slices.Contains(merged, tag) {
+			merged = append(merged, tag)
+		}
+	}
+	return merged
+}
+
+// The lock comes first and alone, so that the read after it sees what a change
+// that held the unit has written.
+func lockUnitDetails(ctx context.Context, tx pgx.Tx, a auth.Actor, vehicleID uuid.UUID) (unitDetails, error) {
+	var now unitDetails
+	if err := lockReachableUnit(ctx, tx, a, vehicleID, lockForUpdate, "no such unit in this fleet"); err != nil {
+		return now, err
+	}
+	err := tx.QueryRow(ctx, `
+		SELECT v.fleet_number, COALESCE(v.registration, ''), COALESCE(v.description, ''),
+		       COALESCE(v.body_type, ''), COALESCE(v.unit_descriptor, ''),
+		       COALESCE(v.home_depot_id::text, ''), COALESCE(v.operating_group_id::text, ''),
+		       ARRAY(SELECT vt.name FROM app.vehicle_tag_map vtm
+		               JOIN app.vehicle_tag vt ON vt.id = vtm.tag_id
+		              WHERE vtm.vehicle_id = v.id)
+		  FROM app.vehicle v
+		 WHERE v.id = $1`, vehicleID).
+		Scan(&now.FleetNumber, &now.Registration, &now.Description, &now.BodyType, &now.UnitDescriptor,
+			&now.HomeDepotID, &now.OperatingGroupID, &now.Tags)
+	if err != nil {
+		return now, fmt.Errorf("reading what unit %s holds: %w", vehicleID, err)
+	}
+	return now, nil
+}
+
+type unitChangedJSON struct {
+	Changed []string `json:"changed"`
+	Unit    unitJSON `json:"unit"`
+}
+
 func patchUnit(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
@@ -553,24 +638,48 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 		if !decodeJSONStrict(w, r, &body) {
 			return
 		}
-		args, err := body.validate()
+		if !body.saysWhatItReplaces() {
+			writeError(ctx, w, http.StatusUnprocessableEntity, codeInvalidSubmission, msgPageBeforeUpdate)
+			return
+		}
+		sent, err := body.validate()
 		if refuseInvalid(w, r, err) {
 			return
 		}
 
 		var out unitJSON
+		var changed []string
 		ok = withActor(w, r, s, func(tx pgx.Tx, a auth.Actor) error {
 			if err := requireCapability(a, auth.ManageAssets); err != nil {
 				return err
 			}
-			if a.Scope() != auth.ScopeTenant && args.homeDepotID.Set {
+			if a.Scope() != auth.ScopeTenant && sent.HomeDepotID != nil {
 				return refusalError{refusal{
 					status:  http.StatusForbidden,
 					code:    codeForbidden,
 					message: "a unit's home depot is changed by someone who manages the whole fleet",
 				}}
 			}
-			tag, err := tx.Exec(ctx, `
+			now, err := lockUnitDetails(ctx, tx, a, vehicleID)
+			if err != nil {
+				return err
+			}
+			changed = changedSince(body.Seen, now, sent)
+			if len(changed) > 0 {
+				out, err = unitByID(ctx, tx, "app.vehicle", vehicleID)
+				return err
+			}
+			if sent.HomeDepotID != nil && *sent.HomeDepotID != *now.HomeDepotID {
+				if err := refuseUnlessDepotOrStore(ctx, tx, *sent.HomeDepotID); err != nil {
+					return err
+				}
+			}
+			if sent.OperatingGroupID != nil && *sent.OperatingGroupID != *now.OperatingGroupID {
+				if err := refuseClosedGroup(ctx, tx, *sent.OperatingGroupID); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `
 				UPDATE app.vehicle SET
 				       fleet_number       = COALESCE($2::text, fleet_number),
 				       registration       = CASE WHEN $3::text IS NULL THEN registration
@@ -581,25 +690,25 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 				                                 ELSE NULLIF($5::text, '') END,
 				       unit_descriptor    = CASE WHEN $6::text IS NULL THEN unit_descriptor
 				                                 ELSE NULLIF($6::text, '') END,
-				       home_depot_id      = CASE WHEN $7::boolean THEN $8::uuid ELSE home_depot_id END,
-				       operating_group_id = CASE WHEN $9::boolean THEN $10::uuid ELSE operating_group_id END
-				 WHERE id = $1
-				   AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = app.vehicle.id)`,
-				vehicleID, args.fleetNumber, args.registration, args.description, args.bodyType,
-				args.unitDescriptor, args.homeDepotID.Set, args.homeDepotID.Value,
-				args.operatingGroupID.Set, args.operatingGroupID.Value)
-			if err != nil {
+				       home_depot_id      = CASE WHEN $7::text IS NULL THEN home_depot_id
+				                                 ELSE NULLIF($7::text, '')::uuid END,
+				       operating_group_id = CASE WHEN $8::text IS NULL THEN operating_group_id
+				                                 ELSE NULLIF($8::text, '')::uuid END
+				 WHERE id = $1`,
+				vehicleID, sent.FleetNumber, sent.Registration, sent.Description, sent.BodyType,
+				sent.UnitDescriptor, sent.HomeDepotID, sent.OperatingGroupID); err != nil {
 				return fmt.Errorf("editing unit %s: %w", vehicleID, err)
 			}
-			if tag.RowsAffected() == 0 {
-				return refusalError{refusal{
-					status:  http.StatusNotFound,
-					code:    codeNotFound,
-					message: "no such unit in this fleet",
-				}}
-			}
-			if args.tags != nil {
-				if err := replaceUnitTags(ctx, tx, vehicleID, *args.tags); err != nil {
+			if sent.Tags != nil {
+				tags := mergeTags(*body.Seen.Tags, *now.Tags, *sent.Tags)
+				if len(tags) > maxUnitTags {
+					return refusalError{refusal{
+						status:  http.StatusUnprocessableEntity,
+						code:    codeInvalidSubmission,
+						message: errTooManyTags.Error(),
+					}}
+				}
+				if err := replaceUnitTags(ctx, tx, vehicleID, tags); err != nil {
 					return err
 				}
 			}
@@ -610,6 +719,11 @@ func patchUnit(s *store.Store) http.HandlerFunc {
 			return nil
 		})
 		if !ok {
+			return
+		}
+		if len(changed) > 0 {
+			writeErrorDetail(ctx, w, http.StatusConflict, codeUnitChanged, msgUnitChanged,
+				unitChangedJSON{Changed: changed, Unit: out})
 			return
 		}
 		writeJSON(ctx, w, out)
@@ -678,21 +792,8 @@ func setUnitStatus(s *store.Store) http.HandlerFunc {
 			// row next. Two requests that both upgraded a shared lock would
 			// deadlock.
 			if a.Scope() != auth.ScopeTenant {
-				var locked uuid.UUID
-				err := tx.QueryRow(ctx,
-					`SELECT v.id FROM app.vehicle v
-					  WHERE v.id = $1
-					    AND EXISTS (SELECT 1 FROM `+unitSource(a)+` s WHERE s.id = v.id)
-					  FOR UPDATE OF v`, vehicleID).Scan(&locked)
-				if errors.Is(err, pgx.ErrNoRows) {
-					return refusalError{refusal{
-						status:  http.StatusNotFound,
-						code:    codeNotFound,
-						message: "no such unit in this fleet",
-					}}
-				}
-				if err != nil {
-					return fmt.Errorf("resolving unit %s: %w", vehicleID, err)
+				if err := lockReachableUnit(ctx, tx, a, vehicleID, lockForUpdate, "no such unit in this fleet"); err != nil {
+					return err
 				}
 			}
 			if _, err := tx.Exec(ctx,
@@ -741,7 +842,7 @@ func listVehicles(s *store.Store) http.HandlerFunc {
 				        t.tyres_fitted, t.positions_expected
 				   FROM `+source+` v
 				   LEFT JOIN app.v_unit_tyres_fitted t ON t.vehicle_id = v.id
-				  ORDER BY v.fleet_number`)
+				  ORDER BY `+byFleetNumber("v.fleet_number"))
 			if err != nil {
 				return err
 			}
@@ -773,8 +874,8 @@ func listMyVehicles(s *store.Store) http.HandlerFunc {
 			}
 			var err error
 			vehicles, err = scanVehicles(ctx, tx,
-				`SELECT DISTINCT vehicle_id, fleet_number, registration
-				   FROM app.v_driver_vehicle ORDER BY fleet_number`)
+				`SELECT vehicle_id, fleet_number, registration
+				   FROM app.v_driver_vehicle ORDER BY `+byFleetNumber("fleet_number"))
 			return err
 		})
 		if !ok {

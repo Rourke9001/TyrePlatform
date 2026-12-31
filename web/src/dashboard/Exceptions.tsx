@@ -3,28 +3,33 @@ import { Link, useSearchParams } from "react-router";
 import type { ExceptionsParams } from "../api/dashboard";
 import { useActor } from "../auth/actorContext";
 import { absenceLabel } from "../domain/vocabulary";
+import { Load } from "../office/Load";
+import { theDepotsFor, theExceptions } from "../office/reads";
 import { useTenantInstant } from "../time/tenantTime";
-import { Banner } from "../ui/Banner";
 import { Card } from "../ui/Card";
 import { Checkbox } from "../ui/Checkbox";
 import { DataTable, type Column } from "../ui/DataTable";
-import { EmptyState } from "../ui/EmptyState";
 import { Field } from "../ui/Field";
 import { PageHeader } from "../ui/PageHeader";
-import { useDepotName, useExceptions } from "./dashboard.data";
+import { nameOfDepot } from "./dashboardParams";
 import { ExceptionSeverity } from "./ExceptionSeverity";
 import {
+  ASSIGNED_TO_ME,
   exceptionRows,
   exceptionsLede,
+  nothingHidden,
   readExceptionsParams,
   ruleOptions,
   severityOptions,
   statusOptions,
+  whatHidesExceptions,
   writeExceptionsParams,
   type ExceptionRowView,
 } from "./exceptions.view";
 import { FilterBar } from "./FilterBar";
 import { FilterSelect } from "./FilterSelect";
+import { NothingToShow } from "./NothingToShow";
+import { Refresh } from "./Refresh";
 import "./analytics.css";
 
 const columns: Column<ExceptionRowView>[] = [
@@ -68,82 +73,102 @@ export default function Exceptions() {
   const params = readExceptionsParams(search);
   const actor = useActor();
   const formatInstant = useTenantInstant();
-  const list = useExceptions(params);
-  const depotName = useDepotName(params.depot);
-  const rows = list.data?.exceptions ?? [];
-
+  const list = theExceptions(params);
+  const depots = theDepotsFor(params.depot);
   const [emptyTitle, emptyBody] = EMPTY[params.state ?? "open"];
 
-  function update(next: Partial<ExceptionsParams>) {
-    setSearch(writeExceptionsParams({ ...params, ...next }));
-  }
+  const show = (next: ExceptionsParams) => setSearch(writeExceptionsParams(next));
+  const update = (next: Partial<ExceptionsParams>) => show({ ...params, ...next });
 
   return (
-    <div className="analytics-page">
-      <PageHeader
-        title="Exceptions"
-        description={
-          list.data
-            ? exceptionsLede(rows.length, list.data.judgedAt, params.depot, depotName, params.state)
-            : undefined
-        }
-      />
-      <FilterBar onRefresh={() => void list.refetch()} refreshing={list.isFetching}>
-        <Field label="Severity">
-          <FilterSelect
-            id="severity"
-            value={params.severity ?? ""}
-            onValueChange={(v) => update({ severity: v === "" ? undefined : v })}
-            options={severityOptions()}
-          />
-        </Field>
-        <Field label="Rule">
-          <FilterSelect
-            id="rule"
-            value={params.rule ?? ""}
-            onValueChange={(v) => update({ rule: v === "" ? undefined : v })}
-            options={ruleOptions(rows, params.rule)}
-          />
-        </Field>
-        <Field label="Status">
-          <FilterSelect
-            id="status"
-            value={params.state ?? ""}
-            onValueChange={(v) => update({ state: v === "closed" || v === "all" ? v : undefined })}
-            options={statusOptions()}
-          />
-        </Field>
-        <Checkbox
-          id="mine"
-          label="Assigned to me"
-          checked={params.assignee === "me"}
-          onChange={(e) => update({ assignee: e.target.checked ? "me" : undefined })}
-        />
-      </FilterBar>
-      {list.isError ? (
-        <Banner tone="warning" title="The exceptions list did not load." />
-      ) : (
-        <Card padding="none">
-          <DataTable
-            caption="Exceptions"
-            columns={columns}
-            rows={exceptionRows(rows, formatInstant)}
-            rowKey={(r) => r.key}
-            rowTone={(r) => r.tone}
-            loading={list.isPending}
-            cardHeadingLevel={2}
-            empty={
-              <EmptyState title={absenceLabel(emptyTitle)} headingLevel={2}>
-                {absenceLabel(emptyBody)}
-              </EmptyState>
-            }
-          />
-        </Card>
-      )}
-      <p className="clock-note">
-        Times are {actor?.timezone ?? "UTC"}. Each row is judged at the inspection it was last seen
-        on, so a row can be older than today's value at risk.
-      </p>
-    </div>
+    <Load of={depots} beside quietWhileLoading>
+      {(read) => {
+        const depotName = nameOfDepot(read, params.depot);
+        return (
+          <div className="analytics-page">
+            <PageHeader
+              title="Exceptions"
+              description={
+                <Load of={list} beside quietWhileLoading>
+                  {(body) =>
+                    body && exceptionsLede(body.exceptions, body.judgedAt, params, depotName)
+                  }
+                </Load>
+              }
+            />
+            <Load of={depots} beside>
+              {() => null}
+            </Load>
+            <FilterBar refresh={<Refresh of={list} />}>
+              <Field label="Severity">
+                <FilterSelect
+                  id="severity"
+                  value={params.severity ?? ""}
+                  onValueChange={(v) => update({ severity: v === "" ? undefined : v })}
+                  options={severityOptions()}
+                />
+              </Field>
+              <Load of={list} beside quietWhileLoading>
+                {(body) => (
+                  <Field label="Rule">
+                    <FilterSelect
+                      id="rule"
+                      value={params.rule ?? ""}
+                      onValueChange={(v) => update({ rule: v === "" ? undefined : v })}
+                      options={ruleOptions(body?.exceptions ?? [], params.rule)}
+                    />
+                  </Field>
+                )}
+              </Load>
+              <Field label="Status">
+                <FilterSelect
+                  id="status"
+                  value={params.state ?? ""}
+                  onValueChange={(v) =>
+                    update({ state: v === "closed" || v === "all" ? v : undefined })
+                  }
+                  options={statusOptions()}
+                />
+              </Field>
+              <Checkbox
+                id="mine"
+                label={ASSIGNED_TO_ME}
+                checked={params.assignee === "me"}
+                onChange={(e) => update({ assignee: e.target.checked ? "me" : undefined })}
+              />
+            </FilterBar>
+            <Load of={list}>
+              {({ exceptions }) => (
+                <Card padding="none">
+                  <DataTable
+                    className="exceptions-list"
+                    caption="Exceptions"
+                    columns={columns}
+                    rows={exceptionRows(exceptions, formatInstant)}
+                    rowKey={(r) => r.key}
+                    rowTone={(r) => r.tone}
+                    cardHeadingLevel={2}
+                    empty={
+                      <NothingToShow
+                        hiding={whatHidesExceptions(params, depotName)}
+                        onClear={() => show(nothingHidden(params))}
+                        title={absenceLabel(emptyTitle)}
+                        headingLevel={2}
+                      >
+                        {absenceLabel(emptyBody)}
+                      </NothingToShow>
+                    }
+                  />
+                </Card>
+              )}
+            </Load>
+            <p className="clock-note">
+              Times are {actor?.timezone ?? "UTC"}. Each row is judged at the inspection it was last
+              seen on, so a row can be older than today's value at risk.
+            </p>
+          </div>
+        );
+      }}
+    </Load>
   );
 }

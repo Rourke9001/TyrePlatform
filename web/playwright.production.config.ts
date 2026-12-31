@@ -12,7 +12,10 @@ export default defineConfig({
     baseURL: `http://localhost:${process.env.PRODUCTION_WEB_PORT ?? 0}`,
     trace: "retain-on-failure",
   },
-  projects: [{ name: "production", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    { name: "webkit", use: { ...devices["Desktop Safari"] }, grep: /@every-engine/ },
+  ],
   webServer: {
     command: `npm run build && node ../scripts/write-web-config.mjs --api-origin ${TEST_API_ORIGIN} --dist dist && npx vite preview --port 0`,
     env: { NO_COLOR: "1" },

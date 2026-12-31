@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { ruleBody } from "../test/cssRules";
+import { cssRules, ruleBody } from "../test/cssRules";
 import baseCss from "./base.css?raw";
 import { TextInput } from "./TextInput";
 import inputCss from "./TextInput.css?raw";
@@ -14,10 +14,33 @@ describe("the input frame's focus", () => {
     expect(body).toMatch(/outline-offset:\s*2px/);
   });
 
-  it("keeps a focused control clear of the sticky bar", () => {
-    expect(ruleBody(baseCss, "html")).toMatch(
-      /scroll-padding-top:\s*calc\(var\(--appbar\) \+ var\(--space-2\)\)/,
-    );
+  it("keeps a focused control clear of the window's edges and of what covers them", () => {
+    const page = ruleBody(baseCss, "html");
+    for (const edge of ["top", "bottom"]) {
+      expect(page).toContain(`--clear-${edge}: calc(var(--covered-${edge}) + var(--space-5));`);
+    }
+    expect(page).toMatch(/--covered-top:\s*var\(--appbar\)/);
+    expect(page).toMatch(/scroll-padding-block:\s*var\(--clear-top\) var\(--clear-bottom\)/);
+  });
+});
+
+describe("the input frame while its control is locked", () => {
+  it.each([".tr-input:has(> [readonly])", ".tr-input--select:has(> :disabled)"])(
+    "gives %s the one muted look, and leaves the border to the focus and to an error",
+    (selector) => {
+      const body = ruleBody(inputCss, selector);
+      expect(body).toMatch(/border-color:\s*var\(--line\)/);
+      expect(body).toMatch(/background:\s*var\(--surface-muted\)/);
+      expect(body).toMatch(/color:\s*var\(--ink-secondary\)/);
+
+      const order = cssRules(inputCss).flatMap((rule) => rule.selectors);
+      expect(order.indexOf(selector)).toBeLessThan(order.indexOf(".tr-input:focus-within"));
+      expect(order.indexOf(selector)).toBeLessThan(order.indexOf('.tr-input[data-invalid="true"]'));
+    },
+  );
+
+  it("draws the words of a locked choice at full strength, whatever the browser does", () => {
+    expect(ruleBody(inputCss, ".tr-input select:disabled")).toMatch(/opacity:\s*1/);
   });
 });
 

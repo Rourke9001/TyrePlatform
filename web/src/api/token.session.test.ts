@@ -205,18 +205,17 @@ describe("fetchMe after a 401 from the API", () => {
   it.each([
     ["stalls past its bound", true],
     ["finds no signal", false],
-  ])("rejects as no signal when the retry's renewal %s", async (_, stall) => {
+  ])("says the sign-in was not renewed when the retry's renewal %s", async (_, stall) => {
     if (stall) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const idp = stall ? identityProvider(stalled(200).response) : identityProvider();
     idp.api.push(unauthorized());
-    const { fetchMe, ApiError, failureOf } = await fresh();
+    const { fetchMe, failureOf } = await fresh();
 
     const call = fetchMe().catch((e: unknown) => e);
     if (stall) await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_SECONDS * 1000);
     const error = await call;
 
-    expect(error).toBeInstanceOf(Error);
-    expect(error).not.toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 503, code: "not_renewed" });
     expect(failureOf(error)).toBeNull();
     expect(idp.bearers).toEqual(["at-1"]);
     expect(idp.sent).toEqual(["rt-1"]);
@@ -230,13 +229,35 @@ describe("fetchMe after a 401 from the API", () => {
 
     const error = await fetchMe().catch((e: unknown) => e);
     expect(error).toMatchObject({ status: 503, code: "auth_unavailable" });
-    expect(failureOf(error)).toBe("unavailable");
+    expect(failureOf(error)).toBeNull();
     expect(idp.bearers).toEqual(["at-1", "at-2"]);
     expect(token.freshTokenWasRefused()).toBe(true);
     expect(logged).toHaveBeenCalledTimes(1);
 
     await expect(fetchMe()).rejects.toMatchObject({ code: "auth_unavailable" });
     expect(idp.bearers).toHaveLength(2);
+    logged.mockRestore();
+  });
+
+  it("asks for a new sign-in and sends again when somebody presses Try again after that", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const idp = identityProvider(
+      json(200, tokens("at-2", "rt-2")),
+      json(200, tokens("at-3", "rt-3")),
+    );
+    idp.api.push(unauthorized(), unauthorized(), unauthorized());
+    const { fetchMe, token } = await fresh();
+    await expect(fetchMe()).rejects.toMatchObject({ code: "auth_unavailable" });
+    idp.bearers.length = 0;
+    idp.sent.length = 0;
+
+    token.allowFreshTokenAgain();
+    await expect(fetchMe()).rejects.toMatchObject({ code: "auth_unavailable" });
+
+    expect(idp.bearers).toEqual(["at-3"]);
+    expect(idp.sent).toEqual(["rt-2"]);
+    await expect(fetchMe()).rejects.toMatchObject({ code: "auth_unavailable" });
+    expect(idp.bearers).toHaveLength(1);
     logged.mockRestore();
   });
 

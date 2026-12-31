@@ -1,11 +1,13 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 import { RigForm } from "./RigForm";
 import type { Rig } from "../../api/combinations";
 import type { FleetUnit } from "../../api/vehicles";
-import { renderWithActor, respond, sentBody } from "../../test/fixtures";
+import { fakeServer, held, ok, refuse } from "../../test/fakeServer";
+import { renderWithActor, respond, sentBody, testQueryClient } from "../../test/fixtures";
+import { statusLine } from "../../test/statusLines";
 
 function vehicle(overrides: Partial<FleetUnit> & { id: string; fleetNumber: string }): FleetUnit {
   return {
@@ -29,8 +31,11 @@ function rig(overrides: Partial<Rig> & { id: string }): Rig {
   };
 }
 
-function renderForm() {
-  return renderWithActor(<RigForm />, { capabilities: ["ViewFleet", "ManageAssignments"] });
+function renderForm(client = testQueryClient()) {
+  return renderWithActor(<RigForm />, {
+    capabilities: ["ViewFleet", "ManageAssignments"],
+    client,
+  });
 }
 
 function mockLists(rigs: Rig[], vehicles: FleetUnit[]) {
@@ -179,20 +184,20 @@ describe("setting a rig", () => {
     expect(screen.getByRole("button", { name: "Set rig" })).toBeEnabled();
   });
 
-  it("speaks a retry alert when the unit list fails to load", async () => {
+  it("says in its card that the units did not load, and fills the boxes on Try again", async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(respond(200, []))
       .mockResolvedValueOnce(respond(500, { code: "boom", message: "down" }));
     renderForm();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The unit list could not be loaded.",
-    );
+    const card = await screen.findByRole("region", { name: "Set a rig" });
+    expect(await within(card).findByText("We could not load the units.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Set rig" })).toBeNull();
 
     vi.mocked(fetch).mockResolvedValueOnce(
       respond(200, [vehicle({ id: "u1", fleetNumber: "HORSE-1" })]),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("option", { name: "HORSE-1" });
   });
 
@@ -230,7 +235,7 @@ describe("setting a rig", () => {
       );
     await userEvent.click(screen.getByRole("button", { name: "Set rig" }));
 
-    const status = await screen.findByRole("status");
+    const status = await statusLine();
     expect(status).toHaveTextContent("Rig set for HORSE-1.");
     expect(sentBody(2)).toStrictEqual({
       motiveVehicleId: "u1",
@@ -259,5 +264,78 @@ describe("setting a rig", () => {
     await userEvent.click(screen.getByRole("button", { name: "Set rig" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("u2 is named twice in this rig");
+  });
+
+  it("waits for the rigs before it offers a unit, and asks for both at once", async () => {
+    const rigs = held();
+    const server = fakeServer({
+      "GET /api/combinations": rigs.answer,
+      "GET /api/vehicles": ok([vehicle({ id: "u1", fleetNumber: "HORSE-1" })]),
+    });
+    renderForm();
+    await waitFor(() => expect(server.sent("GET /api/vehicles")).toHaveLength(1));
+    expect(screen.getByText("Loading the rigs…")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Set a rig" })).toBeNull();
+
+    rigs.settle(ok([rig({ id: "r1" })]));
+    const motive = await screen.findByLabelText(/motive unit/i);
+    expect(within(motive).queryByRole("option", { name: "HORSE-1" })).toBeNull();
+    expect(server.sent("GET /api/combinations")).toHaveLength(1);
+    expect(server.sent("GET /api/vehicles")).toHaveLength(1);
+  });
+
+  it("keeps what was chosen and typed through a refresh that fails", async () => {
+    const down = refuse(500, "internal", "down");
+    const server = fakeServer({
+      "GET /api/combinations": ok([]),
+      "GET /api/vehicles": ok([
+        vehicle({ id: "u1", fleetNumber: "HORSE-1" }),
+        vehicle({ id: "u2", fleetNumber: "LINK-A", unitKind: "TRAILER" }),
+      ]),
+    });
+    const client = testQueryClient();
+    renderForm(client);
+    const motive = await screen.findByLabelText(/motive unit/i);
+    await userEvent.selectOptions(motive, "u1");
+    await userEvent.selectOptions(screen.getByLabelText(/^trailer$/i), "u2");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    const descriptor = screen.getByLabelText("Descriptor for LINK-A");
+    await userEvent.type(descriptor, "front");
+
+    server.now("GET /api/combinations", down);
+    server.now("GET /api/vehicles", down);
+    await act(() => client.refetchQueries());
+    expect(await screen.findByText("We could not check the rigs and the units.")).toBeVisible();
+    expect(motive).toHaveValue("u1");
+    expect(descriptor).toHaveValue("front");
+    expect(descriptor).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Set rig" })).toBeEnabled();
+  });
+
+  it("takes back a motive that somebody else coupled meanwhile", async () => {
+    const server = fakeServer({
+      "GET /api/combinations": ok([]),
+      "GET /api/vehicles": ok([
+        vehicle({ id: "u1", fleetNumber: "HORSE-1" }),
+        vehicle({ id: "u2", fleetNumber: "LINK-A", unitKind: "TRAILER" }),
+        vehicle({ id: "u3", fleetNumber: "LINK-B", unitKind: "TRAILER" }),
+      ]),
+    });
+    const client = testQueryClient();
+    renderForm(client);
+    const motive = await screen.findByLabelText(/motive unit/i);
+    await userEvent.selectOptions(motive, "u1");
+    await userEvent.selectOptions(screen.getByLabelText(/^trailer$/i), "u2");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    await userEvent.selectOptions(screen.getByLabelText(/^trailer$/i), "u3");
+
+    const [horse] = rig({ id: "r1" }).members;
+    const link = { ...horse, vehicleId: "u3", fleetNumber: "LINK-B", sequence: 2 };
+    server.now("GET /api/combinations", ok([rig({ id: "r1", members: [horse, link] })]));
+    await act(() => client.refetchQueries());
+    await waitFor(() => expect(motive).toHaveValue(""));
+    expect(screen.getByRole("button", { name: "Set rig" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(within(screen.getByRole("list")).getAllByRole("listitem")).toHaveLength(1);
   });
 });

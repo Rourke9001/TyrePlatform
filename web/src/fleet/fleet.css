@@ -24,12 +24,6 @@
   color: var(--ink-secondary);
 }
 
-.fleet-card-empty {
-  margin: 0;
-  padding: var(--space-2) var(--space-4) var(--space-5);
-  color: var(--ink-secondary);
-}
-
 .fleet-hint {
   margin: 0;
   font-size: var(--type-small-size);
@@ -43,11 +37,6 @@
   font-size: var(--type-small-size);
   line-height: var(--type-small-line);
   color: var(--ink-muted);
-}
-
-.fleet-banner-heading {
-  margin: 0;
-  font: inherit;
 }
 
 .fleet-table {
@@ -171,7 +160,9 @@
   align-items: start;
 }
 
-.fleet-fields__wide {
+.fleet-fields__wide,
+.fleet-fields > .tr-banner,
+.fleet-fields > .office-loading {
   grid-column: 1 / -1;
 }
 
@@ -280,6 +271,15 @@
   list-style: none;
 }
 
+.fleet-reported--silent {
+  position: absolute;
+  box-shadow: none;
+}
+
+.fleet-reported > .tr-banner {
+  margin: var(--space-3) var(--space-4) var(--space-4);
+}
+
 .fleet-report {
   display: grid;
   gap: var(--space-3);
@@ -289,11 +289,4 @@
 
 .fleet-report__sentence {
   margin: 0;
-}
-
-.fleet-photo-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
 }

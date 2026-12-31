@@ -35,10 +35,15 @@ func writeJSON(ctx context.Context, w http.ResponseWriter, body any) {
 type errorBody struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	Detail  any    `json:"detail,omitempty"`
 }
 
 func writeError(ctx context.Context, w http.ResponseWriter, status int, code, message string) {
-	writeStatus(ctx, w, status, errorBody{Code: code, Message: message})
+	writeErrorDetail(ctx, w, status, code, message, nil)
+}
+
+func writeErrorDetail(ctx context.Context, w http.ResponseWriter, status int, code, message string, detail any) {
+	writeStatus(ctx, w, status, errorBody{Code: code, Message: message, Detail: detail})
 }
 
 func writeStatus(ctx context.Context, w http.ResponseWriter, status int, body any) {
@@ -55,11 +60,15 @@ func writeStatus(ctx context.Context, w http.ResponseWriter, status int, body an
 	}
 }
 
-const maxWriteBytes = 16 << 10
-
 const maxTextLen = 200
 
-const maxTagsPerPatch = 50
+const maxUnitTags = 50
+
+const maxUnitTexts = 7
+
+// An edit of a unit is the largest write. It says each value twice: what the
+// page showed, and what it becomes.
+const maxWriteBytes = 2 * (maxUnitTexts + maxUnitTags) * maxTextLen * utf8.UTFMax
 
 const isoDate = "2006-01-02"
 
@@ -271,24 +280,22 @@ func optionalID(field string, raw *string) (*string, error) {
 }
 
 // An empty string clears the id. Null, like a field left out, does not change it.
-func optionalIDOrClear(field string, raw *string) (optional[uuid.UUID], error) {
+func idOrClear(field string, raw *string) (*string, error) {
 	if raw == nil {
-		return optional[uuid.UUID]{}, nil
+		return nil, nil
 	}
 	trimmed := strings.TrimSpace(*raw)
 	if trimmed == "" {
-		return optional[uuid.UUID]{Set: true}, nil
+		return &trimmed, nil
 	}
-	id, err := uuidField(field, trimmed)
-	if err != nil {
-		return optional[uuid.UUID]{}, err
-	}
-	return optional[uuid.UUID]{Set: true, Value: &id}, nil
+	return optionalID(field, &trimmed)
 }
 
+var errTooManyTags = invalid("tags", fmt.Sprintf("may hold at most %d names on one unit", maxUnitTags))
+
 func cleanTags(in []string) ([]string, error) {
-	if len(in) > maxTagsPerPatch {
-		return nil, invalid("tags", fmt.Sprintf("may name at most %d names in one edit", maxTagsPerPatch))
+	if len(in) > maxUnitTags {
+		return nil, errTooManyTags
 	}
 	out := make([]string, 0, len(in))
 	seen := make(map[string]bool, len(in))

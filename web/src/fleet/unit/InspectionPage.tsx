@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
-import { ApiError } from "../../api/apiError";
 import type { InspectionDetail, InspectionWarning } from "../../api/inspections";
 import {
   inspectionWarningLabel,
@@ -9,6 +8,8 @@ import {
   warningResponseLabel,
 } from "../../domain/vocabulary";
 import { formatMm, plural } from "../../format/numbers";
+import { Load } from "../../office/Load";
+import { thisInspection } from "../../office/reads";
 import { useRecordTitle } from "../../shell/pageTitle";
 import { useTenantInstant } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
@@ -16,99 +17,46 @@ import { Button } from "../../ui/Button";
 import { Card } from "../../ui/Card";
 import { DataTable, type Column } from "../../ui/DataTable";
 import { EmptyState } from "../../ui/EmptyState";
+import { TyreIcon } from "../../ui/icons/Tyre";
 import { KeyValue } from "../../ui/KeyValue";
 import { PageHeader } from "../../ui/PageHeader";
-import { TreadReadings } from "../../ui/TreadReadings";
+import { TreadText } from "../../ui/TreadText";
 import { useUnitLabels } from "../../units/units";
 import {
   inspectionMark,
   inspectionRows,
   odometerCell,
   pressureText,
-  readingCells,
+  treadText,
   voidedText,
   warningValueText,
   type InspectionRow,
 } from "./inspection.view";
 import { useCan } from "../../auth/actorContext";
 import { PhotoShelf } from "../PhotoShelf";
-import { useUnitInspection } from "./inspections.data";
-import { VoidInspectionDialog } from "./VoidInspectionDialog";
+import { useVoidInspection } from "./inspections.data";
+import { VoidInspectionDialog, VoidRefusal } from "./VoidInspectionDialog";
 import "./unit.css";
 
 export function InspectionPage({ unitId, inspectionId }: { unitId: string; inspectionId: string }) {
-  const read = useUnitInspection(unitId, inspectionId);
-  const [status, setStatus] = useState("");
-  const gone = read.error instanceof ApiError && read.error.status === 404;
-  useRecordTitle(
-    !gone && read.data !== undefined ? `Inspection of ${read.data.inspection.fleetNumber}` : null,
-  );
-
-  if (read.isPending) return <p className="unit-note">Loading…</p>;
-
-  if (gone) {
-    return (
-      <EmptyState
-        headingLevel={2}
-        title="This inspection is not on this unit."
-        action={<Link to={`/fleet/units/${unitId}`}>Back to the unit</Link>}
-      />
-    );
-  }
-
-  if (read.data === undefined) {
-    return (
-      <Banner
-        tone="critical"
-        title={<h2 className="unit-banner-heading">Inspection didn&apos;t load</h2>}
-        action={
-          <Button variant="primary" onClick={() => void read.refetch()}>
-            Retry
-          </Button>
-        }
-      >
-        <p className="unit-banner-body">
-          The server could not be reached. Check your connection, then retry.
-        </p>
-      </Banner>
-    );
-  }
-
   return (
-    <InspectionBody
-      unitId={unitId}
-      detail={read.data}
-      status={status}
-      refreshFailed={read.isError}
-      onRetry={() => void read.refetch()}
-      onVoided={() => {
-        setStatus(
-          "Inspection voided. Its readings no longer count toward condition or exceptions.",
-        );
-      }}
-    />
+    <Load of={thisInspection(unitId, inspectionId)}>
+      {(detail) => <InspectionBody unitId={unitId} detail={detail} />}
+    </Load>
   );
 }
 
 type KeyedWarning = InspectionWarning & { key: string };
 
-function InspectionBody({
-  unitId,
-  detail,
-  status,
-  refreshFailed,
-  onRetry,
-  onVoided,
-}: {
-  unitId: string;
-  detail: InspectionDetail;
-  status: string;
-  refreshFailed: boolean;
-  onRetry: () => void;
-  onVoided: () => void;
-}) {
+function InspectionBody({ unitId, detail }: { unitId: string; detail: InspectionDetail }) {
+  useRecordTitle(`Inspection of ${detail.inspection.fleetNumber}`);
+  const [status, setStatus] = useState("");
   const canVoid = useCan("VoidInspection");
   const [voiding, setVoiding] = useState(false);
+  const write = useVoidInspection(detail.inspection.inspectionId, () => {
+    setVoiding(false);
+    setStatus("Inspection voided. Its readings no longer count toward condition or exceptions.");
+  });
   const asInstant = useTenantInstant();
   const units = useUnitLabels();
   const row = detail.inspection;
@@ -117,6 +65,7 @@ function InspectionBody({
   // not. So blur clears buttonFocused only if the button is still in the
   // document.
   const heading = useRef<HTMLHeadingElement>(null);
+  const voidButton = useRef<HTMLButtonElement>(null);
   const offered = useRef(false);
   const buttonFocused = useRef(false);
   useEffect(() => {
@@ -187,7 +136,7 @@ function InspectionBody({
       render: (r) => {
         if (r.kind === "absent") return "Reported absent";
         if (r.reading.treadsMm.length === 0) return "No tread entered";
-        return <TreadReadings {...readingCells(r.reading)} governingText="Lowest" />;
+        return <TreadText {...treadText(r.reading)} underTreadTitle />;
       },
     },
     {
@@ -260,6 +209,7 @@ function InspectionBody({
         actions={
           canVoid && mark !== "voided" ? (
             <Button
+              ref={voidButton}
               variant="danger"
               onFocus={() => {
                 buttonFocused.current = true;
@@ -272,6 +222,7 @@ function InspectionBody({
               }}
               onClick={() => {
                 offered.current = true;
+                write.reset();
                 setVoiding(true);
               }}
             >
@@ -285,19 +236,7 @@ function InspectionBody({
       <p role="status" className={status === "" ? "tr-vh" : "unit-note"}>
         {status}
       </p>
-      {refreshFailed && (
-        <Banner
-          tone="warning"
-          title="This inspection couldn't be refreshed"
-          action={
-            <Button variant="secondary" onClick={onRetry}>
-              Retry
-            </Button>
-          }
-        >
-          What&apos;s shown may be out of date. Check your connection, then retry.
-        </Banner>
-      )}
+      {!voiding && <VoidRefusal error={write.error} />}
       {voiding && (
         <VoidInspectionDialog
           onClose={() => {
@@ -307,10 +246,8 @@ function InspectionBody({
           inspection={row}
           units={detail.units}
           inspectedAtText={inspectedAtText}
-          onVoided={() => {
-            setVoiding(false);
-            onVoided();
-          }}
+          write={write}
+          returnTo={voidButton}
         />
       )}
 
@@ -372,7 +309,13 @@ function InspectionBody({
           rows={warnings}
           rowKey={(w) => w.key}
           rowHeaderKey="warning"
-          empty={<EmptyState className="unit-empty" title="No warnings were recorded." />}
+          empty={
+            <EmptyState
+              kind="nothing to do"
+              className="unit-empty"
+              title="No warnings were recorded."
+            />
+          }
         />
       </Card>
 
@@ -383,7 +326,14 @@ function InspectionBody({
           rows={inspectionRows(detail)}
           rowKey={(r) => (r.kind === "reading" ? r.reading.positionId : r.spare.positionId)}
           rowHeaderKey="position"
-          empty={<EmptyState className="unit-empty" title="No positions were read on this unit." />}
+          empty={
+            <EmptyState
+              kind="nothing yet"
+              icon={TyreIcon}
+              className="unit-empty"
+              title="No positions were read on this unit."
+            />
+          }
         />
       </Card>
 

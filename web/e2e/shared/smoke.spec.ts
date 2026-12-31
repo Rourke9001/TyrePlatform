@@ -31,6 +31,7 @@ test("a driver lands on their own work, never the fleet", async ({ page }) => {
   await expect(trip.getByRole("link")).toHaveCount(1);
   await expect(trip.getByRole("link", { name: /^HORSE, due / })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByText(/^(We could not|You have no signal)/)).toHaveCount(0);
 });
 
 test("the server, not the screen, is the control", async ({ request }) => {

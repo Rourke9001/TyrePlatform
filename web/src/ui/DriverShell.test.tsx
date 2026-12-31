@@ -133,11 +133,9 @@ describe("DriverShell", () => {
         <DriverShell footer={<button type="button">Submit</button>}>Body</DriverShell>,
       );
       act(() => layout.resize());
-      expect(html.style.getPropertyValue("scroll-padding-bottom")).toBe(
-        "calc(96px + var(--space-2))",
-      );
+      expect(html.style.getPropertyValue("--covered-bottom")).toBe("96px");
       unmount();
-      expect(html.style.getPropertyValue("scroll-padding-bottom")).toBe("");
+      expect(html.style.getPropertyValue("--covered-bottom")).toBe("");
     } finally {
       layout.restore();
     }
@@ -153,9 +151,9 @@ describe("DriverShell", () => {
         </DriverShell>,
       );
       act(() => layout.resize());
-      expect(html.style.getPropertyValue("scroll-padding-top")).toBe("calc(64px + var(--space-2))");
+      expect(html.style.getPropertyValue("--covered-top")).toBe("64px");
       unmount();
-      expect(html.style.getPropertyValue("scroll-padding-top")).toBe("");
+      expect(html.style.getPropertyValue("--covered-top")).toBe("");
     } finally {
       layout.restore();
     }

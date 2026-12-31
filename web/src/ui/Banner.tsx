@@ -21,7 +21,7 @@ export type BannerProps = Omit<HTMLAttributes<HTMLDivElement>, "title"> & {
   tone?: Tone;
   title: ReactNode;
   children?: ReactNode;
-} & ({ action?: ReactNode; actionBelow?: never } | { action: ReactNode; actionBelow: true });
+} & ({ action?: ReactNode; actionBelow?: never } | { action: ReactNode; actionBelow: boolean });
 
 export function Banner({
   tone = "info",
@@ -38,16 +38,22 @@ export function Banner({
     "aria-labelledby": labelledBy,
     ...root
   } = { role: tone === "critical" || tone === "warning" ? "alert" : "status", ...rest };
+  const silent = title === null;
   return (
-    <div {...root} className={cx("tr-banner", `tr-banner--${tone}`, className)}>
-      <span className="tr-banner__icon" aria-hidden="true">
-        <Icon icon={ICON[tone]} size={18} />
-      </span>
+    <div
+      {...root}
+      className={silent ? "tr-banner--silent" : cx("tr-banner", `tr-banner--${tone}`, className)}
+    >
+      {silent ? null : (
+        <span className="tr-banner__icon" aria-hidden="true">
+          <Icon icon={ICON[tone]} size={18} />
+        </span>
+      )}
       <div role={role} aria-live={live} aria-labelledby={labelledBy}>
-        <div className="tr-banner__title">{title}</div>
-        {children ? <div className="tr-banner__body">{children}</div> : null}
+        {silent ? null : <div className="tr-banner__title">{title}</div>}
+        {!silent && children ? <div className="tr-banner__body">{children}</div> : null}
       </div>
-      {action ? (
+      {!silent && action ? (
         <div className={cx("tr-banner__action", actionBelow && "tr-banner__action--below")}>
           {action}
         </div>

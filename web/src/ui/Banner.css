@@ -8,6 +8,10 @@
   color: var(--ink);
 }
 
+.tr-banner--silent {
+  position: absolute;
+}
+
 .tr-banner--info {
   background: var(--info-soft);
 }
@@ -51,6 +55,11 @@
 .tr-banner--success .tr-banner__icon {
   background: var(--on-ok);
   color: var(--ok);
+}
+
+.tr-banner__title,
+.tr-banner__body {
+  overflow-wrap: anywhere;
 }
 
 .tr-banner__title {

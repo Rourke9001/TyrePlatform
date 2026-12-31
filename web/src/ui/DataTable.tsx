@@ -34,7 +34,6 @@ export interface DataTableProps<T> extends HTMLAttributes<HTMLDivElement> {
   selectedKey?: string;
   rowTone?: (row: T) => "critical" | undefined;
   empty?: ReactNode;
-  loading?: boolean;
   cardHeadingLevel?: 2 | 3 | 4;
 }
 
@@ -47,8 +46,6 @@ export function TableScroll({
 }: HTMLAttributes<HTMLDivElement> & { label: string }) {
   return <div {...scrollRegion(label)} {...rest} className={cx("tr-table-wrap", className)} />;
 }
-
-const SKELETON_ROWS = [0, 1, 2, 3];
 
 const CONTROL = "a, button, input, select, textarea, label, summary, [role='button'], [tabindex]";
 
@@ -82,31 +79,23 @@ export function DataTable<T>({
   selectedKey,
   rowTone,
   empty,
-  loading,
   cardHeadingLevel = 3,
   className,
   ...rest
 }: DataTableProps<T>) {
   const phone = usePhone();
   const captionId = useId();
-  const status =
-    loading === undefined ? null : (
-      <p role="status" className="tr-vh">
-        {loading ? `Loading ${caption}` : ""}
-      </p>
-    );
   const frame = (body: ReactNode, scrolls = false) => (
     <div
       {...(scrolls ? scrollRegion(caption) : {})}
       className={cx("tr-table-wrap", className)}
       {...rest}
     >
-      {status}
       {body}
     </div>
   );
 
-  if (!loading && rows.length === 0 && empty !== undefined) return frame(empty);
+  if (rows.length === 0 && empty !== undefined) return frame(empty);
 
   if (phone) {
     const Heading = `h${cardHeadingLevel}` as const;
@@ -126,56 +115,46 @@ export function DataTable<T>({
           role="list"
           aria-label={captionVisible ? undefined : caption}
           aria-labelledby={captionVisible ? captionId : undefined}
-          aria-busy={loading === true ? true : undefined}
         >
-          {loading
-            ? SKELETON_ROWS.map((i) => (
-                <li key={i} className="tr-tcards__card">
-                  <div className="tr-tcards__title">
-                    <span className="tr-table__skeleton" />
-                  </div>
-                  <span className="tr-table__skeleton" />
-                </li>
-              ))
-            : rows.map((row, i) => {
-                const key = rowKey(row);
-                const titleId = `${captionId}-${i}`;
-                return (
-                  <li
-                    key={key}
-                    className="tr-tcards__card"
-                    data-tone={rowTone?.(row)}
-                    aria-current={selectedKey === key ? "true" : undefined}
-                  >
-                    {first ? (
-                      <>
-                        <Heading className="tr-tcards__title" id={titleId}>
-                          {first.render(row)}
-                        </Heading>
-                        {onRowClick ? (
-                          <button
-                            type="button"
-                            className="tr-tcards__hit"
-                            aria-labelledby={titleId}
-                            onClick={() => onRowClick(row)}
-                          />
-                        ) : null}
-                      </>
-                    ) : null}
-                    <dl className="tr-tcards__list">
-                      {others.map((c) => (
-                        <div key={c.key} className="tr-tcards__item">
-                          <dt>{c.header}</dt>
-                          <dd {...cellData(c)}>{c.render(row)}</dd>
-                        </div>
-                      ))}
-                    </dl>
+          {rows.map((row, i) => {
+            const key = rowKey(row);
+            const titleId = `${captionId}-${i}`;
+            return (
+              <li
+                key={key}
+                className="tr-tcards__card"
+                data-tone={rowTone?.(row)}
+                aria-current={selectedKey === key ? "true" : undefined}
+              >
+                {first ? (
+                  <>
+                    <Heading className="tr-tcards__title" id={titleId}>
+                      {first.render(row)}
+                    </Heading>
                     {onRowClick ? (
-                      <Icon icon={ChevronRightIcon} size={18} className="tr-tcards__chev" />
+                      <button
+                        type="button"
+                        className="tr-tcards__hit"
+                        aria-labelledby={titleId}
+                        onClick={() => onRowClick(row)}
+                      />
                     ) : null}
-                  </li>
-                );
-              })}
+                  </>
+                ) : null}
+                <dl className="tr-tcards__list">
+                  {others.map((c) => (
+                    <div key={c.key} className="tr-tcards__item">
+                      <dt>{c.header}</dt>
+                      <dd {...cellData(c)}>{c.render(row)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {onRowClick ? (
+                  <Icon icon={ChevronRightIcon} size={18} className="tr-tcards__chev" />
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       </>,
     );
@@ -190,7 +169,7 @@ export function DataTable<T>({
     if (!startedInNestedControl(event)) onRowClick?.(row);
   };
   return frame(
-    <table className="tr-table" aria-busy={loading === true ? true : undefined}>
+    <table className="tr-table">
       <caption className={captionVisible ? undefined : "tr-vh"}>{caption}</caption>
       <thead>
         <tr>
@@ -207,42 +186,32 @@ export function DataTable<T>({
         </tr>
       </thead>
       <tbody>
-        {loading
-          ? SKELETON_ROWS.map((i) => (
-              <tr key={i}>
-                {columns.map((c) => (
-                  <td key={c.key} {...cellData(c)}>
-                    <span className="tr-table__skeleton" />
-                  </td>
-                ))}
-              </tr>
-            ))
-          : rows.map((row) => {
-              const key = rowKey(row);
-              return (
-                <tr
-                  key={key}
-                  data-clickable={onRowClick ? "true" : undefined}
-                  data-tone={rowTone?.(row)}
-                  aria-current={selectedKey === key ? "true" : undefined}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  onClick={onRowClick ? openOnClick(row) : undefined}
-                  onKeyDown={onRowClick ? openOnKey(row) : undefined}
-                >
-                  {columns.map((c, i) => {
-                    const Cell = c.key === rowHeaderKey ? "th" : "td";
-                    return (
-                      <Cell key={c.key} scope={Cell === "th" ? "row" : undefined} {...cellData(c)}>
-                        {c.render(row)}
-                        {onRowClick && i === columns.length - 1 ? (
-                          <Icon icon={ChevronRightIcon} size={18} className="tr-table__chev" />
-                        ) : null}
-                      </Cell>
-                    );
-                  })}
-                </tr>
-              );
-            })}
+        {rows.map((row) => {
+          const key = rowKey(row);
+          return (
+            <tr
+              key={key}
+              data-clickable={onRowClick ? "true" : undefined}
+              data-tone={rowTone?.(row)}
+              aria-current={selectedKey === key ? "true" : undefined}
+              tabIndex={onRowClick ? 0 : undefined}
+              onClick={onRowClick ? openOnClick(row) : undefined}
+              onKeyDown={onRowClick ? openOnKey(row) : undefined}
+            >
+              {columns.map((c, i) => {
+                const Cell = c.key === rowHeaderKey ? "th" : "td";
+                return (
+                  <Cell key={c.key} scope={Cell === "th" ? "row" : undefined} {...cellData(c)}>
+                    {c.render(row)}
+                    {onRowClick && i === columns.length - 1 ? (
+                      <Icon icon={ChevronRightIcon} size={18} className="tr-table__chev" />
+                    ) : null}
+                  </Cell>
+                );
+              })}
+            </tr>
+          );
+        })}
       </tbody>
     </table>,
     onRowClick === undefined,

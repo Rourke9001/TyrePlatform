@@ -8,6 +8,10 @@
   cursor: pointer;
 }
 
+.tr-input select:disabled {
+  cursor: not-allowed;
+}
+
 .tr-input__chev {
   position: absolute;
   top: 50%;

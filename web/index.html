@@ -8,9 +8,55 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Tyre Track" />
     <title>Tyre Track</title>
+    <style>
+      .first-load {
+        margin: 24px 16px;
+        font: 16px/1.5 sans-serif;
+      }
+      #slow {
+        visibility: hidden;
+        animation: say 0s 10s forwards;
+      }
+      #slow a {
+        display: inline-block;
+        padding: 10px 16px;
+        border: 2px solid;
+        color: inherit;
+      }
+      @keyframes say {
+        to {
+          visibility: visible;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"><p role="status">Loading.</p></div>
+    <div id="root">
+      <svg
+        class="first-load"
+        width="48"
+        height="48"
+        viewBox="0 0 48 48"
+        fill="none"
+        aria-hidden="true"
+      >
+        <circle
+          cx="24"
+          cy="24"
+          r="19"
+          stroke="#31373e"
+          stroke-width="8"
+          stroke-dasharray="8.95 1"
+        />
+        <circle cx="24" cy="24" r="12.5" stroke="#31373e" stroke-width="3" />
+        <path d="M24 5A19 19 0 0 1 39.93 13.65" stroke="#fe721b" stroke-width="8.5" />
+      </svg>
+      <p class="first-load" role="status">Loading.</p>
+      <div id="slow" class="first-load" role="alert">
+        <p>Tyre Track is taking long to load. Check your connection, then try again.</p>
+        <a href="">Try again</a>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

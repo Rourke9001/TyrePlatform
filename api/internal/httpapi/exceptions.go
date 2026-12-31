@@ -34,6 +34,7 @@ type exceptionJSON struct {
 	PositionCode2   *string         `json:"positionCode2"`
 	IsSpare         bool            `json:"isSpare"`
 	TyreID          *uuid.UUID      `json:"tyreId"`
+	TyreID2         *uuid.UUID      `json:"tyreId2"`
 	DisplayCode     *string         `json:"displayCode"`
 	InspectionID    uuid.UUID       `json:"inspectionId"`
 	ObservedAt      time.Time       `json:"observedAt"`
@@ -55,7 +56,7 @@ const exceptionColumns = `
 	e.id, e.rule_code, e.rule_name, e.severity::text, e.urgent, e.state::text, e.open,
 	e.subject_type, e.subject_id, e.vehicle_id, e.fleet_number, e.unit_label,
 	e.depot_id, e.axle_class::text, e.position_code, e.position_code_2, e.is_spare,
-	e.tyre_id, e.display_code, e.inspection_id, e.observed_at, app.tenant_days_since(e.observed_at),
+	e.tyre_id, (e.detail->>'tyre_id_2')::uuid, e.display_code, e.inspection_id, e.observed_at, app.tenant_days_since(e.observed_at),
 	e.measure_mm::float8, e.measure_pct::float8, e.threshold_mm::float8, e.threshold_pct::float8,
 	e.detail, e.raised_at, e.assignee_id, e.assignee_name, e.acknowledged_at, e.actioned_at, e.closed_at`
 
@@ -65,7 +66,7 @@ func scanException(row pgx.Row, e *exceptionJSON, extra ...any) error {
 	dest := append([]any{&e.ID, &e.RuleCode, &e.RuleName, &e.Severity, &e.Urgent, &e.State, &e.Open,
 		&e.SubjectType, &e.SubjectID, &e.VehicleID, &e.FleetNumber, &e.UnitLabel,
 		&e.DepotID, &e.AxleClass, &e.PositionCode, &e.PositionCode2, &e.IsSpare,
-		&e.TyreID, &e.DisplayCode, &e.InspectionID, &e.ObservedAt, &e.ObservedAgeDays,
+		&e.TyreID, &e.TyreID2, &e.DisplayCode, &e.InspectionID, &e.ObservedAt, &e.ObservedAgeDays,
 		&e.MeasureMm, &e.MeasurePct, &e.ThresholdMm, &e.ThresholdPct,
 		&e.Detail, &raised, &e.AssigneeID, &e.AssigneeName, &acknowledged, &actioned, &closed}, extra...)
 	if err := row.Scan(dest...); err != nil {
@@ -160,7 +161,8 @@ func loadExceptions(ctx context.Context, tx pgx.Tx, a auth.Actor, f exceptionFil
 		   AND ($4::uuid IS NULL OR e.vehicle_id = $4)
 		   AND CASE $5::text WHEN 'open' THEN e.open WHEN 'closed' THEN NOT e.open ELSE true END
 		   AND ($6::uuid IS NULL OR e.assignee_id = $6)`+unitScope(a, "e.vehicle_id")+`
-		 ORDER BY e.fleet_number, length(e.position_code), e.position_code, e.rule_code, e.raised_at DESC`,
+		 ORDER BY e.open DESC, e.closed_at DESC, e.urgent DESC, e.raised_at,
+		          `+byFleetNumber("e.fleet_number")+`, `+byPosition("e")+`, e.id`,
 		f.depot, f.severity, f.rule, f.vehicle, f.state, assignee)
 	if err != nil {
 		return nil, fmt.Errorf("listing exceptions: %w", err)

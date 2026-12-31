@@ -1,21 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
 import {
   applyReportedDifference,
   dismissReportedDifference,
-  fetchReportedDifferences,
   type ReportedDifference,
 } from "../../api/observations";
 import { getDevTenantId } from "../../api/devTenant";
-import {
-  dismissTyreDifference,
-  fetchTyreDifferences,
-  type TyreDifference,
-} from "../../api/tyreDifferences";
+import { dismissTyreDifference, type TyreDifference } from "../../api/tyreDifferences";
 import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { useCan } from "../../auth/actorContext";
+import { Load } from "../../office/Load";
+import { theReportsOnRigs, theReportsOnTyres } from "../../office/reads";
 import { useTenantDate } from "../../time/tenantTime";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
@@ -172,38 +168,59 @@ function TyreReportRow({
   );
 }
 
-export function ReportedDifferences() {
+function Reports({ silent, onActed }: { silent: boolean; onActed: (sentence: string) => void }) {
   const tenantKey = getDevTenantId() ?? "default";
-  const reports = useQuery({
-    queryKey: observationsKey(tenantKey),
-    queryFn: () => fetchReportedDifferences(),
-  });
-  const tyres = useQuery({
-    queryKey: tyreDifferencesKey(tenantKey),
-    queryFn: () => fetchTyreDifferences(),
-    retry: false,
-  });
-  const rigRows = reports.data ?? [];
-  const tyreRows = tyres.data ?? [];
-  const [confirmed, setConfirmed] = useState<string | null>(null);
-  const status = confirmed === null ? null : <p role="status">{confirmed}</p>;
+  return (
+    <Card
+      title={silent ? null : "Reported differences"}
+      padding="none"
+      className={silent ? "fleet-reported--silent" : "fleet-reported"}
+    >
+      <Load of={theReportsOnRigs()} beside quietWhileLoading>
+        {(rows) =>
+          rows !== null &&
+          rows.length > 0 && (
+            <ul className="fleet-reports">
+              {rows.map((row) => (
+                <DifferenceCard key={row.id} row={row} tenantKey={tenantKey} onActed={onActed} />
+              ))}
+            </ul>
+          )
+        }
+      </Load>
+      <Load of={theReportsOnTyres()} beside quietWhileLoading>
+        {(rows) =>
+          rows !== null &&
+          rows.length > 0 && (
+            <ul className="fleet-reports">
+              {rows.map((row) => (
+                <TyreReportRow key={row.id} row={row} tenantKey={tenantKey} onActed={onActed} />
+              ))}
+            </ul>
+          )
+        }
+      </Load>
+    </Card>
+  );
+}
 
-  if (rigRows.length === 0 && tyreRows.length === 0) {
-    return status;
-  }
+export function ReportedDifferences() {
+  const [confirmed, setConfirmed] = useState<string | null>(null);
   return (
     <>
-      {status}
-      <Card title="Reported differences" padding="none">
-        <ul className="fleet-reports">
-          {rigRows.map((row) => (
-            <DifferenceCard key={row.id} row={row} tenantKey={tenantKey} onActed={setConfirmed} />
-          ))}
-          {tyreRows.map((row) => (
-            <TyreReportRow key={row.id} row={row} tenantKey={tenantKey} onActed={setConfirmed} />
-          ))}
-        </ul>
-      </Card>
+      {confirmed !== null && <p role="status">{confirmed}</p>}
+      <Load of={theReportsOnRigs()} beside quietWhileLoading>
+        {(onRigs, rigs) => (
+          <Load of={theReportsOnTyres()} beside quietWhileLoading>
+            {(onTyres, tyres) => (
+              <Reports
+                silent={!rigs.failed && !tyres.failed && !onRigs?.length && !onTyres?.length}
+                onActed={setConfirmed}
+              />
+            )}
+          </Load>
+        )}
+      </Load>
     </>
   );
 }

@@ -2,9 +2,11 @@ import { useState, type FormEvent } from "react";
 
 import { refusalMessage, type RefusalWording } from "../../api/refusal";
 import { nominate } from "../../api/tasks";
+import type { Driver } from "../../api/trips";
+import { boxSays } from "../../office/words";
 import { Button } from "../../ui/Button";
 import { useFormMutation } from "../useFormMutation";
-import { DriverPicker } from "./DriverPicker";
+import { DriverSelect } from "./DriverPicker";
 import { unitTasksKey } from "./queryKeys";
 
 const NOMINATE_WORDING: RefusalWording = {
@@ -16,10 +18,14 @@ const NOMINATE_WORDING: RefusalWording = {
 export function NominateControl({
   taskId,
   unitId,
+  drivers,
+  loading,
   label = "Driver",
 }: {
   taskId: string;
   unitId: string;
+  drivers: Driver[];
+  loading: string | null;
   label?: string;
 }) {
   const [userId, setUserId] = useState("");
@@ -29,22 +35,29 @@ export function NominateControl({
     onSuccess: () => setUserId(""),
   });
 
+  const driver = drivers.find((d) => d.userId === userId);
+
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (userId === "") return;
-    nomination.submit(userId);
+    if (driver === undefined) return;
+    nomination.submit(driver.userId);
   }
 
   return (
-    <form className="unit-form unit-form--row" onSubmit={submit}>
-      <DriverPicker
+    <form className="unit-form unit-form--row unit-form--pick" onSubmit={submit}>
+      <DriverSelect
         id={`nominate-${taskId}`}
         label={label}
-        value={userId}
+        value={driver?.userId ?? ""}
         onChange={setUserId}
-        placeholder="Choose…"
+        placeholder={boxSays(loading)}
+        drivers={drivers}
       />
-      <Button variant="primary" type="submit" disabled={userId === "" || nomination.isPending}>
+      <Button
+        variant="primary"
+        type="submit"
+        disabled={driver === undefined || nomination.isPending}
+      >
         {nomination.isPending ? "Nominating…" : "Nominate"}
       </Button>
       {nomination.error !== null && (

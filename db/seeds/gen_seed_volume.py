@@ -20,7 +20,8 @@ RIGS, FORTNIGHTS, LEAST_START_MM = (4, 6, 5) if SMALL else (20, 52, 12)
 END = dt.date(2026, 9, 1)
 NEW_TREAD_MM = 25.0
 KM_PER_FORTNIGHT = 2500
-POSITIONS = ["OUTER", "CENTRE", "INNER"]
+OUTER_FIRST = ["OUTER", "CENTRE", "INNER"]
+INNER_FIRST = OUTER_FIRST[::-1]
 ORIENTATION_KNOWN_FROM = dt.date(2026, 8, 22)
 UNIT_TYPES = {unit.code: unit for unit in UNITS}
 WEAR_MM_PER_FORTNIGHT = {
@@ -63,8 +64,10 @@ class VolumeUnit(NamedTuple):
 
     @property
     def positions(self):
-        running = [(str(p["own"]), p["cls"]) for p in build(self.unit_type.axles)]
-        return [*running, ("S", "SPARE")]
+        running = [
+            (str(p["own"]), p["cls"], p["side"]) for p in build(self.unit_type.axles)
+        ]
+        return [*running, ("S", "SPARE", None)]
 
 
 def day(d):
@@ -141,7 +144,7 @@ def new_tyre(unit, code, fitted_on, fitted_time, fitted_odo, fitted_mm):
 
 
 for u in units:
-    for code, cls in u.positions:
+    for code, cls, _side in u.positions:
         lo, hi = WEAR_MM_PER_FORTNIGHT[cls]
         start = float(rng.randint(LEAST_START_MM, 25))
         key, f = new_tyre(u.key, code, FIRST_FIT, TYRES_CHANGED, odo.get(u.key), start)
@@ -163,7 +166,7 @@ for k, d in enumerate(dates):
         for u in units:
             if u.rig != r:
                 continue
-            for code, cls in u.positions:
+            for code, cls, side in u.positions:
                 s = state[(u.key, code)]
                 if k > 0:
                     s["mm"] = max(0.0, s["mm"] - s["rate"])
@@ -174,7 +177,7 @@ for k, d in enumerate(dates):
                     kpa = int(target * (1 - rng.uniform(0.12, 0.25)))
                 else:
                     kpa = int(target + rng.gauss(0, 15))
-                rows.append((u.key, code, s["tyre"], kpa, mm))
+                rows.append((u.key, code, side, s["tyre"], kpa, mm))
                 worn = cls != "SPARE" and gov <= RETREAD_THRESHOLD_MM
                 if worn and k < FORTNIGHTS - 1:
                     this_odo = odo[horse] if u.is_horse else None
@@ -291,7 +294,7 @@ for r, k, d, horse_odo, rows in inspections:
         f"  VALUES (md5('{ikey}')::uuid,'{T3}',md5('sbvol-h{r}')::uuid,md5('sbvol-comb{r}')::uuid,{DRIVER},md5('sbvol-cli{r}-{k}')::uuid,{ts(d, CAPTURE_STARTED)},{ts(d, CAPTURE_SUBMITTED)},{horse_odo},'seed-volume','0.0.0-volume',420);"
     )
     vals = []
-    for seq_i, (ukey, code, tyre, kpa, mm) in enumerate(rows):
+    for ukey, code, _side, tyre, kpa, _mm in rows:
         vals.append(
             f"(md5('sbvol-rd{r}-{k}-{ukey}-{code}')::uuid,md5('{ukey}')::uuid,'{code}',md5('{tyre}')::uuid,{kpa})"
         )
@@ -306,14 +309,15 @@ for r, k, d, horse_odo, rows in inspections:
     )
     L.append("    JOIN sbvol_pos p ON p.vehicle_id = x.vehicle_id AND p.code = x.code;")
     mvals = []
-    known = "true" if d >= ORIENTATION_KNOWN_FROM else "false"
-    for ukey, code, tyre, kpa, mm in rows:
+    for ukey, code, side, _tyre, _kpa, mm in rows:
         rd = f"md5('sbvol-rd{r}-{k}-{ukey}-{code}')::uuid"
+        known = d >= ORIENTATION_KNOWN_FROM and side is not None
+        places = INNER_FIRST if known and side == "RIGHT" else OUTER_FIRST
         # Every new lowest measurement makes the database reconcile the reading again,
         # so the lowest goes in first and it happens once.
         for i in sorted(range(3), key=lambda i: (mm[i], i)):
             mvals.append(
-                f"('{T3}',{rd},{i + 1},'{POSITIONS[i]}',{n1(mm[i])},{known},1.0)"
+                f"('{T3}',{rd},{i + 1},'{places[i]}',{n1(mm[i])},{str(known).lower()},1.0)"
             )
     L.append(
         "INSERT INTO app.reading_measurement (tenant_id,reading_id,ordinal,position,tread_mm,orientation_known,granularity_mm) VALUES"

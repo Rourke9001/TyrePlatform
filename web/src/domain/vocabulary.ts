@@ -34,6 +34,16 @@ export function exceptionClosureLabel(code: string): string {
   return EXCEPTION_CLOSURE_LABELS[code] ?? code;
 }
 
+const DIFFERENCE_LABELS: Record<string, string> = {
+  "FR-EXC-035": "difference",
+  "FR-EXC-036": "apart",
+  "FR-INS-041": "difference",
+};
+
+export function differenceLabel(ruleCode: string): string | null {
+  return DIFFERENCE_LABELS[ruleCode] ?? null;
+}
+
 export const TIMELINE_WORDS = {
   system: "System",
   raisedFrom: (when: string) => `Raised from the inspection of ${when}`,
@@ -262,6 +272,7 @@ const ABSENCE_LABELS = {
   noExceptionsBody: "The configured rules have raised nothing in this view.",
   unassigned: "Nobody",
   unnamedDepot: "one depot",
+  hidingDepot: "One depot",
   unlistedDepot: "Depot not listed",
 } as const;
 
@@ -377,16 +388,6 @@ const TYRE_HISTORY_KIND_LABELS: Record<string, string> = {
 
 export function tyreHistoryKindLabel(kind: string): string {
   return TYRE_HISTORY_KIND_LABELS[kind] ?? `Other event (${kind})`;
-}
-
-const TREAD_POSITION_LABELS: Record<string, string> = {
-  OUTER: "outer",
-  CENTRE: "centre",
-  INNER: "inner",
-};
-
-export function treadPositionLabel(code: string): string {
-  return TREAD_POSITION_LABELS[code] ?? code;
 }
 
 export function tyreStatusLabel(status: string, retreadCount: number): string {

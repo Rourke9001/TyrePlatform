@@ -185,6 +185,8 @@ Owner actions, recorded on Confluence page 10682399.
 6. **Check the link.** Have the person sign in once before their first
    field day and confirm the app greets them by name. A linking mistake then
    shows before any inspection exists (PD-S1).
+7. **Tell whoever added them in the app** that they can sign in now. The "Add a
+   user" screen said that we would.
 
 ## A rehire with a new Entra account
 
@@ -286,7 +288,7 @@ them. The leaver step below exists so that never happens.
 
 **If their work turns up on a phone later,** nothing needs wiping. An admin
 reactivates them under "Add a user" with the same email, name and role. The
-app offers "Reactivate <email>", and the user keeps their subject, as for a
+app offers "Bring <email> back", and the user keeps their subject, as for a
 rehire above. Re-enable their Entra account. The leaver then signs in on
 that phone, clears the work as in step 1 and signs out. Then deactivate them
 again (step 2) and disable their Entra account (step 3).

@@ -6,7 +6,8 @@
 ## Decision
 
 Every refusal the API writes is JSON with two fields, `code` and `message`. That includes the
-router's own 404 and 405.
+router's own 404 and 405. A refusal that a form answers at its own fields adds a third, `detail`,
+and the registry says what it holds.
 
 1. **One code for each reason that a person must answer differently,** whichever layer finds
    it. On a submit, a unit that the person cannot see is `TY007` whether Go or the database

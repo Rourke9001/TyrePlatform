@@ -18,7 +18,7 @@ import {
 } from "../sandbox";
 
 const RUN = uniqueRunSuffix();
-const FLEET = `T243-${RUN}`;
+const FLEET = `E${RUN}`;
 
 test.beforeEach(async ({ page }) => {
   await actAsSandboxUser(page, SANDBOX_CONTROLLER);
@@ -97,8 +97,18 @@ test("a controller works a damage exception from raise to close", async ({ page 
     .selectOption({ label: "Sandbox Controller" });
   await expect(timeline).toContainText("Assigned to Sandbox Controller");
 
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/exceptions?mine=true");
   await expect(unitRow(page)).toHaveCount(1);
+  const pastTheEdge = await unitRow(page)
+    .getByRole("cell", { name: "Sandbox Controller" })
+    .evaluate((cell) => {
+      const name = document.createRange();
+      name.selectNodeContents(cell);
+      const list = cell.closest('[role="region"]')!;
+      return name.getBoundingClientRect().right - list.getBoundingClientRect().right;
+    });
+  expect(pastTheEdge, "who has it, on a laptop").toBeLessThanOrEqual(0);
 
   await page.goto(recordUrl);
   await page.getByRole("button", { name: "Mark actioned" }).click();
@@ -125,7 +135,7 @@ test("a controller works a damage exception from raise to close", async ({ page 
 
   await page.goto("/exceptions");
   await expect(page.getByRole("heading", { level: 1, name: "Exceptions" })).toBeVisible();
-  await expect(page.getByText("Loading Exceptions")).toHaveCount(0);
+  await expect(page.getByText("Loading the exceptions…")).toHaveCount(0);
   await expect(unitRow(page)).toHaveCount(0);
   await page.goto("/exceptions?status=closed");
   await expect(unitRow(page)).toHaveCount(1);

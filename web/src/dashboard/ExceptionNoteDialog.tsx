@@ -1,88 +1,132 @@
-import { useState, type MouseEvent } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 
-import { Button } from "../ui/Button";
-import { Dialog } from "../ui/Dialog";
+import { subjectPositionLabel } from "../domain/vocabulary";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Field } from "../ui/Field";
-import { IconButton } from "../ui/IconButton";
-import { CloseIcon } from "../ui/icons/Close";
+import type { ExceptionRow } from "../api/dashboard";
 import type { RefusalWording } from "../api/refusal";
 import { MAX_NOTE_LENGTH } from "../api/textLimits";
 import { RefusalAlert } from "../fleet/RefusalAlert";
 import { TextArea } from "../ui/TextArea";
 import { useFocusInvalid } from "../ui/useFocusInvalid";
+import { Whole } from "../ui/Whole";
+
+const QUESTIONS = {
+  action: {
+    title: (thing: ReactNode) => <>Mark the exception on {thing} as actioned?</>,
+    action: "Mark actioned",
+    keep: "Go back",
+    noteRequired: false,
+  },
+  close: {
+    title: (thing: ReactNode) => <>Close the exception on {thing}?</>,
+    action: "Close exception",
+    keep: "Keep it open",
+    noteRequired: true,
+  },
+};
+
+function positionOf(e: ExceptionRow): string {
+  return subjectPositionLabel(e.subjectType, e.positionCode, e.positionCode2, e.isSpare);
+}
+
+function Thing({ exception: e }: { exception: ExceptionRow }) {
+  const truck = <Whole>{e.fleetNumber}</Whole>;
+  if (e.positionCode2 !== null) {
+    return (
+      <>
+        positions {positionOf(e)} of {truck}
+      </>
+    );
+  }
+  if (e.displayCode === null) return truck;
+  return (
+    <>
+      tyre <Whole>{e.displayCode}</Whole>
+    </>
+  );
+}
+
+function Problem({ exception: e }: { exception: ExceptionRow }) {
+  if (e.subjectType !== "TYRE") return `${e.ruleName}.`;
+  return (
+    <>
+      <Whole>{e.fleetNumber}</Whole> position {positionOf(e)}: {e.ruleName}.
+    </>
+  );
+}
 
 export function ExceptionNoteDialog({
-  open,
-  title,
-  confirm,
-  required,
-  pending,
+  asks,
+  exception,
+  busy,
   error,
   wording,
   onClose,
   onSubmit,
+  returnTo,
 }: {
-  open: boolean;
-  title: string;
-  confirm: string;
-  required: boolean;
-  pending: boolean;
+  asks: keyof typeof QUESTIONS;
+  exception: ExceptionRow;
+  busy: boolean;
   error: unknown;
   wording: RefusalWording;
   onClose: () => void;
   onSubmit: (note: string | null) => void;
+  returnTo: RefObject<HTMLElement | null>;
 }) {
+  const { title, action, keep, noteRequired } = QUESTIONS[asks];
   const [note, setNote] = useState("");
   const [missing, setMissing] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
   const focusInvalid = useFocusInvalid();
 
-  const close = () => {
-    if (!pending) onClose();
-  };
-  const send = (e: MouseEvent<HTMLElement>) => {
+  const send = () => {
     const trimmed = note.trim();
-    if (required && trimmed === "") {
+    if (noteRequired && trimmed === "") {
       setMissing(true);
-      focusInvalid(e.currentTarget);
+      if (field.current !== null) focusInvalid(field.current);
       return;
     }
-    setMissing(false);
     onSubmit(trimmed === "" ? null : trimmed);
   };
 
   return (
-    <Dialog
-      open={open}
-      onClose={close}
-      title={title}
-      actions={
-        <>
-          <Button variant="primary" disabled={pending} onClick={send}>
-            {confirm}
-          </Button>
-          <Button variant="ghost" disabled={pending} onClick={close}>
-            Cancel
-          </Button>
-          <IconButton label="Close" icon={CloseIcon} onClick={close} />
-        </>
+    <ConfirmDialog
+      open
+      title={title(<Thing exception={exception} />)}
+      action={action}
+      keep={keep}
+      cannotBeUndone
+      busy={busy}
+      refusal={<RefusalAlert error={error} wording={wording} />}
+      onConfirm={send}
+      onClose={onClose}
+      returnTo={returnTo}
+      field={
+        <Field
+          label="What was done"
+          optional={!noteRequired}
+          error={missing ? "Say what was done." : undefined}
+        >
+          <TextArea
+            ref={field}
+            name="note"
+            autoComplete="off"
+            readOnly={busy}
+            value={note}
+            maxLength={MAX_NOTE_LENGTH}
+            onChange={(e) => {
+              setNote(e.target.value);
+              setMissing(false);
+            }}
+          />
+        </Field>
       }
     >
-      <Field
-        label="What was done"
-        optional={!required}
-        error={missing ? "Say what was done." : undefined}
-      >
-        <TextArea
-          name="note"
-          autoComplete="off"
-          value={note}
-          maxLength={MAX_NOTE_LENGTH}
-          onChange={(e) => {
-            setNote(e.target.value);
-          }}
-        />
-      </Field>
-      <RefusalAlert error={error} wording={wording} />
-    </Dialog>
+      <p>
+        <Problem exception={exception} />
+      </p>
+    </ConfirmDialog>
   );
 }

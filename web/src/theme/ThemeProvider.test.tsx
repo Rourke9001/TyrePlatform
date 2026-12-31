@@ -7,7 +7,7 @@ import { ThemeProvider } from "./ThemeProvider";
 import { deriveBrandTheme } from "./derive";
 import { useBranding } from "./themeContext";
 import { ActorContext } from "../auth/actorContext";
-import { SUBJECT_KEY, rememberTenant } from "../api/token";
+import { SUBJECT_KEY, rememberAccount } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
 import { plantSession } from "../test/librarySession";
 import { LOADING_ACTOR, me, signedInAs, testQueryClient } from "../test/fixtures";
@@ -44,7 +44,7 @@ function signedIn(tenantId: string | null) {
   bearerSession();
   plantSession({ accessToken: "at", oid: "oid-a" });
   window.localStorage.setItem(SUBJECT_KEY, "oid-a");
-  if (tenantId !== null) rememberTenant(tenantId, "oid-a");
+  if (tenantId !== null) rememberAccount({ tenantId: tenantId, startsOnMy: false }, "oid-a");
 }
 
 beforeEach(() => {
@@ -114,7 +114,6 @@ describe("the brand tokens", () => {
     const root = document.documentElement.style;
     await waitFor(() => expect(root.getPropertyValue("--brand")).toBe(t.brand));
     expect(root.getPropertyValue("--brand-hover")).toBe(t.brandHover);
-    expect(root.getPropertyValue("--brand-pressed")).toBe(t.brandPressed);
     expect(root.getPropertyValue("--on-brand")).toBe(t.onBrand);
   });
 });

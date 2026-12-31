@@ -1,5 +1,5 @@
-import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
@@ -8,7 +8,9 @@ import { MemoryRouter } from "react-router";
 import { ReportedDifferences } from "./ReportedDifferences";
 import { ActorContext } from "../../auth/actorContext";
 import type { ReportedDifference } from "../../api/observations";
+import { officeQueryClient } from "../../api/queryClient";
 import type { TyreDifference } from "../../api/tyreDifferences";
+import { PageReads } from "../../office/PageReads";
 import { observationsKey } from "../unit/queryKeys";
 import {
   requestedUrl,
@@ -17,6 +19,7 @@ import {
   signedInAs,
   testQueryClient,
 } from "../../test/fixtures";
+import { statusLine, statusLines } from "../../test/statusLines";
 
 function report(overrides: Partial<ReportedDifference> & { id: string }): ReportedDifference {
   return {
@@ -48,12 +51,20 @@ function tyreReport(overrides: Partial<TyreDifference> = {}): TyreDifference {
 }
 
 const served: {
-  rig: ReportedDifference[];
+  rig: ReportedDifference[] | number;
   tyres: TyreDifference[] | number;
   posts: Response[];
 } = { rig: [], tyres: [], posts: [] };
 
-function serve(rig: ReportedDifference[], tyres: TyreDifference[] | number = []) {
+function answer(list: unknown[] | number): Promise<Response> {
+  return Promise.resolve(
+    typeof list === "number"
+      ? respond(list, { code: "internal", message: "no" })
+      : respond(200, list),
+  );
+}
+
+function serve(rig: ReportedDifference[] | number, tyres: TyreDifference[] | number = []) {
   served.rig = rig;
   served.tyres = tyres;
   served.posts = [];
@@ -62,14 +73,8 @@ function serve(rig: ReportedDifference[], tyres: TyreDifference[] | number = [])
     if (init?.method === "POST") {
       return Promise.resolve(served.posts.shift() ?? respond(500, {}));
     }
-    if (url === "/api/combinations/observations") return Promise.resolve(respond(200, served.rig));
-    if (url === "/api/tyre-differences") {
-      return Promise.resolve(
-        typeof served.tyres === "number"
-          ? respond(served.tyres, { code: "internal", message: "no" })
-          : respond(200, served.tyres),
-      );
-    }
+    if (url === "/api/combinations/observations") return answer(served.rig);
+    if (url === "/api/tyre-differences") return answer(served.tyres);
     throw new Error(`unstubbed ${url}`);
   });
 }
@@ -84,15 +89,24 @@ function posted(): [string, unknown][] {
     );
 }
 
+function clientWithTheAppsOwnTries(): QueryClient {
+  const client = officeQueryClient();
+  const { queries } = client.getDefaultOptions();
+  client.setDefaultOptions({ queries: { ...queries, retryDelay: 0 } });
+  return client;
+}
+
 function renderSection(
   capabilities: string[] = ["ViewFleet", "ManageAssignments", "ManageAssets"],
+  client = testQueryClient(),
 ) {
-  const client = testQueryClient();
   const view = render(
     <ActorContext.Provider value={signedInAs({ capabilities })}>
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <ReportedDifferences />
+          <PageReads>
+            <ReportedDifferences />
+          </PageReads>
         </MemoryRouter>
       </QueryClientProvider>
     </ActorContext.Provider>,
@@ -145,9 +159,7 @@ describe("reported differences", () => {
       "/api/combinations/observations/o1/apply",
       { note: "seen in the yard" },
     ]);
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "The report on HORSE-1's rig was applied.",
-    );
+    expect(await statusLine()).toHaveTextContent("The report on HORSE-1's rig was applied.");
     expect(screen.queryByRole("heading", { name: "Reported differences" })).toBeNull();
   });
 
@@ -161,9 +173,7 @@ describe("reported differences", () => {
     served.rig = [];
     await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "The report on HORSE-1's rig was dismissed.",
-    );
+    expect(await statusLine()).toHaveTextContent("The report on HORSE-1's rig was dismissed.");
     expect(screen.queryByRole("heading", { name: "Reported differences" })).toBeNull();
   });
 
@@ -246,9 +256,7 @@ describe("reported differences", () => {
     served.posts.push(respondNoContent());
     served.tyres = [];
     await userEvent.click(dismiss);
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "The report on H14 position 5 was dismissed.",
-    );
+    expect(await statusLine()).toHaveTextContent("The report on H14 position 5 was dismissed.");
     expect(posted()).toStrictEqual([
       ["/api/tyre-differences/w1/dismiss", { note: "tapped by mistake" }],
     ]);
@@ -288,10 +296,100 @@ describe("reported differences", () => {
     expect(rig.compareDocumentPosition(tyre) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it.each([404, 500])("shows the rig reports when the tyre list answers %i", async (status) => {
-    serve([report({ id: "o1" })], status);
+  it.each([404, 500])(
+    "keeps the rig reports when the tyre list answers %i, and says that those did not load",
+    async (status) => {
+      serve([report({ id: "o1" })], status);
+      renderSection();
+      expect(await screen.findByText(/LINK-2 was not coupled/)).toBeInTheDocument();
+      expect(
+        await screen.findByText("We could not load the reports on tyres."),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Something went wrong on our side.")).toBeInTheDocument();
+
+      served.tyres = [tyreReport()];
+      await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText(/is not T-0042/)).toBeInTheDocument();
+      expect(statusLines()).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["rigs", 500, []],
+    ["tyres", [], 500],
+  ])("says under its own title that the reports on %s did not load", async (which, rig, tyres) => {
+    serve(rig, tyres);
     renderSection();
-    expect(await screen.findByText(/LINK-2 was not coupled/)).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).toBeNull();
+    const card = await screen.findByRole("region", { name: "Reported differences" });
+    expect(
+      await within(card).findByText(`We could not load the reports on ${which}.`),
+    ).toBeInTheDocument();
+    expect(statusLines()).toHaveLength(1);
+  });
+
+  it("stays and says so when both lists fail, also while they are asked for again", async () => {
+    serve(500, 500);
+    renderSection();
+    const card = await screen.findByRole("region", { name: "Reported differences" });
+    await waitFor(() => expect(statusLines(card)).toHaveLength(2));
+    expect(within(card).getByText("We could not load the reports on rigs.")).toBeInTheDocument();
+
+    vi.mocked(fetch).mockReturnValue(new Promise(() => undefined));
+    const [again] = within(card).getAllByRole("button", { name: "Try again" });
+    await userEvent.click(again);
+    expect(card).toBeInTheDocument();
+    expect(again).toHaveFocus();
+  });
+
+  const requestsFor = (path: string) =>
+    vi.mocked(fetch).mock.calls.filter(([input]) => requestedUrl(input) === path).length;
+
+  it.each([
+    ["fail", 500, 4],
+    ["are not there", 404, 1],
+  ])(
+    "asks for each list once over when both %s, and never shows an empty card",
+    async (_, status, tries) => {
+      serve(status, status);
+      renderSection(undefined, clientWithTheAppsOwnTries());
+      const card = await screen.findByRole("region", { name: "Reported differences" });
+      expect(statusLines(card)).not.toHaveLength(0);
+      await waitFor(() => expect(statusLines(card)).toHaveLength(2));
+      expect(requestsFor("/api/combinations/observations")).toBe(tries);
+      expect(requestsFor("/api/tyre-differences")).toBe(tries);
+    },
+  );
+
+  it("asks for each list once when there is a report", async () => {
+    serve([report({ id: "o1" })], []);
+    renderSection(undefined, clientWithTheAppsOwnTries());
+    await screen.findByText(/LINK-2 was not coupled/);
+    expect(requestsFor("/api/combinations/observations")).toBe(1);
+    expect(requestsFor("/api/tyre-differences")).toBe(1);
+  });
+
+  it("says nothing while it loads", async () => {
+    vi.mocked(fetch).mockReturnValue(new Promise(() => undefined));
+    renderSection();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText("Reported differences")).toBeNull();
+    expect(screen.queryByRole("region")).toBeNull();
+    const lines = screen.getAllByRole("status");
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).toBeEmptyDOMElement();
+  });
+
+  it("keeps the typed reason through a refresh that fails", async () => {
+    serve([], [tyreReport()]);
+    const { client } = renderSection();
+    const reason = await screen.findByLabelText(/^Reason/);
+    await userEvent.type(reason, "tapped by mistake");
+    serve(500, 500);
+    await act(() => client.refetchQueries());
+    expect(
+      await screen.findByText("We could not check the reports on rigs and the reports on tyres."),
+    ).toBeInTheDocument();
+    expect(reason).toHaveValue("tapped by mistake");
+    expect(reason).toHaveFocus();
   });
 });

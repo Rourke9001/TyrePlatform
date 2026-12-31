@@ -9,8 +9,9 @@ Fix the findings you were given. Do not push.
 
 You get the branch, a findings file, the IDs and comments that are yours, the spec and a
 report path. Follow any owner's answer or design audit in the file. Check you are on that
-branch with a clean tree. Read `docs/how-work-runs.md`, Findings, and the section of
-`docs/database-rules.md` for each table or function you change.
+branch with a clean tree, and that `make brake-check RUN=<run>` passes. Read
+`docs/how-work-runs.md`, Findings, and the section of `docs/database-rules.md` for each table or
+function you change.
 
 For each finding:
 

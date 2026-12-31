@@ -1,5 +1,5 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
@@ -7,6 +7,7 @@ import { ScheduleInspectionForm } from "./ScheduleInspectionForm";
 import { ActorContext } from "../../auth/actorContext";
 import type { UnitTask } from "../../api/tasks";
 import type { Driver, UnitTrip } from "../../api/trips";
+import { PageReads } from "../../office/PageReads";
 import {
   requestedUrl,
   respond,
@@ -15,6 +16,7 @@ import {
   testQueryClient,
   unit,
 } from "../../test/fixtures";
+import { statusLine } from "../../test/statusLines";
 
 const UNIT = unit({ id: "u9", fleetNumber: "TRAILER-9" });
 
@@ -60,11 +62,13 @@ function postIndex(): number {
     );
 }
 
-function renderForm() {
+function renderForm(client = testQueryClient()) {
   return render(
     <ActorContext.Provider value={signedInAs({ capabilities: ["ViewFleet", "ManageAssignments"] })}>
-      <QueryClientProvider client={testQueryClient()}>
-        <ScheduleInspectionForm unit={UNIT} />
+      <QueryClientProvider client={client}>
+        <PageReads>
+          <ScheduleInspectionForm unit={UNIT} />
+        </PageReads>
       </QueryClientProvider>
     </ActorContext.Provider>,
   );
@@ -132,7 +136,7 @@ describe("scheduling an inspection", () => {
     await screen.findByRole("option", { name: "Sandbox Driver" });
     await userEvent.click(screen.getByRole("button", { name: "Schedule inspection" }));
 
-    const status = await screen.findByRole("status");
+    const status = await statusLine();
     expect(sentBody(postIndex())).toStrictEqual({});
     expect(status).toHaveTextContent(
       "Inspection scheduled, due 05 Sept 2026. No driver holds it yet.",
@@ -147,11 +151,33 @@ describe("scheduling an inspection", () => {
     fireEvent.change(screen.getByLabelText(/^due$/i), { target: { value: "2026-09-10" } });
     await userEvent.click(screen.getByRole("button", { name: "Schedule inspection" }));
 
-    const status = await screen.findByRole("status");
+    const status = await statusLine();
     expect(sentBody(postIndex())).toStrictEqual({ nomineeUserId: "d1", dueOn: "2026-09-10" });
     expect(status).toHaveTextContent("Inspection scheduled for Sandbox Driver, due 05 Sept 2026.");
     expect(screen.getByLabelText(/^driver$/i)).toHaveValue("");
     expect(screen.getByLabelText(/^due$/i)).toHaveValue("");
+  });
+
+  it("keeps a chosen driver who has left the list, and sends them for the server to refuse", async () => {
+    let drivers = DRIVERS;
+    stub({
+      drivers: () => respond(200, drivers),
+      post: () => respond(422, { code: "TY018", message: "Sandbox Driver is no longer active" }),
+    });
+    const client = testQueryClient();
+    renderForm(client);
+    await screen.findByRole("option", { name: "Sandbox Driver" });
+    await userEvent.selectOptions(screen.getByLabelText(/^driver$/i), "d1");
+    drivers = [];
+    await act(() => client.invalidateQueries());
+    await waitFor(() =>
+      expect(screen.getByLabelText(/^driver$/i)).toHaveDisplayValue(
+        "Sandbox Driver (no longer listed)",
+      ),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Schedule inspection" }));
+    expect(await screen.findByText("Sandbox Driver is no longer active")).toBeVisible();
+    expect(sentBody(postIndex())).toStrictEqual({ nomineeUserId: "d1" });
   });
 
   it("never prefills the due date", async () => {
@@ -169,7 +195,7 @@ describe("scheduling an inspection", () => {
       await userEvent.selectOptions(screen.getByLabelText(/^driver$/i), "d1");
       await userEvent.click(screen.getByRole("button", { name: "Schedule inspection" }));
 
-      await screen.findByRole("status");
+      await statusLine();
       expect(sentBody(postIndex())).toStrictEqual({ nomineeUserId: "d1" });
       expect(screen.getByLabelText(/^due$/i)).toHaveValue("");
       expect(document.body.textContent).not.toContain("2027-03-14");
@@ -202,7 +228,7 @@ describe("scheduling an inspection", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("no such user in this fleet");
   });
 
-  it("speaks a retry alert when the driver list fails to load", async () => {
+  it("says that the driver list failed, with a way to try again", async () => {
     let fail = true;
     stub({
       drivers: () =>
@@ -210,11 +236,9 @@ describe("scheduling an inspection", () => {
     });
     renderForm();
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The driver list could not be loaded.",
-    );
+    expect(await statusLine()).toHaveTextContent("We could not load the drivers.");
     fail = false;
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("option", { name: "Sandbox Driver" });
   });
 });

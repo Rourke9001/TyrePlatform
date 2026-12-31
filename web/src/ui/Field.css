@@ -31,4 +31,5 @@
   line-height: var(--type-small-line);
   font-weight: 700;
   color: var(--critical-text);
+  overflow-wrap: anywhere;
 }

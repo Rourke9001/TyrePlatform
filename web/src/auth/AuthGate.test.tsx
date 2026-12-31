@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 
 import { ActorContext, useActor, useGateFailure, type AuthFailure } from "./actorContext";
 import { ActorProvider } from "./ActorProvider";
 import { AuthGate } from "./AuthGate";
+import { officeQueryClient } from "../api/queryClient";
 import { SUBJECT_KEY } from "../api/token";
 import { bearerSession } from "../test/bearerSession";
 import { plantSession } from "../test/librarySession";
@@ -61,13 +62,6 @@ describe("AuthGate", () => {
     first.unmount();
     gate("tenant-inactive");
     expect(screen.getByText(/^This company's account is not active/)).toBeInTheDocument();
-  });
-
-  it("never offers sign-in when sign-in is unavailable", () => {
-    gate("unavailable");
-    expect(screen.getByText(/unavailable right now/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /sign-in code|sign in/i })).toBeNull();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("changes nothing under the DEV header path", () => {
@@ -149,7 +143,7 @@ describe("a refetch of /api/me answering 401 while an actor is held", () => {
     vi.stubGlobal("fetch", fetchMock);
     mounts = 0;
     unmounts = 0;
-    const client = new QueryClient();
+    const client = officeQueryClient();
     render(
       <QueryClientProvider client={client}>
         <ActorProvider>

@@ -1,0 +1,4 @@
+#!/bin/sh
+out=$(bash "$(dirname "$0")/../scripts/brake-check.sh" 2>&1) && exit 0
+echo "pre-commit: refused. $out" >&2
+exit 1

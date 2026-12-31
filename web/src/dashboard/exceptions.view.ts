@@ -8,7 +8,11 @@ import {
   subjectPositionLabel,
 } from "../domain/vocabulary";
 import { formatMm, formatPct, plural } from "../format/numbers";
+import { onOneLine } from "../format/onOneLine";
 import { formatTreadAge } from "../format/treadAge";
+import { hidingDepot } from "./dashboardParams";
+
+export const ASSIGNED_TO_ME = "Assigned to me";
 
 export interface Option {
   value: string;
@@ -39,21 +43,49 @@ export function writeExceptionsParams(params: ExceptionsParams): URLSearchParams
   return out;
 }
 
+function mixed(rows: ExceptionRow[], is: (row: ExceptionRow) => boolean): boolean {
+  return rows.some(is) && !rows.every(is);
+}
+
+function orderText(rows: ExceptionRow[]): string {
+  if (mixed(rows, (r) => r.open)) return "open first, then closed";
+  if (rows.some((r) => !r.open)) return "last closed first";
+  return mixed(rows, (r) => r.urgent) ? "critical first, then longest open" : "longest open first";
+}
+
 export function exceptionsLede(
-  count: number,
+  rows: ExceptionRow[],
   judgedAt: string,
-  depot: string | undefined,
+  params: ExceptionsParams,
   depotName: string | undefined,
-  state?: ExceptionsParams["state"],
 ): string {
-  const parts =
+  const { state, depot } = params;
+  const parts = [
     state === "closed"
-      ? [plural(count, "closed exception", "closed exceptions"), judgedAtLabel(judgedAt)]
-      : state === "all"
-        ? [plural(count, "exception", "exceptions"), "open and closed", judgedAtLabel(judgedAt)]
-        : [plural(count, "exception", "exceptions"), judgedAtLabel(judgedAt)];
+      ? plural(rows.length, "closed exception", "closed exceptions")
+      : plural(rows.length, "exception", "exceptions"),
+  ];
+  if (rows.length > 1) parts.push(orderText(rows));
+  parts.push(onOneLine(judgedAtLabel(judgedAt)));
   if (depot !== undefined) parts.push(`at ${depotName ?? absenceLabel("unnamedDepot")}`);
   return parts.join(", ");
+}
+
+export function whatHidesExceptions(
+  { severity, rule, state, depot, assignee }: ExceptionsParams,
+  depotName: string | undefined,
+): string[] {
+  return [
+    ...hidingDepot(depot, depotName),
+    ...(severity === undefined ? [] : [severityLabel(severity)]),
+    ...(rule === undefined ? [] : [rule]),
+    ...(state === "closed" ? [exceptionStateLabel("CLOSED")] : []),
+    ...(assignee === "me" ? [ASSIGNED_TO_ME] : []),
+  ];
+}
+
+export function nothingHidden({ state }: ExceptionsParams): ExceptionsParams {
+  return state === "all" ? { state } : {};
 }
 
 export function statusOptions(): Option[] {
@@ -92,11 +124,14 @@ export interface ExceptionRowView {
   assignee: string;
 }
 
+const against = (measure: string, threshold: string) =>
+  `${onOneLine(measure)} ${onOneLine(`of ${threshold}`)}`;
+
 export function measureText(row: ExceptionRow): string {
   if (row.measureMm !== null && row.thresholdMm !== null)
-    return `${formatMm(row.measureMm)} of ${formatMm(row.thresholdMm)}`;
+    return against(formatMm(row.measureMm), formatMm(row.thresholdMm));
   if (row.measurePct !== null && row.thresholdPct !== null)
-    return `${formatPct(row.measurePct)} of ${formatPct(row.thresholdPct)}`;
+    return against(formatPct(row.measurePct), formatPct(row.thresholdPct));
   return absenceLabel("unmeasured");
 }
 

@@ -20,6 +20,15 @@ function preloadRuntimeConfig(): Plugin {
   };
 }
 
+function paintBeforeAppStyles(): Plugin {
+  return {
+    name: "paint-before-app-styles",
+    apply: "build",
+    transformIndexHtml: (html) =>
+      html.replaceAll('<link rel="stylesheet"', '<link rel="preload" as="style"'),
+  };
+}
+
 // Vite's manifest does not say which files were folded into a chunk.
 function listChunkModules(): Plugin {
   const root = fileURLToPath(new URL(".", import.meta.url));
@@ -55,7 +64,7 @@ function previewHeaders(): Record<string, string> {
 }
 
 export default defineConfig(({ isPreview }) => ({
-  plugins: [react(), preloadRuntimeConfig(), listChunkModules()],
+  plugins: [react(), preloadRuntimeConfig(), paintBeforeAppStyles(), listChunkModules()],
   define: {
     __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? "dev"),
   },
