@@ -33,9 +33,9 @@ come early. The owner can change the order, but not what the last column says.
 | 79 | `make pipeline T=TYRE-553` | none | database, API, web | none |
 | 86 | `make pipeline T=TYRE-551` | 552: both change the deploy workflow | process | none |
 | 85 | `make pipeline T=TYRE-549` | none | API, process | none |
-| 57 | `make pipeline T=TYRE-514` | slice 4, one way to save; folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 | web | none. A large run: its spec takes the owner's look at one form in `/dev/design` |
-| 87 | `make pipeline T=TYRE-566` | the driver's first page stands still while it loads, and every small fault left from slices 2 and 3, in one go. Rows 63 and 66 build on it | database, API, web, capture | row 57, which rebuilds the forms that some of the faults are in. A large run |
-| 30 | `make pipeline T=TYRE-462` | none. Rows 62, 64, 21 and 65 build their new routes with its key | database, API, web | rows 57 and 87, in one pull request with them |
+| 57 | `make pipeline T=TYRE-514` | slice 4, one way to save, and first of all: a save that replaces something says what it replaces (five serious faults, comment 14913). Folds 159 and the retry card part of 187; closes TYRE-501's #280 MB-1 to MB-4 and #295 MB-1 | database, API, web | none. A large run: its hard cases are tried in the running app before the plan, and its spec takes the owner's look at one form in `/dev/design` |
+| 30 | `make pipeline T=TYRE-462` | none. Three saves that are stored twice when the answer is lost come first (comment 14914). Rows 62, 64, 21 and 65 build their new routes with its key | database, API, web | row 57, in one pull request with it |
+| 87 | `make pipeline T=TYRE-566` | the driver's first page stands still while it loads, and every small fault left from slices 2 and 3, in one go. Rows 63 and 66 build on it | database, API, web, capture | rows 57 and 30, in one pull request with them. Row 57 rebuilds the forms that some of the faults are in. A large run |
 | 78 | `make pipeline T=TYRE-544` | none | database, API | row 30 |
 | 61 | `make pipeline T=TYRE-521` | slice 5, plain names and a shorter menu | web | two or three people have tried the prototypes. A large run |
 | 23 | `make pipeline T=TYRE-284` | slice 6, which trucks are late | database, API, web | none. Its spec names the read that hands out the on-time figures |
